@@ -2,8 +2,10 @@ package com.plbox.app
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -103,8 +105,8 @@ private val tabs = listOf(
 
 class MainActivity : ComponentActivity() {
 
-    /** Match id from a tapped notification, waiting for the nav graph. */
-    private val pendingMatch = MutableStateFlow<String?>(null)
+    /** A plbox:// link (from a notification, or adb in CI) waiting for the nav graph. */
+    private val pendingLink = MutableStateFlow<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -113,7 +115,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             PlTheme {
                 val settings by app.prefs.settings.collectAsStateWithLifecycle(initialValue = Settings())
-                App(settings, pendingMatch)
+                App(settings, pendingLink)
             }
         }
     }
@@ -125,23 +127,28 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(intent: Intent?) {
         val data = intent?.data ?: return
-        if (data.scheme == "plbox" && data.host == "match") {
-            data.lastPathSegment?.let { pendingMatch.value = it }
-        }
+        if (data.scheme == "plbox") pendingLink.value = data
     }
 }
 
 @Composable
-private fun App(settings: Settings, pendingMatch: MutableStateFlow<String?>) {
+private fun App(settings: Settings, pendingLink: MutableStateFlow<Uri?>) {
     val context = LocalContext.current
     val app = context.app
     val nav = rememberNavController()
     val scope = rememberCoroutineScope()
-    val pending by pendingMatch.collectAsStateWithLifecycle()
+    val pending by pendingLink.collectAsStateWithLifecycle()
     LaunchedEffect(pending) {
-        pending?.let {
-            nav.navigate(MatchRoute(it)) { launchSingleTop = true }
-            pendingMatch.value = null
+        val link = pending ?: return@LaunchedEffect
+        pendingLink.value = null
+        val arg = link.lastPathSegment.orEmpty()
+        when (link.host) {
+            "match" -> nav.navigate(MatchRoute(arg)) { launchSingleTop = true }
+            "tab" -> tabs.firstOrNull { it.label.equals(arg, ignoreCase = true) }?.let { nav.switchTab(it.route) }
+            // Debug-only hooks so CI can set the app up on an emulator.
+            "debug" -> if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                if (link.pathSegments.firstOrNull() == "follow") app.prefs.toggleFollow(arg)
+            }
         }
     }
     LifecycleResumeEffect(Unit) {

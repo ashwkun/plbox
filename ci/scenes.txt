@@ -1,0 +1,6 @@
+# name | plbox:// link | extra screens to scroll through
+today      | plbox://tab/today     | 2
+fixtures   | plbox://tab/fixtures  | 2
+table      | plbox://tab/table     | 2
+alerts     | plbox://tab/alerts    | 1
+match      | plbox://match/401879222 | 2
