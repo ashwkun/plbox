@@ -12,3 +12,4 @@ build/
 !gradle/wrapper/gradle-wrapper.jar
 .kotlin/
 /dist
+.claude/
