@@ -63,15 +63,24 @@ object PlMappers {
 
     fun state(period: String?, resultType: String?): MatchState {
         val r = resultType.orEmpty().lowercase()
-        if ("postpon" in r || "abandon" in r || "cancel" in r || "suspend" in r) return MatchState.Postponed
+        if ("postpon" in r || "abandon" in r || "cancel" in r) return MatchState.Postponed
         return when (period?.lowercase()) {
             null, "", "prematch", "pre_match", "scheduled" -> MatchState.Scheduled
             "halftime", "half_time" -> MatchState.HalfTime
             "fulltime", "full_time", "postmatch" -> MatchState.FullTime
             "postponed", "abandoned", "cancelled" -> MatchState.Postponed
+            // A suspension is a sub-state of a half (content.md 2.2): the match stays live.
             else -> MatchState.Live
         }
     }
+
+    /** content.md S9 Abandoned: `period` or `resultType` says "abandon" (exact strings unverified). */
+    fun abandoned(period: String?, resultType: String?): Boolean =
+        "abandon" in resultType.orEmpty().lowercase() || "abandon" in period.orEmpty().lowercase()
+
+    /** content.md "Suspended": `period` or `resultType` says "suspend" (exact strings unverified). */
+    fun suspended(period: String?, resultType: String?): Boolean =
+        "suspend" in resultType.orEmpty().lowercase() || "suspend" in period.orEmpty().lowercase()
 
     /** "37" -> 37, "45+2" -> 47. */
     fun clock(text: String?): Int? {
@@ -83,7 +92,8 @@ object PlMappers {
         val kickoff = localInstant(m.kickoff, m.kickoffTimezoneString) ?: return null
         if (m.matchId.isBlank() || m.homeTeam.id.isBlank() || m.awayTeam.id.isBlank()) return null
         val state = state(m.period, m.resultType)
-        val started = state != MatchState.Scheduled && state != MatchState.Postponed
+        val abandoned = abandoned(m.period, m.resultType)
+        val started = (state != MatchState.Scheduled && state != MatchState.Postponed) || abandoned
         fun side(t: MatchTeamDto) = Side(
             club = club(t),
             score = if (started) t.score ?: 0 else null,
@@ -106,6 +116,8 @@ object PlMappers {
                 m.period?.contains("second", ignoreCase = true) == true -> Half.Second
                 else -> Half.First
             },
+            abandoned = abandoned,
+            suspended = state == MatchState.Live && suspended(m.period, m.resultType),
         )
     }
 

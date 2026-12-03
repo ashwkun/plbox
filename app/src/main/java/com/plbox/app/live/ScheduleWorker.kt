@@ -31,7 +31,7 @@ class ScheduleWorker(context: Context, params: WorkerParameters) : CoroutineWork
     override suspend fun doWork(): Result {
         val app = applicationContext.app
         val settings = app.prefs.current()
-        val now = Instant.now()
+        val now = com.plbox.app.model.AppClock.now()
         val matches = runCatching { app.league.between(now.minus(Duration.ofHours(3)), now.plus(Duration.ofDays(10))) }
             .getOrElse { return Result.retry() }
         if (matches.isEmpty()) return Result.success()
@@ -63,7 +63,7 @@ class AlarmPlanner(private val context: Context) {
     private val sp = context.getSharedPreferences("alarms", Context.MODE_PRIVATE)
 
     fun plan(matches: List<Match>, settings: Settings) {
-        val now = Instant.now()
+        val now = com.plbox.app.model.AppClock.now()
         val wanted = mutableMapOf<String, Pair<Instant, Match>>()
         for (m in matches) {
             if (!settings.watches(m.id, m.home.club.id, m.away.club.id)) continue

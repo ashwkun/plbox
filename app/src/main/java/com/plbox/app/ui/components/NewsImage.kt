@@ -5,7 +5,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.RectangleShape
@@ -16,7 +22,9 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.plbox.app.R
 import com.plbox.app.model.Images
+import com.plbox.app.ui.nav.sharedElement
 import com.plbox.app.ui.theme.PlTheme
 import kotlin.math.ceil
 
@@ -28,8 +36,12 @@ object NewsWidths {
 
 /**
  * A news photo (CONTENT `leadMedia`) at [aspect] (16:9 in cards and rows, 16:10 in the hero), requested at
- * the rendered width rounded up to 480/640/960/1280 (the CDN needs `?width=`). A well colour shows until it
- * loads. Put text on it only over [PhotoScrim].
+ * the rendered width rounded up to 480/640/960/1280 (the CDN needs `?width=`), or at [requestWidth] when given.
+ * A well colour shows until it loads; with no URL, or when it fails, a branded ink fill with the newspaper icon.
+ * Put text on it only over [PhotoScrim].
+ *
+ * Shared photo (list → story): give both ends the same [sharedKey] (`SharedKeys.newsPhoto(id, from)`) **and** the
+ * same [requestWidth] (e.g. 960), so they load one cached bitmap and nothing reloads mid-flight.
  */
 @Composable
 fun NewsImage(
@@ -38,18 +50,32 @@ fun NewsImage(
     aspect: Float = 16f / 9f,
     shape: Shape = RectangleShape,
     contentDescription: String? = null,
+    requestWidth: Int? = null,
+    sharedKey: Any? = null,
 ) {
     val colors = PlTheme.colors
-    BoxWithConstraints(modifier.aspectRatio(aspect).clip(shape).background(colors.well)) {
+    var failed by remember(url) { mutableStateOf(false) }
+    BoxWithConstraints(
+        modifier
+            .sharedElement(sharedKey, clip = shape)
+            .aspectRatio(aspect)
+            .clip(shape)
+            .background(if (url == null || failed) colors.ink else colors.well),
+        contentAlignment = Alignment.Center,
+    ) {
         val density = LocalDensity.current
         val px = with(density) { ceil(maxWidth.toPx()).toInt() }
-        val w = NewsWidths.forPixels(px)
+        val w = requestWidth ?: NewsWidths.forPixels(px)
         val context = LocalPlatformContext.current
-        if (url != null) {
+        if (url == null || failed) {
+            PlIcon(R.drawable.ic_newspaper, contentDescription, size = if (maxWidth < 120.dp) 24.dp else 40.dp, tint = colors.onInkVariant)
+        } else {
+            val request = remember(url, w) { ImageRequest.Builder(context).data(Images.sized(url, w)).crossfade(160).build() }
             AsyncImage(
-                model = ImageRequest.Builder(context).data(Images.sized(url, w)).crossfade(160).build(),
+                model = request,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
+                onError = { failed = true },
                 modifier = Modifier.fillMaxSize(),
             )
         }

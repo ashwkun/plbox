@@ -5,11 +5,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -32,19 +33,21 @@ fun PlColors.result(r: Result): Color = when (r) {
 }
 
 /**
- * Form pills (design.md 4.2, D12): up to 5 rounded squares (5 dp corners) of [size] 14/16/18/20 in
- * win/draw/loss with the letter in score2XS onResult, oldest → newest left to right; the newest carries a
- * 1.5 dp ring. [results] must be ordered oldest first.
+ * Form pills (design.md 4.2, D12): up to 5 rounded squares (5 dp corners) of [size] 14/16/18/20, 3 dp apart, in
+ * win/draw/loss with the letter in score2XS 12 sp onResult, oldest → newest left to right. The newest carries a
+ * 1.5 dp ring in `LocalContentColor` (onSurface on neutral, onPanel on club colour) drawn inside its footprint.
+ * [results] must be ordered oldest first.
  */
 @Composable
 fun FormPills(results: List<Result>, modifier: Modifier = Modifier, size: Dp = 16.dp) {
     val colors = PlTheme.colors
+    val ring = LocalContentColor.current
     val shown = results.takeLast(5)
     Row(
         modifier.clearAndSetSemantics {
             contentDescription = if (shown.isEmpty()) "No form yet" else "Form, oldest first: " + shown.joinToString(" ") { it.letter }
         },
-        horizontalArrangement = Arrangement.spacedBy(if (size >= 18.dp) 5.dp else 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         shown.forEachIndexed { i, r ->
@@ -53,24 +56,24 @@ fun FormPills(results: List<Result>, modifier: Modifier = Modifier, size: Dp = 1
             Box(
                 Modifier
                     .size(size)
+                    .background(c, PlTheme.shapes.result)
                     .then(
-                        if (newest) Modifier.drawBehind {
+                        if (newest) Modifier.drawWithContent {
+                            drawContent()
                             val s = 1.5.dp.toPx()
-                            val gap = 1.dp.toPx()
-                            val o = gap + s / 2
+                            val o = 0.75.dp.toPx()
                             drawRoundRect(
-                                c,
-                                topLeft = Offset(-o, -o),
-                                size = Size(this.size.width + 2 * o, this.size.height + 2 * o),
-                                cornerRadius = CornerRadius(5.dp.toPx() + o),
+                                ring,
+                                topLeft = Offset(o, o),
+                                size = Size(this.size.width - 2 * o, this.size.height - 2 * o),
+                                cornerRadius = CornerRadius(5.dp.toPx() - o),
                                 style = Stroke(s),
                             )
                         } else Modifier,
-                    )
-                    .background(c, PlTheme.shapes.result),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(r.letter, style = PlType.score2XS.copy(fontSize = if (size <= 14.dp) 11.sp else 12.sp), color = colors.onResult)
+                Text(r.letter, style = PlType.score2XS.copy(fontSize = 12.sp), color = colors.onResult, maxLines = 1, softWrap = false)
             }
         }
     }

@@ -1,11 +1,11 @@
 package com.plbox.app.ui.stats
 
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import com.plbox.app.R
 import com.plbox.app.ui.nav.AlertsAction
 import com.plbox.app.ui.nav.OnReselect
 import com.plbox.app.ui.nav.RootScaffold
+import com.plbox.app.ui.nav.rememberRootScroll
 import com.plbox.app.ui.nav.SearchAction
 import com.plbox.app.ui.nav.StubBody
 import com.plbox.app.ui.nav.Tab
@@ -20,9 +20,9 @@ import com.plbox.app.ui.nav.rootPadding
  */
 @Composable
 fun StatsScreen(board: String?) {
-    val list = rememberLazyListState()
-    OnReselect(Tab.Stats) { list.animateScrollToItem(0) }
-    RootScaffold(title = "Stats", actions = { SearchAction(); AlertsAction() }) { padding ->
-        StubBody(R.drawable.ic_leaderboard, "Player and club leaderboards land here next.", rootPadding(padding), list)
+    val scroll = rememberRootScroll()
+    OnReselect(Tab.Stats) { scroll.toTop() }
+    RootScaffold(scroll = scroll, title = "Stats", actions = { SearchAction(); AlertsAction() }) { padding ->
+        StubBody(R.drawable.ic_leaderboard, "Player and club leaderboards land here next.", rootPadding(padding), scroll.list)
     }
 }

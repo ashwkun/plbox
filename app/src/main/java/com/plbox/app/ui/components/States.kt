@@ -20,9 +20,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,18 +46,37 @@ import com.plbox.app.ui.theme.Space
 import com.plbox.app.ui.theme.rememberReducedMotion
 import java.time.Instant
 
-/** The skeleton pulse alpha (1 → 0.55 → 1 over 1 s); static with reduced motion. */
+/**
+ * The skeleton pulse alpha (1 → 0.55 → 1 over 1 s), as a State to read in the draw phase. The shell provides one
+ * shared phase ([LocalSkeletonPhase]) so every skeleton on screen pulses together and nothing recomposes; outside
+ * the shell each call runs its own. Static (1) with reduced motion.
+ */
 @Composable
-fun skeletonAlpha(): Float {
-    if (rememberReducedMotion()) return 1f
-    val t = rememberInfiniteTransition(label = "skeleton")
-    val a by t.animateFloat(
+fun skeletonAlpha(): State<Float> {
+    LocalSkeletonPhase.current?.let { return it }
+    return rememberSkeletonPhase()
+}
+
+/** One skeleton pulse; the shell provides it as [LocalSkeletonPhase]. */
+@Composable
+fun rememberSkeletonPhase(): State<Float> {
+    if (rememberReducedMotion()) return remember { mutableFloatStateOf(1f) }
+    return rememberInfiniteTransition(label = "skeleton").animateFloat(
         initialValue = 1f,
         targetValue = PlMotion.SKELETON_MIN_ALPHA,
         animationSpec = infiniteRepeatable(tween(PlMotion.SKELETON_LOOP_MS / 2, easing = LinearEasing), RepeatMode.Reverse),
         label = "alpha",
     )
-    return a
+}
+
+/** The shared skeleton phase (see [skeletonAlpha]); null outside the shell. */
+val LocalSkeletonPhase = staticCompositionLocalOf<State<Float>?> { null }
+
+/** Apply the skeleton pulse to any placeholder (read in the layer phase). */
+@Composable
+fun Modifier.skeletonPulse(): Modifier {
+    val a = skeletonAlpha()
+    return graphicsLayer { alpha = a.value }
 }
 
 /**
@@ -62,8 +85,7 @@ fun skeletonAlpha(): Float {
  */
 @Composable
 fun Skeleton(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(Radii.smallTile)) {
-    val a = skeletonAlpha()
-    Box(modifier.graphicsLayer { alpha = a }.clip(shape).background(PlTheme.colors.well))
+    Box(modifier.skeletonPulse().clip(shape).background(PlTheme.colors.well))
 }
 
 /** A text-line skeleton: [width] wide, the height of a line of body text. */
@@ -73,8 +95,8 @@ fun SkeletonLine(width: Dp, modifier: Modifier = Modifier, height: Dp = 14.dp) {
 }
 
 /**
- * The 56 dp inline error (design.md 4.4): an error icon, one sentence, and Retry. Show it with any cached data
- * still on screen (a [StaleBanner] says how old it is).
+ * The 56 dp inline error (design.md 4.4): errorContainer with an error icon, one sentence, and a tonal Retry in
+ * the error tones. Show it with any cached data still on screen (a [StaleBanner] says how old it is).
  */
 @Composable
 fun ErrorCard(message: String, onRetry: (() -> Unit)?, modifier: Modifier = Modifier) {
@@ -93,8 +115,15 @@ fun ErrorCard(message: String, onRetry: (() -> Unit)?, modifier: Modifier = Modi
         Spacer(Modifier.width(12.dp))
         Text(message, style = PlTheme.typography.bodyMedium, color = colors.onErrorContainer, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
         if (onRetry != null) {
-            TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Retry", style = PlTheme.typography.labelLarge, color = colors.onErrorContainer)
+            FilledTonalButton(
+                onClick = onRetry,
+                modifier = Modifier.padding(end = 8.dp).heightIn(min = 40.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = colors.onErrorContainer.copy(alpha = 0.12f),
+                    contentColor = colors.onErrorContainer,
+                ),
+            ) {
+                Text("Retry", style = PlTheme.typography.labelLarge)
             }
         }
     }
@@ -102,7 +131,7 @@ fun ErrorCard(message: String, onRetry: (() -> Unit)?, modifier: Modifier = Modi
 
 /**
  * "Nothing here yet" (design.md 4.4): a 96 dp Cookie12Sided backplate with an icon, one sentence naming what
- * comes next (with a date where one exists), and an optional action.
+ * comes next (with a date where one exists), and an optional tonal action.
  */
 @Composable
 fun EmptyState(
@@ -123,8 +152,12 @@ fun EmptyState(
         }
         Text(text, style = PlTheme.typography.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
         if (actionLabel != null && onAction != null) {
-            TextButton(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(actionLabel, style = PlTheme.typography.labelLarge, color = colors.primary)
+            FilledTonalButton(
+                onClick = onAction,
+                modifier = Modifier.heightIn(min = 40.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer),
+            ) {
+                Text(actionLabel, style = PlTheme.typography.labelLarge)
             }
         }
     }

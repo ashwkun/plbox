@@ -31,19 +31,34 @@ import kotlinx.serialization.Serializable
 /** `search` (pushed). */
 @Serializable data object SearchRoute
 
+/*
+ * `from` on detail routes names the element that opened the page (e.g. "today", "matches", "table"), or null
+ * (deep links, notifications). Shared-element keys include it (see SharedKeys), so only the tapped element flies
+ * to the header and back, and a tab switch never matches keys across tabs.
+ */
+
 /** `match/{id}?section=` */
-@Serializable data class MatchRoute(val id: String, val section: String? = null)
+@Serializable data class MatchRoute(val id: String, val section: String? = null, val from: String? = null)
 
 /** `club/{teamId}?section=` */
-@Serializable data class ClubRoute(val teamId: String, val section: String? = null)
+@Serializable data class ClubRoute(val teamId: String, val section: String? = null, val from: String? = null)
 
-/** `player/{playerId}` */
-@Serializable data class PlayerRoute(val playerId: String)
+/**
+ * `player/{playerId}`. [clubId], [shirt] and [name] are hints from the element that was tapped, so the header
+ * draws its club colour, number and name on the first frame instead of after PLAYER loads.
+ */
+@Serializable data class PlayerRoute(
+    val playerId: String,
+    val from: String? = null,
+    val clubId: String? = null,
+    val shirt: Int? = null,
+    val name: String? = null,
+)
 
 /** Debug builds: the component gallery. */
 @Serializable data object GalleryRoute
 
-/** The tab a destination is the root of, or null for pushed routes. */
+/** The tab a destination is the root of, or null for pushed routes (see also [ownerTab]). */
 fun NavDestination?.tab(): Tab? = when {
     this == null -> null
     hasRoute<TodayRoute>() -> Tab.Today

@@ -49,6 +49,9 @@ class League(
 
         fun peek(key: K): V? = entries[key]?.value
 
+        /** The cached value and when it was fetched. */
+        fun peekAt(key: K): Pair<V, Instant>? = entries[key]?.let { it.value to it.at }
+
         suspend fun get(key: K, force: Boolean, load: suspend () -> V): V {
             if (!force) entries[key]?.takeIf { it.fresh() }?.let { return it.value }
             return locks.getOrPut(key) { Mutex() }.withLock {
@@ -91,18 +94,48 @@ class League(
         all.distinctBy { it.id }.sortedBy { it.kickoff }
     }.let(::overlay)
 
-    /** One matchweek, fresh enough for live scores. */
+    /** One matchweek, fresh enough for live scores (a fresher MATCH or match-detail copy wins, see [overlay]). */
     suspend fun matchweek(n: Int, force: Boolean = false): List<Match> = weeks.get(n, force) {
         api.matchweek(n).data.mapNotNull(PlMappers::match).sortedBy { it.kickoff }
+    }.let(::overlay)
+
+    /**
+     * Swap in the freshest copy of each match among the MATCH, match-detail and matchweek caches: the one furthest
+     * into the match (state, then clock), then the one fetched last. A match never moves backwards, so a copy
+     * that is further on is newer whatever its fetch time says (replays pin the clock, so fetch times tie there).
+     */
+    fun overlay(base: List<Match>): List<Match> = base.map { m ->
+        var best = m
+        var bestAt = Instant.MIN
+        fun consider(c: Match?, at: Instant?) {
+            if (c == null || c.id != m.id) return
+            val p = progress(c)
+            val bp = progress(best)
+            if (p > bp || (p == bp && at != null && at.isAfter(bestAt))) {
+                best = c
+                bestAt = at ?: bestAt
+            }
+        }
+        weeks.peekAt(m.matchweek)?.let { (ms, at) -> consider(ms.firstOrNull { it.id == m.id }, at) }
+        details.peekAt(m.id)?.let { (d, at) -> consider(d.match, at) }
+        headers.peekAt(m.id)?.let { (h, at) -> consider(h, at) }
+        best
     }
 
-    /** Swap in fresher copies of matches from matchweek and match fetches. */
-    private fun overlay(base: List<Match>): List<Match> = base.map { m ->
-        headers.peek(m.id) ?: weeks.peek(m.matchweek)?.firstOrNull { it.id == m.id } ?: m
+    /** How far into the match a copy is: state stage, then the clock. */
+    private fun progress(m: Match): Int {
+        val stage = when (m.state) {
+            MatchState.Scheduled, MatchState.Postponed -> 0
+            MatchState.Live -> if (m.half == com.plbox.app.model.Half.Second) 3 else 1
+            MatchState.HalfTime -> 2
+            MatchState.FullTime -> 4
+        }
+        return stage * 1000 + (m.clockMinutes ?: 0)
     }
 
     fun cachedMatch(id: String): Match? =
-        headers.peek(id) ?: details.peek(id)?.match ?: schedule.peek(Unit)?.let(::overlay)?.firstOrNull { it.id == id }
+        (headers.peek(id) ?: details.peek(id)?.match ?: schedule.peek(Unit)?.firstOrNull { it.id == id })
+            ?.let { overlay(listOf(it)).first() }
 
     /** Matches kicking off between [from] and [to], with live data for each. */
     suspend fun between(from: Instant, to: Instant, force: Boolean = false): List<Match> {

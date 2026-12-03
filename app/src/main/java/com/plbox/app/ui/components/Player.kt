@@ -34,6 +34,8 @@ import com.plbox.app.model.Images
 import com.plbox.app.model.PersonName
 import com.plbox.app.ui.Format
 import com.plbox.app.ui.nav.LocalNavigator
+import com.plbox.app.ui.nav.PlayerHint
+import com.plbox.app.ui.nav.SharedKeys
 import com.plbox.app.ui.nav.sharedCutout
 import com.plbox.app.ui.theme.ClubColors
 import com.plbox.app.ui.theme.PlTheme
@@ -56,7 +58,10 @@ enum class CutoutSize(val width: Dp, val height: Dp) {
  * - While loading: the shirt number in scoreL at 40 % of `LocalContentColor` (onField), centred.
  * - When the cut-out fails (403 for some squad players): IMG_40 in a 48 dp Circle at the bottom centre, then the
  *   shirt number (or initials) at full strength.
- * - Tapping opens the Player page unless [clickable] is false. [sharedKey]: `SharedKeys.player(id)` or null.
+ * - Tapping opens the Player page (tagged `player-row`) unless [clickable] is false, passing [clubId], [shirt]
+ *   and [name] as hints so the header draws on its first frame.
+ * - [sharedFrom]: the origin (see `SharedKeys`); the cut-out then flies to the Player header (shared bounds,
+ *   scaled to fit, cross-faded). [sharedKey] overrides the key (the Player header passes the route's).
  */
 @Composable
 fun PlayerCutout(
@@ -67,8 +72,10 @@ fun PlayerCutout(
     shirt: Int? = null,
     halo: Boolean = true,
     clickable: Boolean = true,
-    sharedKey: Any? = null,
+    sharedFrom: String? = null,
+    sharedKey: Any? = playerId?.let { SharedKeys.player(it, sharedFrom) },
     contentDescription: String? = name?.let(Format::full),
+    clubId: String? = null,
 ) {
     val on = LocalContentColor.current
     val fill = LocalPanelFill.current ?: PlTheme.colors.ink
@@ -77,7 +84,9 @@ fun PlayerCutout(
     val main = rememberImage(playerId?.let(Images::player), ImageSpecs.CUTOUT_W_PX, ImageSpecs.CUTOUT_H_PX, ImageSpecs.CUTOUT_CROSSFADE_MS)
     val mainState by main.loadState()
     val click = if (clickable && playerId != null) {
-        Modifier.clickable(onClickLabel = "Open player", role = Role.Button) { nav.openPlayer(playerId) }
+        Modifier.clickable(onClickLabel = "Open player", role = Role.Button) {
+            nav.openPlayer(playerId, from = sharedFrom, hint = PlayerHint(clubId, shirt, name?.display))
+        }
     } else Modifier
     Box(
         modifier
@@ -150,6 +159,9 @@ object AvatarSize {
  * A Circle head crop of the cut-out on the club [palette]'s field (design.md 1.6): the image is drawn
  * 1.7 D wide and 2.16 D tall, top-aligned and centred, so it downsamples and stays sharp. Fallbacks: IMG_40,
  * then the shirt number (scoreXS onField), then initials. D ∈ {24, 28, 32, 40, 48}.
+ *
+ * Tapping opens the Player page (tagged `player-row`) with [clubId], [shirt] and [name] as hints. With
+ * [sharedFrom] the avatar grows into the Player header cut-out (shared bounds, clipped to the circle in flight).
  */
 @Composable
 fun PlayerAvatar(
@@ -160,8 +172,10 @@ fun PlayerAvatar(
     shirt: Int? = null,
     name: PersonName? = null,
     clickable: Boolean = true,
-    sharedKey: Any? = null,
+    sharedFrom: String? = null,
+    sharedKey: Any? = playerId?.let { SharedKeys.player(it, sharedFrom) },
     contentDescription: String? = name?.let(Format::full),
+    clubId: String? = null,
 ) {
     val p = palette ?: Clubs.FALLBACK
     val field = Color(p.field)
@@ -170,12 +184,14 @@ fun PlayerAvatar(
     val main = rememberImage(playerId?.let(Images::player), ImageSpecs.CUTOUT_W_PX, ImageSpecs.CUTOUT_H_PX, ImageSpecs.CUTOUT_CROSSFADE_MS)
     val mainState by main.loadState()
     val click = if (clickable && playerId != null) {
-        Modifier.clickable(onClickLabel = "Open player", role = Role.Button) { nav.openPlayer(playerId) }
+        Modifier.clickable(onClickLabel = "Open player", role = Role.Button) {
+            nav.openPlayer(playerId, from = sharedFrom, hint = PlayerHint(clubId, shirt, name?.display))
+        }
     } else Modifier
     Box(
         modifier
             .size(size)
-            .sharedCutout(sharedKey)
+            .sharedCutout(sharedKey, clip = CircleShape)
             .clip(CircleShape)
             .background(field)
             .then(click)

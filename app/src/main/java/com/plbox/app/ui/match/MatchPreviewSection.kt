@@ -35,7 +35,6 @@ fun MatchPreviewSection(detail: MatchDetail?, contentPadding: PaddingValues) {
             ScoreLineRow(
                 meetings[i],
                 shape = groupShape(i, meetings.size),
-                shared = false,
                 modifier = Modifier.padding(horizontal = Space.screen).padding(bottom = Space.groupGap),
             )
         }

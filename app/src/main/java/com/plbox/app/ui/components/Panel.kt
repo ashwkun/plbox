@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -68,7 +69,9 @@ object PanelDefaults {
  * Cookie9Sided plate) and [LocalPanelFill] for halos.
  *
  * - Striped clubs get 16 dp onField-7 % bands every 32 dp when the panel is ≥ 160 dp tall, fading out by 65 %.
- * - Panels below 1.5:1 against the page (Spurs, Newcastle, Fulham in dark) get a 1 dp onField-14 % stroke.
+ * - Panels below 1.5:1 against the page (Spurs, Newcastle, Fulham in dark) get a 1 dp onField-14 % stroke, unless
+ *   [stroke] is false: full-bleed headers (Match halves, Club and Player headers) pass false, since the stroke
+ *   would draw seams down the middle and along the screen edges.
  * - [watermark]: the club-header crest watermark (280 dp, onField 8 %, −8°, bleeding off the bottom-right).
  */
 @Composable
@@ -80,10 +83,11 @@ fun ClubPanel(
     onFill: Color = ClubColors.onPanel(palette, fill),
     stripes: Boolean = palette.striped,
     watermark: Club? = null,
+    stroke: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val surface = PlTheme.colors.surface
-    val stroke = ClubColors.needsStroke(fill, surface)
+    val stroke = stroke && ClubColors.needsStroke(fill, surface)
     Box(
         modifier
             .clip(shape)
@@ -135,7 +139,8 @@ private fun Modifier.stripes(onFill: Color): Modifier = drawBehind {
 }
 
 /**
- * The lower-third name plate (design.md 4.1): a 34 dp ink-88 % Pill with a 3 dp [ring] leading edge,
+ * The lower-third name plate (design.md 4.1): a 34 dp Pill in the scrim colour at 88 % (near-black in both
+ * themes, so it never reads as purple on a club panel), a 3 dp [ring] bar inset 6 dp at the leading edge,
  * [text] in labelLarge white (autosize 15 → 11), an optional [value] in scoreS volt and a trailing [glyph].
  * Overlap it 24–28 dp onto a cut-out's shoulders.
  */
@@ -153,9 +158,13 @@ fun LowerThirdPlate(
         modifier
             .height(34.dp)
             .clip(pill)
-            .background(colors.ink.copy(alpha = 0.88f))
-            .drawBehind { drawRect(ring, size = Size(3.dp.toPx(), size.height)) }
-            .padding(start = 3.dp + 12.dp, end = 14.dp),
+            .background(colors.scrim.copy(alpha = 0.88f))
+            .drawBehind {
+                val inset = 6.dp.toPx()
+                val w = 3.dp.toPx()
+                drawRoundRect(ring, topLeft = Offset(inset, inset), size = Size(w, size.height - inset * 2), cornerRadius = CornerRadius(w / 2))
+            }
+            .padding(start = 16.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -194,8 +203,9 @@ fun PlayerCutoutPanel(
     unit: String? = null,
     plateText: String? = name?.surname,
     plateValue: String? = null,
-    sharedKey: Any? = null,
     clickable: Boolean = true,
+    sharedFrom: String? = null,
+    clubId: String? = null,
 ) {
     ClubPanel(palette, modifier, shape = shape, fill = fill) {
         PlayerCutout(
@@ -203,8 +213,9 @@ fun PlayerCutoutPanel(
             size = size,
             name = name,
             shirt = shirt,
-            sharedKey = sharedKey,
+            sharedFrom = sharedFrom,
             clickable = clickable,
+            clubId = clubId,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
         if (label != null) {
@@ -225,7 +236,7 @@ fun PlayerCutoutPanel(
                 plateText,
                 ring = Color(palette.ring),
                 value = plateValue,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(start = 8.dp, end = 8.dp, bottom = 10.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
             )
         }
     }

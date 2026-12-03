@@ -10,12 +10,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.plbox.app.model.AppClock
 import com.plbox.app.model.Clubs
@@ -36,6 +36,7 @@ import com.plbox.app.ui.nav.OnReselect
 import com.plbox.app.ui.nav.RootScaffold
 import com.plbox.app.ui.nav.SharedKeys
 import com.plbox.app.ui.nav.Tab
+import com.plbox.app.ui.nav.rememberRootScroll
 import com.plbox.app.ui.nav.rootPadding
 import com.plbox.app.ui.theme.PlTheme
 import com.plbox.app.ui.theme.Space
@@ -57,22 +58,27 @@ fun TodayScreen() {
     val refresh = LocalShellRefresh.current
     val settings = LocalSettings.current
     val nav = LocalNavigator.current
-    val list = rememberLazyListState()
-    OnReselect(Tab.Today) { list.animateScrollToItem(0) }
+    val scroll = rememberRootScroll()
+    OnReselect(Tab.Today) { scroll.toTop() }
     val data = shell.value
     val days = remember(data) {
         data?.week.orEmpty().sortedBy { it.kickoff }.groupBy { Format.date(it.kickoff) }.toList()
     }
-    val mainClub = settings.followed.firstOrNull()?.let { Clubs.get(it) }
+    val mainClub = settings.main?.let { Clubs.get(it) }
     RootScaffold(
+        scroll = scroll,
         title = "Today",
-        subtitle = listOfNotNull(data?.matchweek?.let(Format::matchweek), Format.shortDate(AppClock.today())).joinToString(" · "),
+        subtitle = todaySubtitle(data?.matchweek, data?.liveCount ?: 0),
         actions = {
             if (mainClub != null) {
-                IconButton(onClick = { nav.openClub(mainClub.id) }) {
+                IconButton(
+                    onClick = { nav.openClub(mainClub.id, from = FROM_BAR) },
+                    modifier = Modifier.testTag("club-row"),
+                ) {
                     ClubCrest(
                         mainClub, 31.dp, plate = CrestPlate.Club, reservePlate = true, clickable = false,
-                        sharedKey = SharedKeys.clubCrest(mainClub.id),
+                        sharedKey = SharedKeys.clubCrest(mainClub.id, FROM_BAR),
+                        contentDescription = "Open ${mainClub.shortName}",
                     )
                 }
             }
@@ -80,7 +86,7 @@ fun TodayScreen() {
         },
         banner = if (shell.stale) ({ StaleBanner(shell.updatedAt) }) else null,
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = rootPadding(padding)) {
+        LazyColumn(Modifier.fillMaxSize(), state = scroll.list, contentPadding = rootPadding(padding)) {
             when {
                 data != null -> {
                     item(key = "mw-header") {
@@ -104,6 +110,7 @@ fun TodayScreen() {
                         items(matches.size, key = { matches[it].id }, contentType = { "match" }) { i ->
                             ScoreLineRow(
                                 matches[i],
+                                sharedFrom = FROM_WEEK,
                                 shape = groupShape(i, matches.size),
                                 modifier = Modifier.padding(horizontal = Space.screen).padding(bottom = Space.groupGap),
                             )
@@ -116,6 +123,17 @@ fun TodayScreen() {
         }
     }
 }
+
+/** Shared-element origins on Today (see SharedKeys): the top-bar crest and the matchweek list. */
+private const val FROM_BAR = "today-bar"
+private const val FROM_WEEK = "today-week"
+
+/** content.md 3.1: "Thursday 3 December · Matchweek 13", or "Thursday 3 December · 2 live" while matches are live. */
+internal fun todaySubtitle(matchweek: Int?, live: Int): String =
+    listOfNotNull(
+        Format.longDate(AppClock.today(Format.zone())),
+        if (live > 0) "$live live" else matchweek?.let(Format::matchweek),
+    ).joinToString(" · ")
 
 /** Final-size placeholders for the matchweek block: header, day label and five 64 dp rows. */
 @Composable

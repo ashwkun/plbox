@@ -13,7 +13,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
-/** Autosize floors for names (design.md 1.3): names never ellipsize. */
+/** Autosize floors for names (design.md 1.3): chosen so real PL names never reach the ellipsis. */
 object NameFloor {
     val hero = 16.sp
     val row = 13.sp
@@ -22,8 +22,10 @@ object NameFloor {
 }
 
 /**
- * A single-line club or player name that never ellipsizes: it steps down 1 sp at a time from
- * [style]'s size to [min]. Needs a bounded width (a weight, a fixed width or fillMaxWidth).
+ * A club or player name that steps down 1 sp at a time from [style]'s size to [min] to fit. With [maxLines] above
+ * 1 it wraps first (hero names, "Brighton & Hove Albion"). Only if it still does not fit at [min] does it
+ * ellipsize, as a last resort that the floors in [NameFloor] are chosen to avoid. Needs a bounded width (a
+ * weight, a fixed width or fillMaxWidth).
  */
 @Composable
 fun AutoName(
@@ -34,6 +36,7 @@ fun AutoName(
     color: Color = Color.Unspecified,
     fontWeight: FontWeight? = null,
     textAlign: TextAlign? = null,
+    maxLines: Int = 1,
 ) {
     val max = style.fontSize.takeIf { it != TextUnit.Unspecified } ?: 16.sp
     Text(
@@ -43,9 +46,9 @@ fun AutoName(
         style = style,
         fontWeight = fontWeight,
         textAlign = textAlign,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Clip,
+        maxLines = maxLines,
+        softWrap = maxLines > 1,
+        overflow = TextOverflow.Ellipsis,
         autoSize = TextAutoSize.StepBased(minFontSize = if (min > max) max else min, maxFontSize = max, stepSize = 1.sp),
     )
 }

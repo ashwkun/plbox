@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,19 +49,23 @@ import kotlin.math.max
 
 /**
  * A reveal progress 0 → 1 that plays once per screen visit after [delayMs] (stagger), over the theme's
- * defaultSpatial spec; 1 immediately with reduced motion.
+ * defaultSpatial spec, clamped to 0..1 (the spring's overshoot never overdraws a bar). It is saved, so a row
+ * scrolled away and back, or a configuration change, does not replay it. 1 immediately with reduced motion.
+ * Read `.value` in a draw block so the reveal never recomposes.
  */
 @Composable
-fun rememberReveal(delayMs: Int = 0, key: Any? = Unit): Float {
+fun rememberReveal(delayMs: Int = 0, key: Any? = Unit): State<Float> {
     val reduced = rememberReducedMotion()
-    val p = remember(key) { Animatable(if (reduced) 1f else 0f) }
+    var done by rememberSaveable(key) { mutableStateOf(reduced) }
+    val p = remember(key) { Animatable(if (done) 1f else 0f) }
     val spec = PlTheme.motion.defaultSpatialSpec<Float>()
     LaunchedEffect(key) {
-        if (p.value >= 1f) return@LaunchedEffect
+        if (done) return@LaunchedEffect
         if (delayMs > 0) delay(delayMs.toLong())
         p.animateTo(1f, spec)
+        done = true
     }
-    return p.value
+    return remember(p) { derivedStateOf { p.value.coerceIn(0f, 1f) } }
 }
 
 /**
@@ -72,7 +78,7 @@ fun StatBar(fraction: Float, color: Color, modifier: Modifier = Modifier, height
     Canvas(modifier.fillMaxWidth().height(height).clearAndSetSemantics { }) {
         val r = CornerRadius(size.height / 2)
         if (track != Color.Transparent) drawRoundRect(track, cornerRadius = r)
-        val w = size.width * fraction.coerceIn(0f, 1f) * reveal.coerceIn(0f, 1f)
+        val w = size.width * fraction.coerceIn(0f, 1f) * reveal.value
         if (w > 0f) drawRoundRect(color, size = Size(max(w, size.height), size.height), cornerRadius = r)
     }
 }
@@ -137,8 +143,8 @@ fun StatRow(
             drawRoundRect(colors.well, Offset.Zero, Size(half, size.height), r)
             drawRoundRect(colors.well, Offset(half + gap, 0f), Size(half, size.height), r)
             if (top <= 0.0) return@Canvas
-            val hw = (half * (home / top).toFloat() * reveal).coerceAtLeast(0f)
-            val aw = (half * (away / top).toFloat() * reveal).coerceAtLeast(0f)
+            val hw = (half * (home / top).toFloat() * reveal.value).coerceAtLeast(0f)
+            val aw = (half * (away / top).toFloat() * reveal.value).coerceAtLeast(0f)
             if (hw > 0f) drawRoundRect(if (homeLeads || home == away) homeColor else homeColor.copy(alpha = 0.45f), Offset(half - hw, 0f), Size(hw, size.height), r)
             if (aw > 0f) drawRoundRect(if (awayLeads || home == away) awayColor else awayColor.copy(alpha = 0.45f), Offset(half + gap, 0f), Size(aw, size.height), r)
         }
@@ -146,8 +152,9 @@ fun StatRow(
 }
 
 /**
- * A number that counts up from 0 on first reveal (500 ms) and then animates to new values ("numbers count to
- * new values" while live). [format] renders the in-between values (e.g. `Format::xgMatch`).
+ * A number that counts up from 0 on first reveal (500 ms, once per screen visit: saved across scrolling and
+ * configuration changes) and then animates to new values ("numbers count to new values" while live). [format]
+ * renders the in-between values (e.g. `Format::xgMatch`).
  */
 @Composable
 fun CountUpNumber(
@@ -160,9 +167,11 @@ fun CountUpNumber(
     textAlign: TextAlign? = null,
 ) {
     val reduced = rememberReducedMotion()
-    val shown = remember { Animatable(if (reduced) value.toFloat() else 0f) }
+    var counted by rememberSaveable { mutableStateOf(reduced) }
+    val shown = remember { Animatable(if (counted) value.toFloat() else 0f) }
     LaunchedEffect(value) {
         if (reduced) shown.snapTo(value.toFloat()) else shown.animateTo(value.toFloat(), tween(PlMotion.COUNT_UP_MS, easing = FastOutSlowInEasing))
+        counted = true
     }
     val final = format(value)
     Text(
@@ -178,7 +187,8 @@ fun CountUpNumber(
 /**
  * MomentumBars (design.md 4.3 primitive): diverging per-minute bars from a centre axis — home above in
  * [homeColor], away below in [awayColor] — with no text inside the plot. Bars grow from the axis on first
- * reveal, 4 ms per minute (≤ 500 ms). [minutes] fixes the x range (90 by default, more with stoppage).
+ * reveal (once per screen visit), 4 ms per minute (≤ 500 ms), drawn in the draw phase. [minutes] fixes the x
+ * range (90 by default, more with stoppage).
  */
 @Composable
 fun MomentumBars(
@@ -190,9 +200,11 @@ fun MomentumBars(
     axisColor: Color = PlTheme.colors.outlineVariant,
 ) {
     val reduced = rememberReducedMotion()
-    val t = remember { Animatable(if (reduced) 1f else 0f) }
+    var grown by rememberSaveable { mutableStateOf(reduced) }
+    val t = remember { Animatable(if (grown) 1f else 0f) }
     LaunchedEffect(Unit) {
         if (t.value < 1f) t.animateTo(1f, tween(PlMotion.MOMENTUM_MAX_MS, easing = LinearEasing))
+        grown = true
     }
     val peak = points.maxOfOrNull { abs(it.value) }?.takeIf { it > 0f } ?: 1f
     Box(modifier.clearAndSetSemantics { contentDescription = "Momentum by minute" }) {

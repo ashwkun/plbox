@@ -54,11 +54,26 @@ data class Match(
     val attendance: Int?,
     /** Which half is being played, while live. */
     val half: Half? = null,
+    /**
+     * Called off after kick-off (content.md S9 Abandoned). The state stays [MatchState.Postponed] (so every
+     * "called off" rule still holds); the score and clock reached are kept.
+     */
+    val abandoned: Boolean = false,
+    /** Play stopped mid-match (content.md "Suspended", a sub-state of S4/S6). The state stays [MatchState.Live]. */
+    val suspended: Boolean = false,
 ) {
     val isLive get() = state == MatchState.Live || state == MatchState.HalfTime
     val isFinished get() = state == MatchState.FullTime
     val isUpcoming get() = state == MatchState.Scheduled
     val hasScore get() = home.score != null && away.score != null && (isLive || isFinished)
+    /** Kicked off: live, finished, or abandoned after kick-off. */
+    val started get() = isLive || isFinished || abandoned
+    /** The score reached by an abandoned match ("1–0" lives on in S9 Abandoned), else null. */
+    val abandonedScore: Pair<Int, Int>? get() =
+        if (abandoned && home.score != null && away.score != null) home.score to away.score else null
+    /** The minute play reached ("67'") when [abandoned] or [suspended]; null otherwise. */
+    val stoppedAt: String? get() =
+        if (abandoned || suspended) clockMinutes?.let { minuteLabel(half ?: if (it > 45) Half.Second else Half.First, it) } else null
 
     /** Minute for progress UI, 0..90. */
     val minute: Int get() = when (state) {

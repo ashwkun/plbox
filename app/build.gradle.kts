@@ -54,6 +54,10 @@ android {
     }
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(rootProject.layout.projectDirectory.file("app/compose_stability.conf"))
+}
+
 kotlin {
     compilerOptions {
         optIn.addAll(

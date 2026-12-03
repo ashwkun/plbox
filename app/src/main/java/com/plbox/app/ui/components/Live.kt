@@ -18,7 +18,7 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,42 +37,46 @@ import com.plbox.app.ui.theme.rememberReducedMotion
 
 /**
  * The live dot (design.md 1.7): an 8 dp dot with a ring that scales 1 → 1.8 and fades 1 → 0 over 1600 ms,
- * looping only while composed. Static with reduced motion. Use it alone (6–8 dp) as a badge, or in [LiveChip].
+ * looping only while composed. The phase is read in the draw phase, so a screen of live dots never recomposes.
+ * Static with reduced motion. Use it alone (6–8 dp) as a badge, or in [LiveChip].
  */
 @Composable
 fun LiveDot(modifier: Modifier = Modifier, size: Dp = 8.dp, color: Color = PlTheme.colors.live, pulse: Boolean = true) {
     val animate = pulse && !rememberReducedMotion()
-    val phase = if (animate) {
-        val t = rememberInfiniteTransition(label = "live-dot")
-        val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(PlMotion.LIVE_DOT_LOOP_MS, easing = LinearEasing), RepeatMode.Restart), label = "ring")
-        p
-    } else 1f
+    val phase: State<Float>? = if (animate) {
+        rememberInfiniteTransition(label = "live-dot")
+            .animateFloat(0f, 1f, infiniteRepeatable(tween(PlMotion.LIVE_DOT_LOOP_MS, easing = LinearEasing), RepeatMode.Restart), label = "ring")
+    } else null
     Canvas(modifier.size(size).clearAndSetSemantics { contentDescription = "Live" }) {
         val r = this.size.minDimension / 2f
-        if (animate) {
-            val ring = r * (1f + (PlMotion.LIVE_DOT_RING_SCALE - 1f) * phase)
-            drawCircle(color.copy(alpha = (1f - phase) * 0.6f), radius = ring)
+        if (phase != null) {
+            val p = phase.value
+            drawCircle(color.copy(alpha = color.alpha * (1f - p)), radius = r * (1f + (PlMotion.LIVE_DOT_RING_SCALE - 1f) * p))
         }
         drawCircle(color, radius = r)
     }
 }
 
-/** The live chip: a live-fill Pill with a pulsing onLive dot and the minute ("67'", "45+2'") in scoreXS onLive. */
+/**
+ * The live chip: a live-fill Pill with a pulsing onLive dot and the minute ("67'", "45+2'") in scoreXS onLive.
+ * When [stopped] (the Suspended sub-state, content.md 2.2) it reads "Play stopped" and the dot holds still.
+ */
 @Composable
-fun LiveChip(minute: String?, modifier: Modifier = Modifier) {
+fun LiveChip(minute: String?, modifier: Modifier = Modifier, stopped: Boolean = false) {
     val colors = PlTheme.colors
+    val text = if (stopped) "Play stopped" else minute ?: "Live"
     Row(
         modifier
             .height(24.dp)
             .clip(RoundedCornerShape(50))
             .background(colors.live)
             .padding(horizontal = 8.dp)
-            .clearAndSetSemantics { contentDescription = "Live" + (minute?.let { ", $it" } ?: "") },
+            .clearAndSetSemantics { contentDescription = if (stopped) "Play stopped" else "Live" + (minute?.let { ", $it" } ?: "") },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        LiveDot(size = 8.dp, color = colors.onLive)
-        Text(minute ?: "Live", style = PlType.scoreXS, color = colors.onLive)
+        LiveDot(size = 8.dp, color = colors.onLive, pulse = !stopped)
+        Text(text, style = if (stopped) PlTheme.typography.labelMedium else PlType.scoreXS, color = colors.onLive)
     }
 }
 

@@ -51,6 +51,7 @@ import com.plbox.app.model.Side
 import com.plbox.app.ui.Format
 import com.plbox.app.ui.components.AutoName
 import com.plbox.app.ui.components.BallGlyph
+import com.plbox.app.ui.components.BellFab
 import com.plbox.app.ui.components.BellToggle
 import com.plbox.app.ui.components.CardColour
 import com.plbox.app.ui.components.CardGlyph
@@ -91,7 +92,11 @@ import com.plbox.app.ui.components.StatBar
 import com.plbox.app.ui.components.StatRow
 import com.plbox.app.ui.components.StatusChip
 import com.plbox.app.ui.components.SubGlyph
+import com.plbox.app.ui.nav.ClubCompactBar
 import com.plbox.app.ui.nav.FloatingBackButton
+import com.plbox.app.ui.nav.ImmersiveHeader
+import com.plbox.app.ui.nav.MatchCompactBar
+import com.plbox.app.ui.nav.PlayerCompactBar
 import com.plbox.app.ui.nav.LocalSettings
 import com.plbox.app.ui.nav.SectionToolbar
 import com.plbox.app.ui.nav.Sections
@@ -110,7 +115,8 @@ import kotlin.math.sin
  * from design.md 4 in each of its states, with real clubs and players, so a theme or component change can be checked
  * in one light and one dark render. Nothing here navigates except crests and faces (to real clubs and players).
  *
- * Shared-element keys are off throughout: the same match appears in several specimens.
+ * Shared elements are off throughout (no specimen passes an origin), so the same match can appear in several
+ * specimens.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -199,8 +205,12 @@ private object S {
     val rout = m("g-rout", bha, avl, MatchState.FullTime, 10 to 2, ht = 6 to 1)
     val draw = m("g-draw", new, bou, MatchState.FullTime, 2 to 2, ht = 1 to 0)
     val postponed = m("g-pp", sun, bha, MatchState.Postponed, at = Instant.parse("2026-12-06T15:00:00Z"))
+    /** S9 Abandoned: state stays Postponed, score and clock kept. */
+    val abandoned = m("g-abd", tot, ful, MatchState.Postponed, 1 to 0, clock = 67, half = Half.Second, ht = 1 to 0).copy(abandoned = true)
+    /** Suspended sub-state of S6: still Live, clock frozen. */
+    val suspended = m("g-susp", liv, ars, MatchState.Live, 1 to 1, clock = 58, half = Half.Second, ht = 1 to 0).copy(suspended = true)
 
-    val all = listOf(pre, tbcMatch, firstHalf, live, stoppage, halfTime, fullTime, rout, draw, postponed)
+    val all = listOf(pre, tbcMatch, firstHalf, live, stoppage, suspended, halfTime, fullTime, rout, draw, postponed, abandoned)
 
     data class P(val id: String, val first: String, val last: String, val shirt: Int, val club: Club, val iso: String) {
         val name = PersonName(first, last, "$first $last")
@@ -275,7 +285,7 @@ private fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope
 @Composable
 private fun Crests() = Section("ClubCrest", "Sizes 16–72 · Auto plate on each backdrop") {
     val sizes = listOf(16, 20, 24, 28, 32, 40, 48, 56, 72)
-    Specimen("Neutral surface (bare in light, Circle plate in dark)") {
+    Specimen("Neutral surface (bare in light; Circle plate in dark up to 40 dp)") {
         Flow(gap = 18) { sizes.forEach { ClubCrest(S.tot, it.dp) } }
     }
     Specimen("Club colour panel (white Cookie9Sided plate)") {
@@ -479,6 +489,10 @@ private fun LiveParts() = Section("Live", "LiveDot, LiveChip, StatusChip, LivePr
             LiveChip("90+12'")
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            LiveChip("58'", stopped = true)
+            StatusChip("Abandoned")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             StatusChip("FT")
             StatusChip("HT")
             StatusChip("Postponed")
@@ -510,17 +524,17 @@ private fun Bugs() = Section("ScoreBug", "Row (72 × 36) and Mini, every state")
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(28.dp),
-        ) { S.all.forEach { ScoreBugRow(it, shared = false, belled = it === S.pre) } }
+        ) { S.all.forEach { ScoreBugRow(it, belled = it === S.pre) } }
         Spacer(Modifier.height(8.dp))
     }
     Card {
-        Flow(gap = 10) { S.all.forEach { ScoreBugMini(it) } }
+        Flow(gap = 10) { S.all.forEach { ScoreBugMini(it, onClick = {}) } }
     }
 }
 
 @Composable
 private fun Blocks() = Section("ScoreBlock", "The match header's centre, on split club panels") {
-    listOf(S.pre, S.live, S.halfTime, S.fullTime, S.rout, S.postponed).forEach { m ->
+    listOf(S.pre, S.live, S.suspended, S.halfTime, S.fullTime, S.rout, S.postponed, S.abandoned).forEach { m ->
         val (hf, af) = ClubColors.panels(m.home.club, m.away.club)
         Box(Modifier.fillMaxWidth().height(184.dp).clip(RoundedCornerShape(Radii.groupOuter))) {
             Row(Modifier.fillMaxSize()) {
@@ -537,35 +551,37 @@ private fun Blocks() = Section("ScoreBlock", "The match header's centre, on spli
                     }
                 }
             }
-            ScoreBlock(m, Modifier.align(Alignment.Center), shared = false)
+            ScoreBlock(m, Modifier.align(Alignment.Center))
         }
     }
 }
 
 @Composable
-private fun Rows() = Section("ScoreLineRow", "Every state · followed Spurs and Bournemouth · belled pre-match") {
+private fun Rows() = Section("ScoreLineRow", "Every state · followed Spurs and Bournemouth · belled pre-match · S9 dimmed") {
     val base = LocalSettings.current
     val settings = remember(base) { base.copy(followed = setOf(S.tot.id, S.bou.id), belled = setOf(S.pre.id)) }
     CompositionLocalProvider(LocalSettings provides settings) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.groupGap)) {
             S.all.forEachIndexed { i, m ->
-                ScoreLineRow(m, shape = groupShape(i, S.all.size), shared = false, onClick = {})
+                ScoreLineRow(m, shape = groupShape(i, S.all.size), onClick = {})
             }
         }
     }
-    Specimen("Unfollowed, on the page surface") {
+    Specimen("Unfollowed: live tint, tag and sub-line slots, loser weight") {
         CompositionLocalProvider(LocalSettings provides LocalSettings.current.copy(followed = emptySet(), belled = emptySet())) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.groupGap)) {
-                listOf(S.pre, S.live, S.fullTime).forEachIndexed { i, m ->
-                    ScoreLineRow(m, shape = groupShape(i, 3), shared = false, onClick = {})
-                }
+                ScoreLineRow(S.pre, shape = groupShape(0, 5), tag = "XI", subLine = "in 2 h", onClick = {})
+                ScoreLineRow(S.live, shape = groupShape(1, 5), subLine = "Goal · Kluivert 61'", onClick = {})
+                ScoreLineRow(S.halfTime, shape = groupShape(2, 5), tag = "MW 29", onClick = {})
+                ScoreLineRow(S.fullTime, shape = groupShape(3, 5), tag = "Affects you", onClick = {})
+                ScoreLineRow(S.tbcMatch, shape = groupShape(4, 5), tag = "Rearranged", subLine = "Kick-off due", onClick = {})
             }
         }
     }
 }
 
 @Composable
-private fun Form() = Section("FormPills and BellToggle") {
+private fun Form() = Section("FormPills and BellToggle", "Ring inside the newest pill, in the content colour") {
     Card {
         val w = Result.Win
         val d = Result.Draw
@@ -583,6 +599,12 @@ private fun Form() = Section("FormPills and BellToggle") {
             BellToggle(on = b, onToggle = { b = it })
             BellToggle(on = false, onToggle = {}, size = 48.dp)
             BellToggle(on = true, onToggle = {}, size = 48.dp)
+        }
+    }
+    ClubPanel(S.tot.palette, Modifier.fillMaxWidth(), shape = RoundedCornerShape(Radii.tile)) {
+        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            FormPills(listOf(Result.Loss, Result.Win, Result.Draw, Result.Win, Result.Loss), size = 18.dp)
+            FormPills(listOf(Result.Win, Result.Win, Result.Win), size = 14.dp)
         }
     }
 }
@@ -651,7 +673,7 @@ private fun States() = Section("States", "Skeleton, ErrorCard, EmptyState, Stale
 }
 
 @Composable
-private fun Chrome() = Section("Chrome", "SectionToolbar (with and without FAB), FloatingBackButton") {
+private fun Chrome() = Section("Chrome", "SectionToolbar (with and without the BellFab), ImmersiveHeader, compact bars, back") {
     val colors = PlTheme.colors
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.groupOuter)).background(colors.well).padding(vertical = 16.dp),
@@ -661,9 +683,32 @@ private fun Chrome() = Section("Chrome", "SectionToolbar (with and without FAB),
         var live by remember { mutableIntStateOf(0) }
         var club by remember { mutableIntStateOf(2) }
         var bell by remember { mutableStateOf(true) }
-        SectionToolbar(Sections.forMatch(S.live), live, { live = it }, fab = { BellToggle(bell, { bell = it }, size = 48.dp) })
-        SectionToolbar(Sections.forMatch(S.pre), 1, {}, fab = { BellToggle(false, {}, size = 48.dp) })
+        SectionToolbar(Sections.forMatch(S.live), live, { live = it }, fab = { BellFab(bell, { bell = it }) })
+        SectionToolbar(Sections.forMatch(S.pre), 1, {}, fab = { BellFab(false, {}) })
         SectionToolbar(Sections.club, club, { club = it })
+    }
+    Specimen("ImmersiveHeader: club field, stripes, watermark, 56 dp top row, 32 dp bottom corners") {
+        Box(Modifier.fillMaxWidth()) {
+            val fill = Color(S.new.palette.field)
+            ImmersiveHeader(background = { ClubPanel(S.new.palette, Modifier.matchParentSize(), watermark = S.new, stroke = false) {} }) {
+                Box(Modifier.fillMaxWidth().height(56.dp))
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp)) {
+                    ClubCrest(S.new, 68.dp, plate = CrestPlate.Club, reservePlate = true, clickable = false)
+                    Spacer(Modifier.height(12.dp))
+                    Text(S.new.name, style = PlTheme.typography.headlineMedium, color = ClubColors.onPanel(S.new.palette, fill))
+                }
+            }
+            FloatingBackButton(onColour = true, onClick = {}, modifier = Modifier.padding(start = 8.dp, top = 4.dp))
+        }
+    }
+    Specimen("Compact bars: match (live, play stopped, abandoned), club, player") {
+        CompactBarSpecimen(colors.ink) { MatchCompactBar(S.live) }
+        CompactBarSpecimen(colors.ink) { MatchCompactBar(S.suspended) }
+        CompactBarSpecimen(colors.ink) { MatchCompactBar(S.abandoned) }
+        CompactBarSpecimen(Color(S.tot.palette.field)) { ClubCompactBar(S.tot) }
+        CompactBarSpecimen(Color(S.mci.palette.field)) {
+            PlayerCompactBar(S.haaland.id, S.haaland.name.display, S.mci.palette, shirt = S.haaland.shirt, personName = S.haaland.name)
+        }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
         FloatingBackButton(onColour = false, onClick = {})
@@ -676,8 +721,26 @@ private fun Chrome() = Section("Chrome", "SectionToolbar (with and without FAB),
     }
 }
 
+/** A DetailScaffold compact bar as it pins: 64 dp on [fill], back button, then [content] from 64 dp in. */
 @Composable
-private fun Names() = Section("AutoName", "One line, steps down to the floor (13 sp in rows), then clips; never ellipsized") {
+private fun CompactBarSpecimen(fill: Color, content: @Composable RowScope.() -> Unit) {
+    Box(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(Radii.smallTile)).background(fill)) {
+        CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides ClubColors.bestOn(fill),
+            com.plbox.app.ui.theme.LocalBackdrop provides com.plbox.app.ui.theme.Backdrop.Colour,
+        ) {
+            Row(
+                Modifier.fillMaxSize().padding(start = 64.dp, end = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = content,
+            )
+        }
+        FloatingBackButton(onColour = true, onClick = {}, modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
+    }
+}
+
+@Composable
+private fun Names() = Section("AutoName", "Steps down to the floor (13 sp in rows); two lines where allowed; ellipsis only as a last resort") {
     Card {
         listOf(140, 110, 90).forEach { w ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -689,11 +752,17 @@ private fun Names() = Section("AutoName", "One line, steps down to the floor (13
                 }
             }
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Label("2 ln", Modifier.width(32.dp))
+            Column(Modifier.width(140.dp).background(PlTheme.colors.well)) {
+                AutoName("Brighton and Hove Albion", style = PlTheme.typography.headlineSmall, min = NameFloor.hero, maxLines = 2)
+            }
+        }
     }
 }
 
 @Composable
-private fun News() = Section("NewsImage", "Sized request, 16:9 and 16:10, scrim") {
+private fun News() = Section("NewsImage", "Sized request, 16:9 and 16:10, scrim, branded fallback") {
     val url = "https://resources.premierleague.pulselive.com/photo-resources/2026/12/02/86c367d0-56c8-4d9e-9f68-fde640c6a28d/Newcastle-United-Premier-League-Fans-Fund-Liam-v3.jpg"
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.groupOuter))) {
         NewsImage(url, aspect = 16f / 10f)
@@ -708,5 +777,6 @@ private fun News() = Section("NewsImage", "Sized request, 16:9 and 16:10, scrim"
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         NewsImage(url, Modifier.width(112.dp), aspect = 112f / 84f, shape = RoundedCornerShape(Radii.thumbnail))
         NewsImage(null, Modifier.width(112.dp), aspect = 112f / 84f, shape = RoundedCornerShape(Radii.thumbnail))
+        NewsImage("https://resources.premierleague.pulselive.com/photo-resources/missing.jpg", Modifier.weight(1f), shape = RoundedCornerShape(Radii.thumbnail))
     }
 }

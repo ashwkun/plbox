@@ -31,7 +31,7 @@ object TestAlert {
             goal,
         )
         val match = Match(
-            id = "test", matchweek = 0, kickoff = Instant.now().minusSeconds(98 * 60L), tbc = false,
+            id = "test", matchweek = 0, kickoff = com.plbox.app.model.AppClock.now().minusSeconds(98 * 60L), tbc = false,
             state = MatchState.Live, clockMinutes = 83,
             home = Side(home, 2, 0, 0), away = Side(away, 1, 1, 0),
             venue = null, attendance = null, half = Half.Second,

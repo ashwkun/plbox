@@ -11,7 +11,6 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -31,6 +30,8 @@ import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.ShortNavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -63,11 +64,15 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.plbox.app.app
 import com.plbox.app.data.Settings
+import com.plbox.app.data.ThemePref
+import com.plbox.app.model.Match
 import com.plbox.app.live.ScheduleWorker
 import com.plbox.app.ui.Load
 import com.plbox.app.ui.ShellData
 import com.plbox.app.ui.ShellViewModel
 import com.plbox.app.ui.alerts.AlertsScreen
+import com.plbox.app.ui.components.LocalSkeletonPhase
+import com.plbox.app.ui.components.rememberSkeletonPhase
 import com.plbox.app.ui.club.ClubScreen
 import com.plbox.app.ui.debug.Gallery
 import com.plbox.app.ui.match.MatchScreen
@@ -133,20 +138,24 @@ fun AppShell(
                 ) runCatching { askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
             }
 
-            override fun toggleBell(matchId: String) {
-                ensureNotifications()
+            /** Write, then let the scheduler pick the change up (alarms, the live service). */
+            private fun write(ask: Boolean, block: suspend () -> Unit) {
+                if (ask) ensureNotifications()
                 scope.launch {
-                    app.prefs.toggleBell(matchId)
+                    block()
                     runCatching { ScheduleWorker.runNow(context) }
                 }
             }
 
-            override fun toggleFollow(clubId: String) {
-                ensureNotifications()
-                scope.launch {
-                    app.prefs.toggleFollow(clubId)
-                    runCatching { ScheduleWorker.runNow(context) }
-                }
+            override fun setMatchAlerts(match: Match, on: Boolean) =
+                write(on) { app.prefs.setMatchAlerts(match.id, match.home.club.id, match.away.club.id, on) }
+
+            override fun toggleFollow(clubId: String) = write(clubId !in settings.followed) { app.prefs.toggleFollow(clubId) }
+
+            override fun setMainClub(clubId: String) = write(true) { app.prefs.setMainClub(clubId) }
+
+            override fun setTheme(theme: ThemePref) {
+                scope.launch { app.prefs.setTheme(theme) }
             }
         }
     }
@@ -158,6 +167,8 @@ fun AppShell(
     val currentTab = entry?.destination.tab()
     val showBar = entry == null || currentTab != null
     val barPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 64.dp
+    val motion = MaterialTheme.motionScheme
+    val skeleton = rememberSkeletonPhase()
 
     CompositionLocalProvider(
         LocalNavigator provides navigator,
@@ -166,6 +177,7 @@ fun AppShell(
         LocalReselect provides reselect,
         LocalShellData provides shell,
         LocalShellRefresh provides shellVm::refresh,
+        LocalSkeletonPhase provides skeleton,
         // Screens draw straight on the shell's surface (no M3 Surface per screen), so default text to onSurface.
         LocalContentColor provides colors.onSurface,
     ) {
@@ -176,10 +188,10 @@ fun AppShell(
                         navController = nav,
                         startDestination = TodayRoute,
                         modifier = Modifier.fillMaxSize(),
-                        enterTransition = { enter() },
-                        exitTransition = { exit() },
-                        popEnterTransition = { enter() },
-                        popExitTransition = { exit() },
+                        enterTransition = { enter(motion) },
+                        exitTransition = { exit(motion) },
+                        popEnterTransition = { enter(motion) },
+                        popExitTransition = { exit(motion) },
                     ) {
                         root<TodayRoute>(barPadding) { TodayScreen() }
                         root<MatchesRoute>(barPadding) { MatchesScreen(matchweek = it.toRoute<MatchesRoute>().mw) }
@@ -191,14 +203,17 @@ fun AppShell(
                         detail<MatchRoute> { e ->
                             val r = e.toRoute<MatchRoute>()
                             val section by e.savedStateHandle.getStateFlow(SECTION_KEY, r.section).collectAsStateWithLifecycle()
-                            MatchScreen(matchId = r.id, section = section)
+                            MatchScreen(matchId = r.id, section = section, from = r.from)
                         }
                         detail<ClubRoute> { e ->
                             val r = e.toRoute<ClubRoute>()
                             val section by e.savedStateHandle.getStateFlow(SECTION_KEY, r.section).collectAsStateWithLifecycle()
-                            ClubScreen(teamId = r.teamId, section = section)
+                            ClubScreen(teamId = r.teamId, section = section, from = r.from)
                         }
-                        detail<PlayerRoute> { PlayerScreen(playerId = it.toRoute<PlayerRoute>().playerId) }
+                        detail<PlayerRoute> { e ->
+                            val r = e.toRoute<PlayerRoute>()
+                            PlayerScreen(playerId = r.playerId, from = r.from, hint = PlayerHint(r.clubId, r.shirt, r.name))
+                        }
                         detail<GalleryRoute> { Gallery() }
                     }
                     AnimatedVisibility(
@@ -221,21 +236,34 @@ private inline fun <reified T : Any> NavGraphBuilder.root(
     barPadding: androidx.compose.ui.unit.Dp,
     noinline content: @Composable (NavBackStackEntry) -> Unit,
 ) = composable<T> { e ->
-    CompositionLocalProvider(LocalNavAnimatedScope provides this, LocalBottomBarPadding provides barPadding) { content(e) }
+    val statusBar = remember { StatusBarRequest() }
+    StatusBarHost(statusBar)
+    CompositionLocalProvider(
+        LocalNavAnimatedScope provides this,
+        LocalBottomBarPadding provides barPadding,
+        LocalStatusBarRequest provides statusBar,
+    ) { content(e) }
 }
 
 private inline fun <reified T : Any> NavGraphBuilder.detail(noinline content: @Composable (NavBackStackEntry) -> Unit) =
-    composable<T> { e -> CompositionLocalProvider(LocalNavAnimatedScope provides this) { content(e) } }
+    composable<T> { e ->
+        val statusBar = remember { StatusBarRequest() }
+        StatusBarHost(statusBar)
+        CompositionLocalProvider(LocalNavAnimatedScope provides this, LocalStatusBarRequest provides statusBar) { content(e) }
+    }
 
-/** Fade-through between tab roots (M3: 90 ms out, 210 ms in from 92 %); a plain fade on push and pop. */
-private fun AnimatedContentTransitionScope<NavBackStackEntry>.enter(): EnterTransition =
+/**
+ * Fade-through between tab roots (fast fade out; fade in and scale up from 92 % on the spatial spring); a plain
+ * fade on push and pop, with the shared elements carrying the motion. All specs come from the MotionScheme.
+ */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.enter(m: MotionScheme): EnterTransition =
     if (initialState.destination.tab() != null && targetState.destination.tab() != null) {
-        fadeIn(tween(210, delayMillis = 90)) + scaleIn(tween(210, delayMillis = 90), initialScale = 0.92f)
-    } else fadeIn(tween(300))
+        fadeIn(m.defaultEffectsSpec()) + scaleIn(m.defaultSpatialSpec(), initialScale = 0.92f)
+    } else fadeIn(m.defaultEffectsSpec())
 
-private fun AnimatedContentTransitionScope<NavBackStackEntry>.exit(): ExitTransition =
-    if (initialState.destination.tab() != null && targetState.destination.tab() != null) fadeOut(tween(90))
-    else fadeOut(tween(300))
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.exit(m: MotionScheme): ExitTransition =
+    if (initialState.destination.tab() != null && targetState.destination.tab() != null) fadeOut(m.fastEffectsSpec())
+    else fadeOut(m.defaultEffectsSpec())
 
 @Composable
 private fun BottomBar(current: Tab?, settings: Settings, shell: ShellData?, onSelect: (Tab) -> Unit) {
@@ -278,6 +306,10 @@ private fun BottomBar(current: Tab?, settings: Settings, shell: ShellData?, onSe
 /**
  * [AppNavigator] on the NavController (design.md 2.5): per-tab stacks with saveState/restoreState, reselect →
  * [ReselectSignal], single-top by id for Match, Club and Player, and back past Today exits.
+ *
+ * Tapping the tab that owns the current stack (a Match opened from Table, then Table) pops to that tab's root;
+ * tapping it again on the root is a reselect. `openTable(after)` and friends do the same and then replace the
+ * root when the arguments differ.
  */
 class ShellNavigator(
     private val nav: NavHostController,
@@ -285,36 +317,43 @@ class ShellNavigator(
     private val exit: () -> Unit,
 ) : AppNavigator {
 
-    override fun openMatch(id: String, section: String?) =
-        openDetail(MatchRoute(id, section), section) { it.destination.hasRoute<MatchRoute>() && it.toRoute<MatchRoute>().id == id }
+    override fun openMatch(id: String, section: String?, from: String?) =
+        openDetail(MatchRoute(id, section, from), section) { it.destination.hasRoute<MatchRoute>() && it.toRoute<MatchRoute>().id == id }
 
-    override fun openClub(id: String, section: String?) =
-        openDetail(ClubRoute(id, section), section) { it.destination.hasRoute<ClubRoute>() && it.toRoute<ClubRoute>().teamId == id }
+    override fun openClub(id: String, section: String?, from: String?) =
+        openDetail(ClubRoute(id, section, from), section) { it.destination.hasRoute<ClubRoute>() && it.toRoute<ClubRoute>().teamId == id }
 
-    override fun openPlayer(id: String) =
-        openDetail(PlayerRoute(id), null) { it.destination.hasRoute<PlayerRoute>() && it.toRoute<PlayerRoute>().playerId == id }
+    override fun openPlayer(id: String, from: String?, hint: PlayerHint?) =
+        openDetail(PlayerRoute(id, from, hint?.clubId, hint?.shirt, hint?.name), null) {
+            it.destination.hasRoute<PlayerRoute>() && it.toRoute<PlayerRoute>().playerId == id
+        }
 
     override fun openAlerts() = openDetail(AlertsRoute, null) { it.destination.hasRoute<AlertsRoute>() }
 
     override fun openSearch() = openDetail(SearchRoute, null) { it.destination.hasRoute<SearchRoute>() }
 
-    override fun openTable(after: Int?) = switchTo(TableRoute(after), restore = after == null)
+    override fun openTable(after: Int?) = switchTo(Tab.Table, TableRoute(after), plain = after == null)
 
-    override fun openMatches(mw: Int?) = switchTo(MatchesRoute(mw), restore = mw == null)
+    override fun openMatches(mw: Int?) = switchTo(Tab.Matches, MatchesRoute(mw), plain = mw == null)
 
-    override fun openStats(board: String?) = switchTo(StatsRoute(board), restore = board == null)
+    override fun openStats(board: String?) = switchTo(Tab.Stats, StatsRoute(board), plain = board == null)
 
     override fun openTab(tab: Tab) {
         if (nav.currentBackStackEntry?.destination.tab() == tab) {
             reselect.bump(tab)
             return
         }
-        switchTo(tab.route(), restore = true)
+        switchTo(tab, tab.route(), plain = true)
     }
 
     override fun back() {
         if (!nav.popBackStack()) exit()
     }
+
+    /** The tab whose stack is on screen: the nearest tab root at or below the current entry. */
+    fun ownerTab(): Tab? = ownerRoot()?.destination.tab()
+
+    private fun ownerRoot(): NavBackStackEntry? = nav.currentBackStack.value.lastOrNull { it.destination.tab() != null }
 
     /** Handle a deep link; with [synthetic], details are opened on a fresh [Today, X] stack (notifications). */
     fun open(link: DeepLink, synthetic: Boolean = false) {
@@ -340,11 +379,26 @@ class ShellNavigator(
         }
     }
 
-    private fun switchTo(route: Any, restore: Boolean) {
+    /**
+     * Go to [tab] showing [route]. [plain]: the route carries no arguments, so the tab's saved stack is restored.
+     * When [tab] already owns the stack on screen: pop to its root, then replace the root if [route] has arguments.
+     */
+    private fun switchTo(tab: Tab, route: Any, plain: Boolean) {
+        val root = ownerRoot()
+        if (root != null && root.destination.tab() == tab) {
+            if (nav.currentBackStackEntry != root) nav.popBackStack(root.destination.id, inclusive = false)
+            if (!plain) {
+                nav.navigate(route) {
+                    popUpTo(root.destination.id) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+            return
+        }
         nav.navigate(route) {
             popUpTo(nav.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
-            restoreState = restore
+            restoreState = plain
         }
     }
 

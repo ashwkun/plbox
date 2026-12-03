@@ -77,11 +77,13 @@ object Clubs {
     fun get(id: String, name: String? = null, shortName: String? = null, abbr: String? = null): Club {
         val key = abbrById[id] ?: abbr?.uppercase()
         val spec = key?.let { specs[it] }
+        // Never a placeholder word (quality bar 5): an unknown club falls back to its code.
+        val code = key ?: name?.filter(Char::isLetter)?.take(3)?.uppercase()?.takeIf { it.isNotEmpty() } ?: "T$id"
         return Club(
             id = id,
-            abbr = key ?: name?.take(3)?.uppercase() ?: "?",
-            name = spec?.name ?: name ?: shortName ?: "Unknown",
-            shortName = spec?.short ?: shortName ?: name ?: "Unknown",
+            abbr = code,
+            name = spec?.name ?: name?.takeIf { it.isNotBlank() } ?: shortName?.takeIf { it.isNotBlank() } ?: code,
+            shortName = spec?.short ?: shortName?.takeIf { it.isNotBlank() } ?: name?.takeIf { it.isNotBlank() } ?: code,
             palette = spec?.palette ?: FALLBACK,
         )
     }

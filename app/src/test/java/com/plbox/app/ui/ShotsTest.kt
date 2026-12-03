@@ -1,10 +1,38 @@
 package com.plbox.app.ui
 
+import android.app.Activity
 import android.graphics.Bitmap
+import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import coil3.EventListener
 import coil3.ImageLoader
@@ -66,6 +94,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * - `plbox.themes` — `light`, `dark`, or both (default both).
  * - `plbox.follow` — club ids to follow, e.g. `6` (Spurs) or `6,54`. Default none.
  * - `plbox.height` — canvas height in dp, overriding the default (2400, or 10400 for the gallery).
+ * - `plbox.insets` — fake system bars: `true` (24 dp status bar, 48 dp navigation bar) or `<top>,<bottom>` in dp.
+ *   The insets are dispatched to the window, so edge-to-edge layouts, scrims and the bottom bar's inset show as on a
+ *   device, and a mock status bar (clock and icons) and gesture handle are drawn in the colour the app asked for
+ *   (`isAppearanceLightStatusBars`), so status-bar icon contrast can be checked. Default off (zero insets).
  *
  * Files are named `<screen>[-<scene>][-dark].png` with `:` in the screen turned into `-`, e.g. `today.png`,
  * `today-pre-dark.png`, `match-2645324-pre.png`, `match-2645324-stats-live1.png`. The canvas is 412 dp wide at
@@ -99,9 +131,19 @@ class ShotsTest(private val shot: Shot) {
     private val canvas = TestRule { base, _: Description ->
         object : Statement() {
             override fun evaluate() {
-                // Load the native graphics runtime here, on the test thread, before Coil's decoder threads can race
-                // to load it (that race aborts the JVM with "JniConstants: Class not found: java/nio/LongBuffer").
-                Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).recycle()
+                // Load the native graphics runtime and initialise its JNI class cache here, on the test thread,
+                // before Coil's decoder threads can race to do it from a thread whose class loader can't see
+                // java.nio (that race aborts the JVM with "JniConstants: Class not found: java/nio/LongBuffer").
+                // A buffer copy is what makes the runtime call JniConstants::init; touch every buffer type it
+                // looks up so they are loaded by this thread's class loader first.
+                java.nio.ByteBuffer.allocate(1); java.nio.ShortBuffer.allocate(1); java.nio.IntBuffer.allocate(1)
+                java.nio.LongBuffer.allocate(1); java.nio.FloatBuffer.allocate(1); java.nio.DoubleBuffer.allocate(1)
+                java.nio.CharBuffer.allocate(1)
+                Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply {
+                    copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4))
+                    copyPixelsFromBuffer(java.nio.ByteBuffer.allocate(4))
+                    recycle()
+                }
                 RuntimeEnvironment.setQualifiers("w412dp-h${heightDp(shot.screen)}dp-port-xhdpi")
                 base.evaluate()
             }
@@ -148,21 +190,56 @@ class ShotsTest(private val shot: Shot) {
         Dispatchers.resetMain()
     }
 
+    /** The composition's root view, for dispatching fake insets. */
+    private var root: View? = null
+    /** Whether the app currently asks for light status-bar icons (read back from the window). */
+    private val lightIcons = mutableStateOf(false)
+
     @Test fun render() {
         val start = link(shot.screen)
         compose.setContent {
-            PlTheme(dark = shot.dark) { AppShell(start = start) }
+            val view = LocalView.current
+            SideEffect { root = view }
+            PlTheme(dark = shot.dark) {
+                if (INSETS == null) AppShell(start = start) else Box(Modifier.fillMaxSize()) {
+                    AppShell(start = start)
+                    FakeSystemBars(INSETS, lightIcons.value)
+                }
+            }
         }
         settle()
         // Nothing is drawn until a capture asks for it, so Coil's cross-fades only start then: draw once, let
         // them finish in real time, and keep the second frame.
         compose.onRoot().captureToImage()
         Thread.sleep(CROSSFADE_WAIT_MS)
+        applyInsets()
         compose.waitForIdle()
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
         val dir = File(OUT).apply { mkdirs() }
         File(dir, shot.file).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         println("ShotsTest: wrote ${File(dir, shot.file).absolutePath}")
+    }
+
+    /**
+     * Re-applies the fake insets (Robolectric re-dispatches zero insets on layout) and reads back the status-bar
+     * icon colour the app asked for.
+     */
+    private fun applyInsets() {
+        val (top, bottom) = INSETS ?: return
+        compose.runOnUiThread {
+            val view = root ?: return@runOnUiThread
+            val px = view.resources.displayMetrics.density
+            val status = Insets.of(0, (top * px).toInt(), 0, 0)
+            val nav = Insets.of(0, 0, 0, (bottom * px).toInt())
+            val insets = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), status)
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), nav)
+                .setInsets(WindowInsetsCompat.Type.systemBars(), Insets.of(0, status.top, 0, nav.bottom))
+                .build()
+            ViewCompat.dispatchApplyWindowInsets(view, insets)
+            val window = (view.context as? Activity)?.window
+            if (window != null) lightIcons.value = !WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars
+        }
     }
 
     /** Pumps Compose until neither the network nor Coil has had anything in flight for [QUIET_MS]. */
@@ -171,6 +248,7 @@ class ShotsTest(private val shot: Shot) {
         val deadline = System.currentTimeMillis() + TIMEOUT_MS
         var quietSince = System.currentTimeMillis()
         while (System.currentTimeMillis() < deadline) {
+            applyInsets()
             compose.waitForIdle()
             val busy = http.runningCallsCount() > 0 || http.queuedCallsCount() > 0 || images.get() > 0
             val now = System.currentTimeMillis()
@@ -189,6 +267,14 @@ class ShotsTest(private val shot: Shot) {
         private const val DEFAULT_SCREENS = "today,matches,table,stats,news,alerts,gallery"
 
         private val OUT = System.getProperty("plbox.shots").orEmpty()
+        /** Fake status and navigation bar heights in dp (`plbox.insets`), or null. */
+        private val INSETS: Pair<Int, Int>? = System.getProperty("plbox.insets")?.trim()?.let { v ->
+            when {
+                v.isEmpty() || v == "false" -> null
+                v == "true" -> 24 to 48
+                else -> v.split(',').let { it[0].trim().toInt() to (it.getOrNull(1)?.trim()?.toInt() ?: 48) }
+            }
+        }
         private val FOLLOW = list("plbox.follow", "").toSet()
 
         private fun list(key: String, default: String): List<String> =
@@ -222,6 +308,30 @@ class ShotsTest(private val shot: Shot) {
             return screens.flatMap { screen ->
                 scenes.flatMap { scene -> themes.map { dark -> arrayOf<Any>(Shot(screen, scene, dark)) } }
             }
+        }
+    }
+}
+
+/**
+ * A mock status bar (clock and three icons) and gesture handle over the app, in the icon colour the window asks for:
+ * white for light icons, near-black for dark. No fill, so the app's own edge-to-edge drawing shows through.
+ */
+@Composable
+private fun FakeSystemBars(dp: Pair<Int, Int>, light: Boolean) {
+    val ink = if (light) Color.White else Color(0xFF1C1A23)
+    Box(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().height(dp.first.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText("20:00", style = TextStyle(color = ink, fontSize = 12.sp, fontWeight = FontWeight.Medium))
+            Spacer(Modifier.weight(1f))
+            repeat(3) { i ->
+                Box(Modifier.padding(start = 6.dp).size(if (i == 2) 18.dp else 12.dp, 10.dp).background(ink, RoundedCornerShape(2.dp)))
+            }
+        }
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(dp.second.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(108.dp, 4.dp).background(ink.copy(alpha = 0.7f), RoundedCornerShape(2.dp)))
         }
     }
 }

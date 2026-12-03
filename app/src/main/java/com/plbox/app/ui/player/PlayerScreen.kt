@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.plbox.app.R
 import com.plbox.app.app
 import com.plbox.app.model.Clubs
+import com.plbox.app.model.PersonName
 import com.plbox.app.ui.Format
 import com.plbox.app.ui.PlayerViewModel
 import com.plbox.app.ui.components.ClubCrest
@@ -41,6 +42,8 @@ import com.plbox.app.ui.feedViewModel
 import com.plbox.app.ui.nav.DetailScaffold
 import com.plbox.app.ui.nav.DetailSection
 import com.plbox.app.ui.nav.ImmersiveHeader
+import com.plbox.app.ui.nav.PlayerCompactBar
+import com.plbox.app.ui.nav.PlayerHint
 import com.plbox.app.ui.nav.SharedKeys
 import com.plbox.app.ui.theme.ClubColors
 import com.plbox.app.ui.theme.PlTheme
@@ -50,29 +53,35 @@ import com.plbox.app.ui.theme.Space
 /**
  * Player page (design.md 3.7), route `player/{playerId}`: an immersive header and a single scroll (no sections).
  *
- * Fixed signature (the shell calls it): [playerId] is the PL player id.
+ * Fixed signature (the shell calls it): [playerId] is the PL player id; [from] the shared-element origin (null for
+ * deep links); [hint] what the tapped element knew (club, shirt, name), so the header draws its colour, number and
+ * name on the first frame, before PLAYER loads.
  *
  * Foundation version: header (club field, stripes, shirt-number watermark, cut-out XL with halo as the shared
  * element, names, flag, club) and a placeholder body. The Player builder owns this package.
  */
 @Composable
-fun PlayerScreen(playerId: String) {
+fun PlayerScreen(playerId: String, from: String? = null, hint: PlayerHint? = null) {
     val app = LocalContext.current.app
     val vm = feedViewModel(key = playerId) { PlayerViewModel(app, playerId) }
     val load by vm.player.state.collectAsStateWithLifecycle()
     val profile = load.value
-    val club = profile?.club ?: profile?.player?.ref?.clubId?.let { Clubs.get(it) }
+    val club = profile?.club ?: (profile?.player?.ref?.clubId ?: hint?.clubId)?.let { Clubs.get(it) }
     val palette = club?.palette ?: Clubs.FALLBACK
     val fill = Color(palette.field)
-    val name = profile?.player?.ref?.name
+    val name = profile?.player?.ref?.name ?: hint?.name?.let { n ->
+        val t = n.trim()
+        if (' ' in t) PersonName(t.substringBeforeLast(' '), t.substringAfterLast(' '), t) else PersonName("", t, t)
+    }
+    val shirt = profile?.player?.ref?.shirt ?: hint?.shirt
     DetailScaffold(
         sections = listOf(DetailSection("overview", "Overview", R.drawable.ic_person, R.drawable.ic_person)),
         section = null,
         header = {
-            ImmersiveHeader(background = { ClubPanel(palette, Modifier.matchParentSize()) {} }) {
+            ImmersiveHeader(background = { ClubPanel(palette, Modifier.matchParentSize(), stroke = false) {} }) {
                 val on = ClubColors.onPanel(palette, fill)
                 Box(Modifier.fillMaxWidth().height(280.dp - 56.dp + 56.dp)) {
-                    profile?.player?.ref?.shirt?.let {
+                    shirt?.let {
                         Text(
                             it.toString(),
                             style = PlType.watermark,
@@ -86,14 +95,14 @@ fun PlayerScreen(playerId: String) {
                     ) {
                         PlayerCutout(
                             playerId, CutoutSize.XL,
-                            name = name, shirt = profile?.player?.ref?.shirt, clickable = false,
-                            sharedKey = SharedKeys.player(playerId),
+                            name = name, shirt = shirt, clickable = false,
+                            sharedKey = SharedKeys.player(playerId, from),
                             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp),
                         )
                     }
                     Column(Modifier.padding(start = 20.dp, top = 72.dp).width(252.dp)) {
                         if (name != null) {
-                            Text(name.first, style = PlTheme.typography.titleMedium, fontWeight = FontWeight.Normal, color = on.copy(alpha = 0.8f))
+                            if (name.first.isNotBlank()) Text(name.first, style = PlTheme.typography.titleMedium, fontWeight = FontWeight.Normal, color = on.copy(alpha = 0.8f))
                             Text(
                                 name.last.ifBlank { name.display },
                                 style = PlTheme.typography.headlineLarge,
@@ -121,11 +130,7 @@ fun PlayerScreen(playerId: String) {
             }
         },
         compactBarFill = fill,
-        compactBar = {
-            PlayerAvatar(playerId, 32.dp, palette, shirt = profile?.player?.ref?.shirt, name = name, clickable = false)
-            Spacer(Modifier.width(12.dp))
-            Text(name?.let(Format::full).orEmpty(), style = PlTheme.typography.titleMedium, color = ClubColors.onPanel(palette, fill))
-        },
+        compactBar = { PlayerCompactBar(playerId, name?.let(Format::full), palette, fill, shirt, name) },
         headerLuminanceLight = ClubColors.lightStatusIcons(fill),
     ) { _, padding ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = Space.l, bottom = padding.calculateBottomPadding())) {

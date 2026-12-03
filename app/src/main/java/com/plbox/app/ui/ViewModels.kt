@@ -33,6 +33,8 @@ fun pollFor(matches: List<Match>, now: Instant = AppClock.now()): Duration = whe
 /** A screen's view-model: start polling on resume, stop on pause. */
 abstract class FeedViewModel : ViewModel() {
     protected abstract val feeds: List<Feed<*>>
+    /** Load each feed once, without polling (called on first composition by `feedViewModel`). */
+    fun prime() = feeds.forEach { it.prime() }
     fun resume() = feeds.forEach { it.start() }
     fun pause() = feeds.forEach { it.stop() }
     fun refresh() = feeds.forEach { it.refresh() }
@@ -161,7 +163,11 @@ class MatchViewModel(private val app: PlboxApp, val matchId: String) : FeedViewM
         }
     }) { force -> app.league.detail(matchId, force) }
     val news = Feed(viewModelScope) { force -> app.league.news(6, matchId = matchId, force = force) }
-    override val feeds = listOf(detail, news)
+    /** STANDINGS, for the header's position line once the match has kicked off (PREVIEW is pre-match only). */
+    val table = Feed(viewModelScope, every = { _: Table ->
+        if (detail.state.value.value?.match?.isLive == true) Duration.ofMinutes(2) else null
+    }) { force -> app.league.table(force) }
+    override val feeds = listOf(detail, news, table)
 
     /** Header for an instant first frame, from whatever list the user tapped in. */
     val cached: Match? = app.league.cachedMatch(matchId)
@@ -205,7 +211,7 @@ class ShellViewModel(private val app: PlboxApp) : FeedViewModel() {
             val n = runCatching { league.officialMatchweek(force) }.getOrElse {
                 league.currentMatchweek(league.season.all())
             }
-            ShellData(n, league.season.week(n, force))
+            ShellData(n, league.overlay(league.season.week(n, force)))
         }
     }
     override val feeds = listOf(shell)

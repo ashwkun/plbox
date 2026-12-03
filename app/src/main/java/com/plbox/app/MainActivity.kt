@@ -6,6 +6,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.plbox.app.ui.nav.AppShell
 import com.plbox.app.ui.nav.DeepLink
@@ -28,7 +31,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val start = if (savedInstanceState == null) route(intent) else null
         setContent {
-            PlTheme {
+            // Light, Dark or System from Settings (Alerts screen); the system setting until the store answers.
+            val settings by app.prefs.settings.collectAsStateWithLifecycle(initialValue = null)
+            val system = isSystemInDarkTheme()
+            PlTheme(dark = settings?.theme?.dark(system) ?: system) {
                 AppShell(start = start, links = links, onExit = ::finish)
             }
         }
@@ -39,11 +45,16 @@ class MainActivity : ComponentActivity() {
         route(intent)?.let { links.tryEmit(it) }
     }
 
-    /** Parses [intent]'s link; runs debug hooks here and returns navigation targets for the shell. */
+    /**
+     * Parses [intent]'s link; runs debug hooks here and returns navigation targets for the shell. Debug hooks and
+     * the component gallery (`plbox://gallery`) exist in debug builds only.
+     */
     private fun route(intent: Intent?): DeepLink? {
         val link = DeepLink.parse(intent?.dataString) ?: return null
+        val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        if (link == DeepLink.OpenGallery) return link.takeIf { debuggable }
         if (link !is DeepLink.Debug) return link
-        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return null
+        if (!debuggable) return null
         when (link.action) {
             "follow" -> link.arg?.let { id -> lifecycleScope.launch { app.prefs.follow(id) } }
             "testgoal" -> lifecycleScope.launch { com.plbox.app.live.TestAlert.send(this@MainActivity, app.prefs.current(), hold = 60_000) }

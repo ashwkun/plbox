@@ -31,7 +31,6 @@ fun ClubMatchesSection(data: ClubData?, contentPadding: PaddingValues) {
             ScoreLineRow(
                 fixtures[i],
                 shape = groupShape(i, fixtures.size),
-                shared = false,
                 modifier = Modifier.padding(horizontal = Space.screen).padding(bottom = Space.groupGap),
             )
         }

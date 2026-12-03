@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -46,33 +47,78 @@ enum class Alert(val key: String, val title: String, val subtitle: String, val d
     Reminder("alert_reminder", "Reminder", "15 minutes before kick-off", false),
 }
 
+/** The app theme the user picked in Alerts and settings. */
+enum class ThemePref(val key: String, val label: String) {
+    System("system", "System"),
+    Light("light", "Light"),
+    Dark("dark", "Dark");
+
+    /** Dark or not, given the system's setting. */
+    fun dark(system: Boolean): Boolean = when (this) {
+        System -> system
+        Light -> false
+        Dark -> true
+    }
+
+    companion object {
+        fun of(key: String?): ThemePref = entries.firstOrNull { it.key == key } ?: System
+    }
+}
+
 data class Settings(
     val followed: Set<String> = emptySet(),
+    /** Matches alerted on their own (not through a followed club). */
     val belled: Set<String> = emptySet(),
+    /** Matches of followed clubs the user silenced with the bell. */
+    val muted: Set<String> = emptySet(),
     val alerts: Map<Alert, Boolean> = Alert.entries.associateWith { it.default },
     val liveUpdates: Boolean = true,
     val onboarded: Boolean = false,
+    /** The main club as picked ("Main" in Alerts); read [main] instead, which falls back. */
+    val mainClub: String? = null,
+    val theme: ThemePref = ThemePref.System,
 ) {
     fun alert(a: Alert) = alerts[a] ?: a.default
 
-    /** Does this match get alerts? Followed clubs' matches always do; others only when belled. */
+    /**
+     * The main club (content.md 2.4: its card leads Today; the Today top-bar crest): the one picked, while it is
+     * still followed, else the lowest followed id (a stable choice; the followed set has no order).
+     */
+    val main: String? get() = mainClub?.takeIf { it in followed } ?: followed.minByOrNull { it.toIntOrNull() ?: Int.MAX_VALUE }
+
+    /**
+     * Does this match get alerts? A followed club's matches do unless muted; any other match only when belled.
+     * The bell on every match surface shows exactly this.
+     */
     fun watches(matchId: String, homeId: String, awayId: String) =
-        matchId in belled || homeId in followed || awayId in followed
+        matchId !in muted && (matchId in belled || homeId in followed || awayId in followed)
+
+    /** [watches] for a match. */
+    fun alertsOn(m: com.plbox.app.model.Match) = watches(m.id, m.home.club.id, m.away.club.id)
+
+    /** Whether [m] involves a followed club (its bell then mutes rather than adds). */
+    fun followsEither(m: com.plbox.app.model.Match) = m.home.club.id in followed || m.away.club.id in followed
 }
 
 class Prefs(private val context: Context) {
     private val followedKey = stringSetPreferencesKey("followed")
     private val belledKey = stringSetPreferencesKey("belled")
+    private val mutedKey = stringSetPreferencesKey("muted")
     private val liveKey = booleanPreferencesKey("live_updates")
     private val onboardedKey = booleanPreferencesKey("onboarded")
+    private val mainKey = stringPreferencesKey("main_club")
+    private val themeKey = stringPreferencesKey("theme")
 
     val settings: Flow<Settings> = context.store.data.map { p ->
         Settings(
             followed = p[followedKey].orEmpty(),
             belled = p[belledKey].orEmpty(),
+            muted = p[mutedKey].orEmpty(),
             alerts = Alert.entries.associateWith { p[booleanPreferencesKey(it.key)] ?: it.default },
             liveUpdates = p[liveKey] ?: true,
             onboarded = p[onboardedKey] ?: false,
+            mainClub = p[mainKey],
+            theme = ThemePref.of(p[themeKey]),
         )
     }
 
@@ -84,6 +130,25 @@ class Prefs(private val context: Context) {
 
     suspend fun toggleBell(matchId: String) = context.store.edit { it.toggle(belledKey, matchId) }
 
+    /**
+     * Turn alerts for one match on or off, whatever the reason it alerts: a followed club's match is muted or
+     * un-muted; any other match is belled or un-belled.
+     */
+    suspend fun setMatchAlerts(matchId: String, homeId: String, awayId: String, on: Boolean) = context.store.edit { p ->
+        val followed = p[followedKey].orEmpty()
+        val viaClub = homeId in followed || awayId in followed
+        p[mutedKey] = if (on || !viaClub) p[mutedKey].orEmpty() - matchId else p[mutedKey].orEmpty() + matchId
+        p[belledKey] = if (on && !viaClub) p[belledKey].orEmpty() + matchId else p[belledKey].orEmpty() - matchId
+    }
+
+    /** Pick the main club (following it if needed). */
+    suspend fun setMainClub(clubId: String) = context.store.edit { p ->
+        p[followedKey] = p[followedKey].orEmpty() + clubId
+        p[mainKey] = clubId
+    }
+
+    suspend fun setTheme(theme: ThemePref) = context.store.edit { it[themeKey] = theme.key }
+
     suspend fun setAlert(alert: Alert, on: Boolean) = context.store.edit { it[booleanPreferencesKey(alert.key)] = on }
 
     suspend fun setLiveUpdates(on: Boolean) = context.store.edit { it[liveKey] = on }
@@ -93,6 +158,7 @@ class Prefs(private val context: Context) {
     /** Drop bells for matches that are long over, so the set doesn't grow forever. */
     suspend fun pruneBells(keep: Set<String>) = context.store.edit { p ->
         p[belledKey] = p[belledKey].orEmpty().filterTo(mutableSetOf()) { it in keep }
+        p[mutedKey] = p[mutedKey].orEmpty().filterTo(mutableSetOf()) { it in keep }
     }
 
     // Seen event keys per match, so alerts fire once even across process death.

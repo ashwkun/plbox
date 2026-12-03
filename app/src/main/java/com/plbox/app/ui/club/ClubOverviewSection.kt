@@ -28,7 +28,7 @@ fun ClubOverviewSection(data: ClubData?, contentPadding: PaddingValues) {
         val next = data.profile.fixtures.filter { it.isUpcoming || it.isLive }.minByOrNull { it.kickoff }
         if (next != null) {
             item { SectionHeader(if (next.isLive) "Live now" else "Next match", top = Space.s) }
-            item { ScoreLineRow(next, Modifier.padding(horizontal = Space.screen), shape = com.plbox.app.ui.theme.groupShape(0, 1)) }
+            item { ScoreLineRow(next, Modifier.padding(horizontal = Space.screen), shape = com.plbox.app.ui.theme.groupShape(0, 1), sharedFrom = "club-next") }
         } else {
             item { EmptyState(R.drawable.ic_dashboard, "The overview lands here next.") }
         }

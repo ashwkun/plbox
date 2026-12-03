@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import com.plbox.app.model.Club
 import com.plbox.app.model.ClubPalette
+import kotlin.math.abs
 import kotlin.math.cbrt
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -24,6 +25,12 @@ import kotlin.math.sqrt
 object ClubColors {
     /** Two clubs closer than this (ΔE76) clash. */
     const val CLASH_DELTA_E = 25.0
+    /** Two data colours this far apart differ clearly in hue, whatever their lightness. */
+    const val CLEAR_DELTA_E = 40.0
+    /** Otherwise two data colours need this L* gap … */
+    const val MIN_DELTA_L = 20.0
+    /** … or this contrast between them. */
+    const val PAIR_CONTRAST = 1.5
 
     /** Data marks need this contrast against the surface they sit on. */
     const val DATA_CONTRAST = 3.0
@@ -76,17 +83,30 @@ object ClubColors {
     fun dataColor(p: ClubPalette, surface: Color, dark: Boolean): Color = adjust(start(p), surface, dark)
 
     /**
-     * Data colours for two clubs in one composition: each [dataColor]; then if they are closer than
-     * ΔE76 25 the away side uses its `ring` (adjusted the same way), and if that still clashes,
-     * [fallback] (onSurfaceVariant).
+     * Data colours for two clubs in one composition: each [dataColor]; then, while the pair is not [distinct],
+     * the away side tries its `ring`, then its `onField` (each adjusted the same way), and finally [fallback]
+     * (onSurfaceVariant).
      */
     fun dataPair(home: ClubPalette, away: ClubPalette, surface: Color, dark: Boolean, fallback: Color): Pair<Color, Color> {
         val h = dataColor(home, surface, dark)
-        val a = dataColor(away, surface, dark)
-        if (deltaE76(h, a) >= CLASH_DELTA_E) return h to a
-        val ring = adjust(Color(away.ring), surface, dark)
-        if (deltaE76(h, ring) >= CLASH_DELTA_E) return h to ring
-        return h to fallback
+        val candidates = sequenceOf(
+            dataColor(away, surface, dark),
+            adjust(Color(away.ring), surface, dark),
+            adjust(Color(away.onField), surface, dark),
+        )
+        return h to (candidates.firstOrNull { distinct(h, it) } ?: fallback)
+    }
+
+    /**
+     * Two data colours read as two sides: ΔE76 at least [CLASH_DELTA_E], and either an L* gap of
+     * [MIN_DELTA_L], 1.5:1 between them, or a hue gap so large (ΔE ≥ [CLEAR_DELTA_E]) that lightness doesn't
+     * matter. Spurs navy against Fulham black passes ΔE 25 on its own but fails the lightness test.
+     */
+    fun distinct(a: Color, b: Color): Boolean {
+        val de = deltaE76(a, b)
+        if (de < CLASH_DELTA_E) return false
+        if (de >= CLEAR_DELTA_E) return true
+        return abs(lab(a)[0] - lab(b)[0]) >= MIN_DELTA_L || contrast(a, b) >= PAIR_CONTRAST
     }
 
     private fun start(p: ClubPalette): Color =

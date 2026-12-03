@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -43,6 +45,7 @@ import com.plbox.app.ui.components.CrestPlate
 import com.plbox.app.ui.components.FormPills
 import com.plbox.app.ui.components.PlIcon
 import com.plbox.app.ui.feedViewModel
+import com.plbox.app.ui.nav.ClubCompactBar
 import com.plbox.app.ui.nav.DetailScaffold
 import com.plbox.app.ui.nav.ImmersiveHeader
 import com.plbox.app.ui.nav.LocalAppActions
@@ -57,13 +60,14 @@ import com.plbox.app.ui.theme.PlType
  * Club page (design.md 3.6), route `club/{teamId}?section=`.
  *
  * Fixed signature (the shell calls it): [teamId] is the PL team id; [section] is `overview`, `matches`, `squad`,
- * `news` or null (overview). The header renders instantly from `Clubs.get(teamId)`.
+ * `news` or null (overview). [from] is the shared-element origin (null for deep links): the header crest's key is
+ * `SharedKeys.clubCrest(teamId, from)`. The header renders instantly from `Clubs.get(teamId)`.
  *
  * Foundation version: header (field, stripes, watermark, crest plate, name, ground, position/points/form,
  * Follow), compact bar and section stubs. The Club builder owns this package.
  */
 @Composable
-fun ClubScreen(teamId: String, section: String?) {
+fun ClubScreen(teamId: String, section: String?, from: String? = null) {
     val app = LocalContext.current.app
     val vm = feedViewModel(key = teamId) { ClubViewModel(app, teamId) }
     val load by vm.club.state.collectAsStateWithLifecycle()
@@ -73,13 +77,9 @@ fun ClubScreen(teamId: String, section: String?) {
     DetailScaffold(
         sections = Sections.club,
         section = section,
-        header = { ClubHeader(club, data) },
+        header = { ClubHeader(club, data, from) },
         compactBarFill = fill,
-        compactBar = {
-            ClubCrest(club, 22.dp, plate = CrestPlate.Club, reservePlate = true, clickable = false, contentDescription = null)
-            Spacer(Modifier.width(12.dp))
-            Text(club.shortName, style = PlTheme.typography.titleMedium, color = ClubColors.onPanel(club.palette, fill))
-        },
+        compactBar = { ClubCompactBar(club, fill) },
         headerLuminanceLight = ClubColors.lightStatusIcons(fill),
     ) { s, padding ->
         when (s.key) {
@@ -92,18 +92,18 @@ fun ClubScreen(teamId: String, section: String?) {
 }
 
 @Composable
-private fun ClubHeader(club: Club, data: ClubData?) {
+private fun ClubHeader(club: Club, data: ClubData?, from: String?) {
     val row = data?.table?.rows?.firstOrNull { it.club.id == club.id }
     val ground = data?.profile?.fixtures?.firstOrNull { it.home.club.id == club.id }?.venue
     ImmersiveHeader(
-        background = { ClubPanel(club.palette, Modifier.matchParentSize(), watermark = club) {} },
+        background = { ClubPanel(club.palette, Modifier.matchParentSize(), watermark = club, stroke = false) {} },
     ) {
         val on = ClubColors.onPanel(club.palette, Color(club.palette.field))
         Box(Modifier.fillMaxWidth().height(56.dp).padding(end = 16.dp), contentAlignment = Alignment.CenterEnd) {
             FollowToggle(club)
         }
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp)) {
-            ClubCrest(club, 68.dp, plate = CrestPlate.Club, reservePlate = true, clickable = false, sharedKey = SharedKeys.clubCrest(club.id))
+            ClubCrest(club, 68.dp, plate = CrestPlate.Club, reservePlate = true, clickable = false, sharedKey = SharedKeys.clubCrest(club.id, from))
             Spacer(Modifier.height(12.dp))
             Text(
                 club.name,
@@ -131,7 +131,10 @@ private fun ClubHeader(club: Club, data: ClubData?) {
     }
 }
 
-/** The header's Follow toggle (3.6): white 20 % + bell + "Follow", or volt + check + "Following". */
+/**
+ * The header's Follow toggle (3.6): white 20 % + bell + "Follow", or volt + check + "Following". 40 dp tall inside
+ * a 48 dp touch target.
+ */
 @Composable
 private fun FollowToggle(club: Club) {
     val colors = PlTheme.colors
@@ -143,10 +146,12 @@ private fun FollowToggle(club: Club) {
     val fg = if (on) colors.onVolt else Color.White
     Row(
         Modifier
+            .minimumInteractiveComponentSize()
             .height(40.dp)
             .clip(RoundedCornerShape(50))
             .background(bg)
             .semantics { role = Role.Switch; stateDescription = if (on) "Following" else "Not following" }
+            .testTag("follow")
             .clickable {
                 haptics.performHapticFeedback(if (on) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
                 actions.toggleFollow(club.id)

@@ -84,7 +84,7 @@ class LiveMatchService : Service() {
     private suspend fun step(tick: Int): Duration? {
         val app = applicationContext.app
         val settings = app.prefs.current()
-        val now = Instant.now()
+        val now = com.plbox.app.model.AppClock.now()
         val league = app.league
         val matches = league.between(now.minus(Duration.ofHours(4)), now.plus(LEAD), force = true)
 
