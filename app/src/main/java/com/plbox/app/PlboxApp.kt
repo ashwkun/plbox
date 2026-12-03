@@ -1,0 +1,75 @@
+package com.plbox.app
+
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationChannelGroup
+import android.app.NotificationManager
+import android.content.Context
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import com.plbox.app.data.Prefs
+import com.plbox.app.data.Repository
+import com.plbox.app.data.espn.EspnApi
+import com.plbox.app.live.ScheduleWorker
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+
+class PlboxApp : Application(), SingletonImageLoader.Factory {
+
+    val http: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+    val repository: Repository by lazy { Repository(EspnApi(http)) }
+    val prefs: Prefs by lazy { Prefs(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannels()
+        ScheduleWorker.enqueue(this)
+    }
+
+    override fun newImageLoader(context: PlatformContext): ImageLoader =
+        ImageLoader.Builder(context)
+            .components { add(OkHttpNetworkFetcherFactory(callFactory = { http })) }
+            .crossfade(true)
+            .build()
+
+    private fun createChannels() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannelGroup(NotificationChannelGroup(GROUP, "Matches"))
+        val channels = listOf(
+            NotificationChannel(CH_GOALS, "Goals", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "A goal in a match you follow"
+            },
+            NotificationChannel(CH_EVENTS, "Match events", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Kick-off, red cards, half-time and full-time"
+            },
+            NotificationChannel(CH_PREMATCH, "Before kick-off", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Line-ups and reminders"
+            },
+            NotificationChannel(CH_LIVE, "Live score", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "The ongoing score while a match is on"
+                setShowBadge(false)
+            },
+        )
+        channels.forEach { it.group = GROUP }
+        nm.createNotificationChannels(channels)
+    }
+
+    companion object {
+        const val GROUP = "matches"
+        const val CH_GOALS = "goals"
+        const val CH_EVENTS = "events"
+        const val CH_PREMATCH = "prematch"
+        const val CH_LIVE = "live"
+    }
+}
+
+val Context.app: PlboxApp get() = applicationContext as PlboxApp

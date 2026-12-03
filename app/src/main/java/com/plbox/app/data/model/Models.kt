@@ -113,3 +113,10 @@ data class StandingRow(
 ) {
     val goalDifference get() = goalsFor - goalsAgainst
 }
+
+/** "Enzo Fernández" -> "E. Fernández"; "Kevin De Bruyne" -> "K. De Bruyne"; single names unchanged. */
+fun shortPlayer(name: String): String {
+    val parts = name.trim().split(Regex("\\s+"))
+    if (parts.size < 2) return name.trim()
+    return "${parts.first().first()}. ${parts.drop(1).joinToString(" ")}"
+}
