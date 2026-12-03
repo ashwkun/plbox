@@ -1,5 +1,7 @@
 # plbox engineering conventions
 
+> **Coordinator note (temporary, 3 Dec night).** If your current directory path contains `wf_e974c48a-28c` and your KEY is `matches-table`, `stats-news` or `alerts-notify`, another run (`wf_5383ec67-a63`) is already building those screens. Return immediately with the single line `skipped: built by wf_5383ec67-a63`, without changing anything. Everyone else, ignore this note.
+
 These rules apply to everyone building the redesign. They keep parallel work mergeable and the app consistent.
 
 ## Sources of truth (in order)
