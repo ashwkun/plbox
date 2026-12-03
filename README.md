@@ -40,8 +40,9 @@ ESPN updates can trail the TV by up to a minute.
 ./gradlew :app:testDebugUnitTest
 ```
 
-Parser tests run against recorded ESPN responses in `app/src/test/resources`. The screenshot test
-renders each screen against live data and only runs when you pass `-Dplbox.shots=<dir>`.
+Parser tests run against recorded Premier League responses in `app/src/test/resources`. `ShotsTest`
+renders the real app to PNG (live data or a recorded replay scene) and only runs when you pass
+`-Dplbox.shots=<dir>`; see "Rendering" in `docs/conventions.md`.
 
 ## Notes
 

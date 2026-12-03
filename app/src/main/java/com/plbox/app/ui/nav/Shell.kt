@@ -354,7 +354,7 @@ class ShellNavigator(
             nav.navigate(route)
             return
         }
-        while (nav.currentBackStackEntry != existing && nav.popBackStack()) Unit
+        while (nav.currentBackStackEntry != existing && nav.popBackStack()) { }
         if (section != null) existing.savedStateHandle[SECTION_KEY] = section
     }
 }

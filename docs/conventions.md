@@ -112,7 +112,31 @@ Follow Spurs (club 6) to see the followed-club versions.
 
 ## Rendering
 
-The Robolectric harness renders real screens with real data, optionally inside a replay scene, to PNG. See the KDoc of `ShotsTest` for the exact system properties. The canvas is tall, so a whole scrolling screen fits in one image.
+The Robolectric harness (`app/src/test/java/com/plbox/app/ui/ShotsTest.kt`) renders the real app — `AppShell` with its real view-models — at a start route, with live data or inside a replay scene, to PNG. It is skipped unless `plbox.shots` is set.
+
+```bash
+# Today (live data and the "pre" replay) and the TOT v FUL match centre, light and dark:
+./gradlew :app:testDebugUnitTest --tests '*ShotsTest*' -Dplbox.shots=/tmp/shots \
+    -Dplbox.screens=today,match:2645324 -Dplbox.scenes=live,pre -Dplbox.themes=light,dark
+
+# The component gallery (every shared component, every state):
+./gradlew :app:testDebugUnitTest --tests '*ShotsTest*' -Dplbox.shots=/tmp/shots -Dplbox.screens=gallery
+
+# A followed-club version of one section, light only:
+./gradlew :app:testDebugUnitTest --tests '*ShotsTest*' -Dplbox.shots=/tmp/shots \
+    -Dplbox.screens=club:6:squad -Dplbox.scenes=live1 -Dplbox.themes=light -Dplbox.follow=6
+```
+
+| Property | Values | Default |
+|---|---|---|
+| `plbox.shots` | Output directory (required) | — |
+| `plbox.screens` | `today`, `matches`, `matches:<mw>`, `table`, `table:<after mw>`, `stats`, `stats:<board>`, `news`, `search`, `alerts`, `gallery`, `match:<id>[:<section>]`, `club:<id>[:<section>]`, `player:<id>` | `today,matches,table,stats,news,alerts,gallery` |
+| `plbox.scenes` | `live` (real network and clock) and/or a replay scene (`pre-early`, `pre`, `live1`, `ht`, `live2`, `ft`, `goal-before`, `goal-after`) | `live` |
+| `plbox.themes` | `light`, `dark` | both |
+| `plbox.follow` | Club ids to follow, e.g. `6` or `6,54` | none |
+| `plbox.height` | Canvas height in dp | 2400 (gallery 10400) |
+
+Files are named `<screen>[-<scene>][-dark].png`, with `:` in the screen written as `-`: `today.png`, `today-pre-dark.png`, `match-2645324-pre.png`. The canvas is 412 dp wide at xhdpi and tall, so a whole scrolling screen fits in one image; the bottom bar and the section toolbar sit at the bottom of it. A replay scene answers only the calls it recorded; anything else (a club's next fixture, say) goes to the network and shows today's real data. The shot is taken once no network call or image load has been in flight for 1.5 s. Gradle never skips or caches a run with `plbox.shots` set.
 
 Read every PNG you produce and critique it against `design.md` and `content.md` before calling the work done.
 
