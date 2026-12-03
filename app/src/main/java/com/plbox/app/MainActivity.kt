@@ -147,7 +147,7 @@ private fun App(settings: Settings, pendingLink: MutableStateFlow<Uri?>) {
             "tab" -> tabs.firstOrNull { it.label.equals(arg, ignoreCase = true) }?.let { nav.switchTab(it.route) }
             // Debug-only hooks so CI can set the app up on an emulator.
             "debug" -> if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-                if (link.pathSegments.firstOrNull() == "follow") app.prefs.toggleFollow(arg)
+                if (link.pathSegments.firstOrNull() == "follow") app.prefs.follow(arg)
             }
         }
     }

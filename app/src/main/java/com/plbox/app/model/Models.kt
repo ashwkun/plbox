@@ -50,6 +50,8 @@ data class Match(
     val away: Side,
     val venue: String?,
     val attendance: Int?,
+    /** Which half is being played, while live. */
+    val half: Half? = null,
 ) {
     val isLive get() = state == MatchState.Live || state == MatchState.HalfTime
     val isFinished get() = state == MatchState.FullTime
@@ -62,6 +64,14 @@ data class Match(
         MatchState.HalfTime -> 45
         MatchState.Live -> (clockMinutes ?: 0).coerceIn(0, 90)
         else -> 0
+    }
+
+    /** "63'", "45+2'", "HT", "FT", or null before kick-off. */
+    val clockLabel: String? get() = when (state) {
+        MatchState.HalfTime -> "HT"
+        MatchState.FullTime -> "FT"
+        MatchState.Live -> clockMinutes?.let { minuteLabel(half ?: if (it > 45) Half.Second else Half.First, it) }
+        else -> null
     }
 
     fun involves(clubId: String) = home.club.id == clubId || away.club.id == clubId

@@ -101,6 +101,11 @@ object PlMappers {
             away = side(m.awayTeam),
             venue = m.ground?.takeIf { it.isNotBlank() },
             attendance = m.attendance?.takeIf { it > 0 },
+            half = when {
+                state != MatchState.Live -> null
+                m.period?.contains("second", ignoreCase = true) == true -> Half.Second
+                else -> Half.First
+            },
         )
     }
 

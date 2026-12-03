@@ -1,18 +1,41 @@
 package com.plbox.app.data
 
 import android.content.Context
+import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import com.plbox.app.model.Clubs
 
-private val Context.store: DataStore<Preferences> by preferencesDataStore(name = "plbox")
+private val Context.store: DataStore<Preferences> by preferencesDataStore(
+    name = "plbox",
+    produceMigrations = { listOf(EspnToPlIds) },
+)
+
+/** plbox 0.1 stored ESPN ids. Map followed clubs to PL ids; ESPN match bells can't carry over. */
+private object EspnToPlIds : DataMigration<Preferences> {
+    private val version = intPreferencesKey("ids_version")
+    private val followed = stringSetPreferencesKey("followed")
+    private val belled = stringSetPreferencesKey("belled")
+
+    override suspend fun shouldMigrate(currentData: Preferences) = (currentData[version] ?: 1) < 2
+
+    override suspend fun migrate(currentData: Preferences): Preferences = currentData.toMutablePreferences().apply {
+        this[followed] = this[followed].orEmpty().map { Clubs.fromEspn[it] ?: it }.toSet()
+        this[belled] = emptySet()
+        this[version] = 2
+    }
+
+    override suspend fun cleanUp() = Unit
+}
 
 enum class Alert(val key: String, val title: String, val subtitle: String, val default: Boolean) {
     Goals("alert_goals", "Goals", "Scorer, assist and the new score", true),
@@ -56,6 +79,8 @@ class Prefs(private val context: Context) {
     suspend fun current(): Settings = settings.first()
 
     suspend fun toggleFollow(clubId: String) = context.store.edit { it.toggle(followedKey, clubId) }
+
+    suspend fun follow(clubId: String) = context.store.edit { it[followedKey] = it[followedKey].orEmpty() + clubId }
 
     suspend fun toggleBell(matchId: String) = context.store.edit { it.toggle(belledKey, matchId) }
 

@@ -200,7 +200,7 @@ fun AlertsScreen(settings: Settings) {
         item {
             Spacer(Modifier.height(24.dp))
             FilledTonalButton(
-                onClick = { scope.launch { sendTest(context, clubs, settings) } },
+                onClick = { scope.launch { sendTest(context, settings) } },
                 enabled = notificationsOn && clubs.size >= 2,
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.fillMaxWidth().height(56.dp),
@@ -295,19 +295,30 @@ private fun promotionSettings(context: Context): Intent =
     }
 
 /** A pretend goal between two real clubs, plus the pinned live score for 20 seconds. */
-private suspend fun sendTest(context: Context, clubs: List<Club>, settings: Settings) {
-    val home = clubs.firstOrNull { it.id in settings.followed } ?: clubs[0]
+private suspend fun sendTest(context: Context, settings: Settings) {
+    val clubs = com.plbox.app.model.Clubs.current
+    val followed = settings.followed.map { com.plbox.app.model.Clubs.fromEspn[it] ?: it }
+    val home = clubs.firstOrNull { it.id in followed } ?: clubs[0]
     val away = clubs.first { it.id != home.id }
-    val goal = MatchEvent("test:goal", EventKind.Goal, "83'", 83, home.id, "Test Player", "Another Player", "Goal")
-    val earlier = MatchEvent("test:early", EventKind.Goal, "34'", 34, away.id, "Someone Else", null, "Goal")
-    val match = Match(
-        id = "test", kickoff = Instant.now().minusSeconds(83 * 60L), state = MatchState.Live, clock = "83'", minute = 83,
-        home = Side(home, 2, null), away = Side(away, 1, null), venue = null,
-        events = listOf(earlier, goal.copy(key = "test:g1", minute = 61, minuteLabel = "61'"), goal),
+    val scorer = com.plbox.app.model.PersonName("Test", "Player", "Test Player")
+    val goal = com.plbox.app.model.MatchEvent(
+        "test:g2", com.plbox.app.model.EventKind.Goal, com.plbox.app.model.Half.Second, 83, home.id, "0", "1",
+        player = scorer, other = com.plbox.app.model.PersonName("Another", "Player", "Another Player"),
+    )
+    val events = listOf(
+        com.plbox.app.model.MatchEvent("test:a1", com.plbox.app.model.EventKind.Goal, com.plbox.app.model.Half.First, 34, away.id, "2", null),
+        goal.copy(key = "test:g1", minute = 61),
+        goal,
+    )
+    val match = com.plbox.app.model.Match(
+        id = "test", matchweek = 0, kickoff = Instant.now().minusSeconds(98 * 60L), tbc = false,
+        state = com.plbox.app.model.MatchState.Live, clockMinutes = 83,
+        home = com.plbox.app.model.Side(home, 2, 0, 0), away = com.plbox.app.model.Side(away, 1, 1, 0),
+        venue = null, attendance = null, half = com.plbox.app.model.Half.Second,
     )
     val notifier = MatchNotifier(context)
-    notifier.goal(match, goal)
-    notifier.postLive(notifier.live(match, emptyList(), settings.liveUpdates, muted = true))
+    notifier.goal(match, goal, events)
+    notifier.postLive(notifier.live(match, events, emptyList(), settings.liveUpdates, muted = true))
     try {
         delay(20_000)
     } finally {

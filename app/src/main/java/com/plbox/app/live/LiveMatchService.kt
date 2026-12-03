@@ -11,9 +11,10 @@ import androidx.core.content.ContextCompat
 import com.plbox.app.app
 import com.plbox.app.data.Alert
 import com.plbox.app.data.Settings
-import com.plbox.app.data.model.EventKind
-import com.plbox.app.data.model.Match
-import com.plbox.app.data.model.MatchState
+import com.plbox.app.model.EventKind
+import com.plbox.app.model.Match
+import com.plbox.app.model.MatchEvent
+import com.plbox.app.model.MatchState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,8 +27,8 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * Runs while a match you care about is close or in play. Polls ESPN's
- * scoreboard, turns new events into alerts, and keeps the pinned live score
+ * Runs while a match you care about is close or in play. Polls the Premier
+ * League API, turns new events into alerts, and keeps the pinned live score
  * up to date. Started by an exact alarm shortly before kick-off and stops
  * itself once every watched match has finished.
  */
@@ -84,18 +85,21 @@ class LiveMatchService : Service() {
         val app = applicationContext.app
         val settings = app.prefs.current()
         val now = Instant.now()
-        val repo = app.repository
-        val today = repo.feedToday()
-        val matches = repo.day(today, force = true)
+        val league = app.league
+        val matches = league.between(now.minus(Duration.ofHours(4)), now.plus(LEAD), force = true)
 
         val watched = matches.filter {
-            settings.watches(it.id, it.home.club.id, it.away.club.id) &&
-                it.state != MatchState.Postponed &&
-                it.kickoff.isAfter(now.minus(Duration.ofHours(4))) &&
-                it.kickoff.isBefore(now.plus(LEAD))
+            settings.watches(it.id, it.home.club.id, it.away.club.id) && it.state != MatchState.Postponed
         }
         val muted = Muted.get(this)
-        for (match in watched) process(match, settings, tick, now, match.id in muted)
+        val events = HashMap<String, List<MatchEvent>>()
+        for (match in watched) {
+            val evs = if (match.state == MatchState.Scheduled) emptyList() else runCatching { league.events(match) }.getOrNull()
+            // Without events we can't tell a new goal from an old one; try again next poll.
+            if (evs == null) continue
+            events[match.id] = evs
+            process(match, evs, settings, tick, now, match.id in muted)
+        }
 
         val active = watched.filter { it.isLive || it.state == MatchState.Scheduled }
         if (active.isEmpty()) {
@@ -109,7 +113,7 @@ class LiveMatchService : Service() {
                 .thenBy { it.kickoff },
         ).first()
         val others = active.filter { it.id != primary.id && it.isLive }
-        notifier.postLive(notifier.live(primary, others, settings.liveUpdates, primary.id in muted))
+        notifier.postLive(notifier.live(primary, events[primary.id].orEmpty(), others, settings.liveUpdates, primary.id in muted))
 
         val soon = active.any { it.state == MatchState.Scheduled && it.kickoff.isBefore(now.plus(Duration.ofMinutes(10))) }
         return when {
@@ -118,7 +122,7 @@ class LiveMatchService : Service() {
         }
     }
 
-    private suspend fun process(match: Match, settings: Settings, tick: Int, now: Instant, muted: Boolean) {
+    private suspend fun process(match: Match, events: List<MatchEvent>, settings: Settings, tick: Int, now: Instant, muted: Boolean) {
         val prefs = applicationContext.app.prefs
         val seen = prefs.seen(match.id)
         val fresh = mutableListOf<String>()
@@ -130,7 +134,7 @@ class LiveMatchService : Service() {
             fresh += "ko"
             if (match.state == MatchState.HalfTime || match.state == MatchState.FullTime || match.minute > 46) fresh += "ht"
             if (match.state == MatchState.FullTime) fresh += "ft"
-            fresh += match.events.map { it.key }
+            fresh += events.map { it.key }
             prefs.markSeen(match.id, fresh)
             return
         }
@@ -140,9 +144,9 @@ class LiveMatchService : Service() {
         if (match.state == MatchState.Scheduled && settings.alert(Alert.Lineups) && "xi" !in seen && tick % 2 == 0 &&
             now.isAfter(match.kickoff.minus(Duration.ofMinutes(80)))
         ) {
-            val detail = runCatching { applicationContext.app.repository.detail(match.id, force = true) }.getOrNull()
+            val lineups = runCatching { applicationContext.app.league.lineups(match, force = true) }.getOrNull()
             val side = listOf(match.home, match.away).firstOrNull { it.club.id in settings.followed } ?: match.home
-            val lineup = if (side === match.home) detail?.homeLineup else detail?.awayLineup
+            val lineup = if (side === match.home) lineups?.first else lineups?.second
             if (lineup != null && lineup.starters.size >= 11) {
                 if (loud) notifier.lineups(match, lineup, side.club)
                 fresh += "xi"
@@ -153,18 +157,18 @@ class LiveMatchService : Service() {
             if (loud && settings.alert(Alert.Kickoff)) notifier.kickoff(match)
             fresh += "ko"
         }
-        for (event in match.events) {
+        for (event in events) {
             if (event.key in seen) continue
             when {
-                event.isGoal -> if (loud && settings.alert(Alert.Goals)) notifier.goal(match, event)
-                event.kind == EventKind.RedCard -> if (loud && settings.alert(Alert.Cards)) notifier.redCard(match, event)
+                event.isGoal -> if (loud && settings.alert(Alert.Goals)) notifier.goal(match, event, events)
+                event.isRed -> if (loud && settings.alert(Alert.Cards)) notifier.redCard(match, event)
             }
             fresh += event.key
         }
         if (match.state == MatchState.HalfTime && "ht" !in seen) {
             if (loud && settings.alert(Alert.Results)) notifier.halfTime(match)
             fresh += "ht"
-        } else if (match.state == MatchState.Live && match.minute > 46 && "ht" !in seen) {
+        } else if (match.state == MatchState.Live && match.half == com.plbox.app.model.Half.Second && "ht" !in seen) {
             fresh += "ht"
         }
         if (match.state == MatchState.FullTime && "ft" !in seen) {

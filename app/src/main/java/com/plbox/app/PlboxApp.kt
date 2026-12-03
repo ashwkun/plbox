@@ -10,6 +10,7 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import coil3.svg.SvgDecoder
 import com.plbox.app.data.League
 import com.plbox.app.data.Prefs
 import com.plbox.app.data.pl.PlApi
@@ -41,7 +42,10 @@ class PlboxApp : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
-            .components { add(OkHttpNetworkFetcherFactory(callFactory = { http })) }
+            .components {
+                add(OkHttpNetworkFetcherFactory(callFactory = { http }))
+                add(SvgDecoder.Factory())
+            }
             .crossfade(true)
             .build()
 

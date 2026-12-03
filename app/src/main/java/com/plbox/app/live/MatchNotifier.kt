@@ -23,13 +23,12 @@ import coil3.toBitmap
 import com.plbox.app.MainActivity
 import com.plbox.app.PlboxApp
 import com.plbox.app.R
-import com.plbox.app.data.model.Club
-import com.plbox.app.data.model.EventKind
-import com.plbox.app.data.model.Lineup
-import com.plbox.app.data.model.Match
-import com.plbox.app.data.model.MatchEvent
-import com.plbox.app.data.model.MatchState
-import com.plbox.app.data.model.shortPlayer
+import com.plbox.app.model.Club
+import com.plbox.app.model.EventKind
+import com.plbox.app.model.Lineup
+import com.plbox.app.model.Match
+import com.plbox.app.model.MatchEvent
+import com.plbox.app.model.MatchState
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -56,11 +55,13 @@ class MatchNotifier(private val context: Context) {
 
     // ---- Alerts ----
 
-    suspend fun goal(match: Match, event: MatchEvent) {
+    suspend fun goal(match: Match, event: MatchEvent, all: List<MatchEvent> = listOf(event)) {
         val scorer = match.sideOf(event.clubId) ?: match.home
         val other = if (scorer === match.home) match.away else match.home
-        val mine = scorer.score ?: 0
-        val theirs = other.score ?: 0
+        // The score as it stood after this goal, which may trail the match header by a poll.
+        val upTo = all.takeWhile { it.key != event.key } + event
+        val mine = upTo.count { it.isGoal && it.clubId == scorer.club.id }
+        val theirs = upTo.count { it.isGoal && it.clubId == other.club.id }
         val headline = when {
             (mine + theirs) <= 1 -> "Goal · ${scorer.club.shortName}"
             mine == theirs -> "Goal · ${scorer.club.shortName} level"
@@ -68,21 +69,22 @@ class MatchNotifier(private val context: Context) {
             else -> "Goal · ${scorer.club.shortName}"
         }
         val who = buildString {
-            val name = event.player?.let(::shortPlayer) ?: "Goal"
+            val name = event.player?.short ?: "Goal"
             when (event.kind) {
                 EventKind.OwnGoal -> append("Own goal, $name")
                 EventKind.PenaltyGoal -> append("$name, penalty")
                 else -> {
                     append(name)
-                    event.secondary?.let { append(", assist ").append(shortPlayer(it)) }
+                    event.other?.let { append(", assist ").append(it.short) }
                 }
             }
         }
-        val body = "$who · ${scoreLine(match, short = true)}"
+        val line = if (scorer === match.home) "${match.home.club.abbr} $mine–$theirs ${match.away.club.abbr}" else "${match.home.club.abbr} $theirs–$mine ${match.away.club.abbr}"
+        val body = "$who · $line"
         val n = base(PlboxApp.CH_GOALS, match)
             .setContentTitle(headline)
             .setContentText(body)
-            .setSubText(event.minuteLabel)
+            .setSubText(event.label)
             .setLargeIcon(crest(scorer.club))
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -94,8 +96,8 @@ class MatchNotifier(private val context: Context) {
         val side = match.sideOf(event.clubId) ?: return
         val n = base(PlboxApp.CH_EVENTS, match)
             .setContentTitle("Red card · ${side.club.shortName}")
-            .setContentText("${event.player?.let(::shortPlayer) ?: "Player"} is sent off · ${scoreLine(match, short = true)}")
-            .setSubText(event.minuteLabel)
+            .setContentText("${event.player?.short ?: "Player"} is sent off · ${scoreLine(match, short = true)}")
+            .setSubText(event.label)
             .setLargeIcon(crest(side.club))
             .build()
         post("red:${match.id}:${event.key}", n)
@@ -136,7 +138,7 @@ class MatchNotifier(private val context: Context) {
     }
 
     suspend fun lineups(match: Match, lineup: Lineup, club: Club) {
-        val names = lineup.starters.map { it.shortName }
+        val names = lineup.starters.map { it.ref.name.surname }
         val text = "${club.shortName}${lineup.formation?.let { " $it" } ?: ""}: " +
             names.firstOrNull().orEmpty() + "; " + names.drop(1).joinToString(", ")
         val n = base(PlboxApp.CH_PREMATCH, match)
@@ -180,7 +182,7 @@ class MatchNotifier(private val context: Context) {
      * progress bar split into halves with a dot for every goal, plus a short
      * score chip in the status bar.
      */
-    fun live(match: Match, others: List<Match>, promote: Boolean, muted: Boolean): Notification {
+    fun live(match: Match, events: List<MatchEvent>, others: List<Match>, promote: Boolean, muted: Boolean): Notification {
         val b = NotificationCompat.Builder(context, PlboxApp.CH_LIVE)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(BRAND)
@@ -204,14 +206,14 @@ class MatchNotifier(private val context: Context) {
             val status = when (match.state) {
                 MatchState.HalfTime -> "Half-time"
                 MatchState.FullTime -> "Full-time"
-                else -> "Live · ${match.clock ?: "${match.minute}'"}"
+                else -> "Live · ${match.clockLabel ?: "${match.minute}'"}"
             }
-            val lastGoal = match.events.lastOrNull { it.isGoal }
-            val text = lastGoal?.let { "${it.player?.let(::shortPlayer) ?: "Goal"} ${it.minuteLabel}" } ?: status
+            val lastGoal = events.lastOrNull { it.isGoal }
+            val text = lastGoal?.let { "${it.player?.short ?: "Goal"} ${it.label}" } ?: status
             b.setContentTitle(scoreLine(match))
                 .setContentText(if (lastGoal != null) "$status · $text" else status)
                 .setShortCriticalText("${match.home.score ?: 0}–${match.away.score ?: 0}")
-                .setStyle(progress(match))
+                .setStyle(progress(match, events))
         }
         if (others.isNotEmpty()) {
             b.setSubText(others.joinToString("  ") { scoreLine(it, short = true) })
@@ -222,7 +224,7 @@ class MatchNotifier(private val context: Context) {
         return b.build()
     }
 
-    private fun progress(match: Match): NotificationCompat.ProgressStyle =
+    private fun progress(match: Match, events: List<MatchEvent>): NotificationCompat.ProgressStyle =
         NotificationCompat.ProgressStyle()
             .setStyledByProgress(true)
             .setProgressSegments(
@@ -232,13 +234,15 @@ class MatchNotifier(private val context: Context) {
                 ),
             )
             .setProgressPoints(
-                match.events.filter { it.isGoal }.map { e ->
+                events.filter { it.isGoal }.map { e ->
                     val side = match.sideOf(e.clubId)
                     val color = side?.club?.palette?.let { p ->
                         // White kits need their second colour to show up on the track.
                         if (p.primary == 0xFFFFFFFF) p.ring else p.primary
                     } ?: BRAND.toLong()
-                    NotificationCompat.ProgressStyle.Point(e.minute.coerceIn(1, 89)).setColor(color.toInt())
+                    // Stoppage time sits at the end of its half.
+                    val at = if (e.half == com.plbox.app.model.Half.First) e.minute.coerceAtMost(45) else e.minute.coerceAtMost(90)
+                    NotificationCompat.ProgressStyle.Point(at.coerceIn(1, 89)).setColor(color.toInt())
                 },
             )
             .setProgress(match.minute.coerceIn(0, 90))
@@ -264,7 +268,7 @@ class MatchNotifier(private val context: Context) {
     /** Crest drawn on a white disc so dark logos read on any shade. */
     private suspend fun crest(club: Club): Bitmap? {
         crests[club.id]?.let { return it }
-        val url = club.logoUrl ?: return null
+        val url = club.badge
         val request = ImageRequest.Builder(context).data(url).allowHardware(false).size(160).build()
         val logo = (context.imageLoader.execute(request) as? SuccessResult)?.image?.toBitmap() ?: return null
         val size = 192

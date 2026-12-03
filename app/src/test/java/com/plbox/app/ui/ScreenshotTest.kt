@@ -31,6 +31,7 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowHardware
+import coil3.svg.SvgDecoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.resetMain
@@ -67,7 +68,10 @@ class ScreenshotTest {
         // The JVM renderer can't draw hardware bitmaps; give Coil a software-only loader.
         SingletonImageLoader.setUnsafe(
             ImageLoader.Builder(app)
-                .components { add(OkHttpNetworkFetcherFactory(callFactory = { app.http })) }
+                .components {
+                    add(OkHttpNetworkFetcherFactory(callFactory = { app.http }))
+                    add(SvgDecoder.Factory())
+                }
                 .allowHardware(false)
                 .build(),
         )

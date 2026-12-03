@@ -7,9 +7,11 @@ import com.plbox.app.model.ClubForm
 import com.plbox.app.model.ClubProfile
 import com.plbox.app.model.Clubs
 import com.plbox.app.model.Leader
+import com.plbox.app.model.Lineup
 import com.plbox.app.model.LeaderStat
 import com.plbox.app.model.Match
 import com.plbox.app.model.MatchDetail
+import com.plbox.app.model.MatchEvent
 import com.plbox.app.model.MatchState
 import com.plbox.app.model.NewsItem
 import com.plbox.app.model.PersonName
@@ -175,6 +177,27 @@ class League(private val api: PlApi, private val clock: () -> Instant = Instant:
     }
 
     fun cachedDetail(id: String): MatchDetail? = details.peek(id)
+
+    private val lineupCache = Memo<String, Pair<Lineup?, Lineup?>> { (h, a) ->
+        if (h == null && a == null) Duration.ofMinutes(1) else Duration.ofMinutes(15)
+    }
+
+    /** Both line-ups, once published (about an hour before kick-off). */
+    suspend fun lineups(m: Match, force: Boolean = false): Pair<Lineup?, Lineup?> = lineupCache.get(m.id, force) {
+        val dto = api.lineups(m.id)
+        dto.home?.let { PlMappers.lineup(it, m.home.club.id) } to dto.away?.let { PlMappers.lineup(it, m.away.club.id) }
+    }
+
+    /** Goals, cards and substitutions with player names: the light-weight poll the live service uses. */
+    suspend fun events(m: Match): List<MatchEvent> = coroutineScope {
+        val names = async {
+            runCatching { lineups(m) }.getOrNull()?.toList().orEmpty().filterNotNull()
+                .flatMap { it.starters + it.bench }.associate { it.ref.id to it.ref.name }
+        }
+        val events = PlMappers.events(api.events(m.id), m.home.club.id, m.away.club.id)
+        val n = names.await()
+        events.map { e -> e.copy(player = e.playerId?.let(n::get), other = e.otherId?.let(n::get)) }
+    }
 
     // ---- Table and clubs ---------------------------------------------------------------------
 

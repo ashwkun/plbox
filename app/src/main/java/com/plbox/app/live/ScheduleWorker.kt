@@ -15,8 +15,8 @@ import androidx.work.WorkerParameters
 import com.plbox.app.app
 import com.plbox.app.data.Alert
 import com.plbox.app.data.Settings
-import com.plbox.app.data.model.Match
-import com.plbox.app.data.model.MatchState
+import com.plbox.app.model.Match
+import com.plbox.app.model.MatchState
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.TimeUnit
@@ -31,13 +31,10 @@ class ScheduleWorker(context: Context, params: WorkerParameters) : CoroutineWork
     override suspend fun doWork(): Result {
         val app = applicationContext.app
         val settings = app.prefs.current()
-        val repo = app.repository
-        val today = repo.feedToday()
-        val window = today.minusDays(1)..today.plusDays(10)
-        val days = runCatching { repo.matchDays() }.getOrDefault(emptyList()).filter { it in window }
-            .ifEmpty { (0L..3L).map(today::plusDays) }
-        val matches = repo.days(days).values.flatten()
-        if (matches.isEmpty()) return Result.retry()
+        val now = Instant.now()
+        val matches = runCatching { app.league.between(now.minus(Duration.ofHours(3)), now.plus(Duration.ofDays(10))) }
+            .getOrElse { return Result.retry() }
+        if (matches.isEmpty()) return Result.success()
         AlarmPlanner(applicationContext).plan(matches, settings)
         app.prefs.clearSeen(except = matches.map { it.id }.toSet())
         Muted.retain(applicationContext, matches.filter { it.isLive }.map { it.id }.toSet())
