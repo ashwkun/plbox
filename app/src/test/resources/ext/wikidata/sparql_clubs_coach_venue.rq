@@ -1,0 +1,8 @@
+SELECT ?club ?plId ?coach ?coachLabel ?coachImg ?venue ?venueLabel ?venueImg WHERE {
+  VALUES ?club { wd:Q9617 wd:Q18711 wd:Q19568 wd:Q19571 wd:Q19453 wd:Q9616 wd:Q19580 wd:Q19467 wd:Q5794 wd:Q18708
+                 wd:Q19477 wd:Q9653 wd:Q1128631 wd:Q1130849 wd:Q50602 wd:Q18656 wd:Q18716 wd:Q19490 wd:Q18741 wd:Q18739 }
+  OPTIONAL { ?club wdt:P8737 ?plId }
+  OPTIONAL { ?club p:P286 ?cs . ?cs ps:P286 ?coach . FILTER NOT EXISTS { ?cs pq:P582 ?e1 } OPTIONAL { ?coach wdt:P18 ?coachImg } }
+  OPTIONAL { ?club p:P115 ?vs . ?vs ps:P115 ?venue . FILTER NOT EXISTS { ?vs pq:P582 ?e2 } OPTIONAL { ?venue wdt:P18 ?venueImg } }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+}

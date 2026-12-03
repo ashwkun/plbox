@@ -1,0 +1,676 @@
+{
+  "head" : {
+    "vars" : [ "club", "plId", "coach", "coachLabel", "coachImg", "venue", "venueLabel", "venueImg" ]
+  },
+  "results" : {
+    "bindings" : [ {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q1128631"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q619505"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Elland%20Road%202023%20cropped.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q30015253"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Daniel%20Farke.jpg"
+      },
+      "plId" : {
+        "type" : "literal",
+        "value" : "2"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Daniel Farke"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Elland Road"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q1130849"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q45671"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Liverpool%20anfield%20road%20stadium.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q317216"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Andoni%20Iraola%20Liverpool%20FC%2020261103%20%283%29.JPG"
+      },
+      "plId" : {
+        "type" : "literal",
+        "value" : "14"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Andoni Iraola"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Anfield"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q5794"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q29347805"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Hilldickinsonstadium.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q297252"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/David%20Moyes%202025.jpg"
+      },
+      "plId" : {
+        "type" : "literal",
+        "value" : "11"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "David Moyes"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Hill Dickinson Stadium"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q9616"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q171458"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/London%20Stamford%20Bridge.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q208104"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Los%20Caminos%20del%20f%C3%BAtbol.%20Xabi%20Alonso%20%2839666778464%29%20%28cropped%29.jpg"
+      },
+      "plId" : {
+        "type" : "literal",
+        "value" : "8"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Xabi Alonso"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Stamford Bridge"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q9617"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q163995"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/London%20Emirates%20Stadium%20arsenal.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q185572"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Mikel%20Arteta%202021%20%28cropped%29.png"
+      },
+      "plId" : {
+        "type" : "literal",
+        "value" : "3"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Mikel Arteta"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Emirates Stadium"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q9653"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q619558"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Cobbold%20Stand%2C%20Ipswich%20Town%20Football%20Club%208418.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q731946"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/GaryO%27NeilWHU.jpg"
+      },
+      "plId" : {
+        "type" : "literal",
+        "value" : "40"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Gary O'Neil"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Portman Road"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q18656"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q83457"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Old%20Traford.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q313000"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Mauricio%20Pochettino%20USMNT%20v%20Belgium%20Mar%2028%202026-2.jpg"
+      },
+      "plId" : {
+        "type" : "literal",
+        "value" : "1"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Mauricio Pochettino"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Old Trafford"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q18711"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q175339"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Birmingham%20aston%20villa%20park%20stadium.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q295610"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Unai%20Emery%20-%20Sevilla%20%28cropped%29.jpg"
+      },
+      "plId" : {
+        "type" : "literal",
+        "value" : "7"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Unai Emery"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Villa Park"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q18708"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q318043"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Craven%20Cottage%20%28Fulham%29.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q250901"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/%C3%81lvaro%20Arbeloa%2007112026%20%282%29.jpg"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Álvaro Arbeloa"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Craven Cottage"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q18716"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q191774"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Newcastle%20st-james-park%20stadium.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q690028"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/FC%20Salzburg%20vs.%20AC%20Mailand%20%28UEFA%20Championsleague%202022-09-06%29%2015.jpg"
+      },
+      "plId" : {
+        "type" : "literal",
+        "value" : "4"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Matthias Jaissle"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "St James’ Park"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q18739"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q31969"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Sunderland%20stadium%20of%20light.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q3455749"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/R%C3%A9gis%20Le%20Bris%2005092026%20%281%29.jpg"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Régis Le Bris"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Stadium of Light"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q18741"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q55074091"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/London%20Tottenham%20Hotspur%20Stadium.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q2032119"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/%D0%9C%D0%B0%D1%82%D1%87%20%C2%AB%D0%94%D0%B8%D0%BD%D0%B0%D0%BC%D0%BE%C2%BB%20-%20%C2%AB%D0%A8%D0%B0%D1%85%D1%82%D0%B0%D1%80%C2%BB%200-0.%203%20%D0%B6%D0%BE%D0%B2%D1%82%D0%BD%D1%8F%202021%20%D1%80%D0%BE%D0%BA%D1%83%20%E2%80%94%201279025%20%28cropped%29.jpg"
+      },
+      "plId" : {
+        "type" : "literal",
+        "value" : "6"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Roberto De Zerbi"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Tottenham Hotspur Stadium"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q19453"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q619409"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Falmer%20Stadium%20-%20night.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q115819313"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Fabian Hürzeler"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Brighton Community Stadium"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q19467"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q1066373"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/London%20Selhurst%20Park%20crystal%20palace%20stadium%20aerialview.JPG"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q13469562"
+      },
+      "plId" : {
+        "type" : "literal",
+        "value" : "31"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Thomas Frank"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Selhurst Park"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q19477"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q630160"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/KC%20South%20Stand.JPG"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q1444714"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Sergej%20Jakirovi%C4%87%202024%20%28cropped%29.png"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Sergej Jakirović"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "MKM Stadium"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q19490"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q593446"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Nottingham%20the%20city%20ground%20stadium%20forest.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q874777"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/2022128173931%202022-05-08%20Fussball%20Eintracht%20Frankfurt%20vs%20Borussia%20M%C3%B6nchengladbach%20-%20Sven%20-%201D%20X%20MK%20II%20-%202395%20-%20B70I8506%20%28cropped%29.jpg"
+      },
+      "plId" : {
+        "type" : "literal",
+        "value" : "17"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Oliver Glasner"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "City Ground"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q19571"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q1546623"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Griffin%20Park%20aerial%202011.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q316704"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Keith%20Andrews%2C%20Brentford%20F.C.%20head%20coach%2C%20August%202025.jpg"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Keith Andrews"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Griffin Park"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q19568"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q619094"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Deancourt%2014092013%20vblackpool.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q542990"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/FC%20Admira%20Wacker%20M%C3%B6dling%20vs.%20FC%20Red%20Bull%20Salzburg%202018-04-15%20%28023%29.jpg"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Marco Rose"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Dean Court"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q19580"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q842077"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Ricoh%20Arena%20-%20geograph.org.uk%20-%20901396.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q41533"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Frank%20Lampard%202019.jpg"
+      },
+      "plId" : {
+        "type" : "literal",
+        "value" : "9"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Frank Lampard"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Coventry Building Society Arena"
+      }
+    }, {
+      "club" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q50602"
+      },
+      "venue" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q48159"
+      },
+      "venueImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/City%20of%20Manchester%20Stadium%202023%20cropped.jpg"
+      },
+      "coach" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q317282"
+      },
+      "coachImg" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/Maresca%20Championship%20trophy%20Leicester%20%28cropped%29.jpg"
+      },
+      "plId" : {
+        "type" : "literal",
+        "value" : "43"
+      },
+      "coachLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Enzo Maresca"
+      },
+      "venueLabel" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Etihad Stadium"
+      }
+    } ]
+  }
+}
