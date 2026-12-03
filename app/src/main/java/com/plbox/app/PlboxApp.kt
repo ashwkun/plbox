@@ -32,7 +32,8 @@ class PlboxApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         createChannels()
-        ScheduleWorker.enqueue(this)
+        // WorkManager isn't initialised under JVM tests; never let scheduling break startup.
+        runCatching { ScheduleWorker.enqueue(this) }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

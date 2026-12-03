@@ -215,3 +215,31 @@ fun PlTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Un
 object Pl {
     val colors: PlColors @Composable get() = LocalPl.current
 }
+
+/**
+ * A dark scheme tinted by a club colour, for the match centre. Not a full
+ * HCT tonal palette, but close enough to read as "this club's room".
+ */
+fun seededDarkScheme(seed: Color): ColorScheme {
+    fun mix(base: Long, amount: Float) = androidx.compose.ui.graphics.lerp(Color(base), seed, amount)
+    val primary = androidx.compose.ui.graphics.lerp(seed, Color.White, 0.62f)
+    return darkColorScheme(
+        primary = primary,
+        onPrimary = androidx.compose.ui.graphics.lerp(seed, Color.Black, 0.65f),
+        primaryContainer = androidx.compose.ui.graphics.lerp(seed, Color.Black, 0.35f),
+        onPrimaryContainer = androidx.compose.ui.graphics.lerp(seed, Color.White, 0.85f),
+        secondaryContainer = Color(0xFFD8FF45),
+        onSecondaryContainer = Color(0xFF1A2200),
+        background = mix(0xFF141113, 0.07f),
+        surface = mix(0xFF141113, 0.07f),
+        onSurface = mix(0xFFF3EEF0, 0.05f),
+        onSurfaceVariant = mix(0xFFD4CACD, 0.12f),
+        surfaceContainerLowest = mix(0xFF0E0C0D, 0.05f),
+        surfaceContainerLow = mix(0xFF1C1819, 0.09f),
+        surfaceContainer = mix(0xFF221D1E, 0.11f),
+        surfaceContainerHigh = mix(0xFF2C2627, 0.13f),
+        surfaceContainerHighest = mix(0xFF373031, 0.14f),
+        outline = mix(0xFF9A9093, 0.1f),
+        outlineVariant = mix(0xFF4D4547, 0.12f),
+    )
+}
