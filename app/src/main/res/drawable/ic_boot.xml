@@ -1,0 +1,7 @@
+<!-- Assist (football boot). Custom glyph on the 24 dp grid, 2 dp strokes (design.md 1.8). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M3,17 H21 V16 a2.5,2.5 0 0 0 -2.5,-2.5 H16 L12.5,11 V5 H6.5 V13 L3,15 Z M5.5,17 V19.5 M10,17 V19.5 M15,17 V19.5 M19,17 V19.5"/>
+</vector>

@@ -1,0 +1,136 @@
+package com.plbox.app.ui.components
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.WavyProgressIndicatorDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.plbox.app.model.Match
+import com.plbox.app.model.MatchState
+import com.plbox.app.ui.theme.Backdrop
+import com.plbox.app.ui.theme.PlMotion
+import com.plbox.app.ui.theme.PlTheme
+import com.plbox.app.ui.theme.PlType
+import com.plbox.app.ui.theme.rememberReducedMotion
+
+/**
+ * The live dot (design.md 1.7): an 8 dp dot with a ring that scales 1 → 1.8 and fades 1 → 0 over 1600 ms,
+ * looping only while composed. Static with reduced motion. Use it alone (6–8 dp) as a badge, or in [LiveChip].
+ */
+@Composable
+fun LiveDot(modifier: Modifier = Modifier, size: Dp = 8.dp, color: Color = PlTheme.colors.live, pulse: Boolean = true) {
+    val animate = pulse && !rememberReducedMotion()
+    val phase = if (animate) {
+        val t = rememberInfiniteTransition(label = "live-dot")
+        val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(PlMotion.LIVE_DOT_LOOP_MS, easing = LinearEasing), RepeatMode.Restart), label = "ring")
+        p
+    } else 1f
+    Canvas(modifier.size(size).clearAndSetSemantics { contentDescription = "Live" }) {
+        val r = this.size.minDimension / 2f
+        if (animate) {
+            val ring = r * (1f + (PlMotion.LIVE_DOT_RING_SCALE - 1f) * phase)
+            drawCircle(color.copy(alpha = (1f - phase) * 0.6f), radius = ring)
+        }
+        drawCircle(color, radius = r)
+    }
+}
+
+/** The live chip: a live-fill Pill with a pulsing onLive dot and the minute ("67'", "45+2'") in scoreXS onLive. */
+@Composable
+fun LiveChip(minute: String?, modifier: Modifier = Modifier) {
+    val colors = PlTheme.colors
+    Row(
+        modifier
+            .height(24.dp)
+            .clip(RoundedCornerShape(50))
+            .background(colors.live)
+            .padding(horizontal = 8.dp)
+            .clearAndSetSemantics { contentDescription = "Live" + (minute?.let { ", $it" } ?: "") },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        LiveDot(size = 8.dp, color = colors.onLive)
+        Text(minute ?: "Live", style = PlType.scoreXS, color = colors.onLive)
+    }
+}
+
+/**
+ * A neutral status Pill ("FT", "HT", "Postponed", "Sat 5 Dec"): chip fill on neutral surfaces, inkRaised
+ * on ink and club panels (read from [PlTheme.backdrop]).
+ */
+@Composable
+fun StatusChip(text: String, modifier: Modifier = Modifier, contentDescription: String? = null) {
+    val colors = PlTheme.colors
+    val onColour = PlTheme.backdrop == Backdrop.Colour
+    val data = text.length <= 3 && text.all { it.isUpperCase() || it.isDigit() || it == '–' }
+    Row(
+        modifier
+            .height(24.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (onColour) colors.inkRaised else colors.chip)
+            .padding(horizontal = 10.dp)
+            .clearAndSetSemantics { this.contentDescription = contentDescription ?: spoken(text) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            style = if (data) PlType.scoreXS else PlTheme.typography.labelMedium,
+            color = if (onColour) colors.onInk else colors.onSurfaceVariant,
+        )
+    }
+}
+
+internal fun spoken(status: String): String = when (status) {
+    "FT" -> "Full time"
+    "HT" -> "Half-time"
+    "P–P" -> "Postponed"
+    else -> status
+}
+
+/**
+ * Live progress (design.md 1.7, D16): `LinearWavyProgressIndicator` over 90 minutes, only for live matches.
+ * [amplitude] is 0 at HT and FT; the Match centre passes a momentum-driven value (`lerp(0.25, 1, …)`).
+ */
+@Composable
+fun LiveProgress(
+    match: Match,
+    modifier: Modifier = Modifier,
+    color: Color = PlTheme.colors.volt,
+    trackColor: Color = PlTheme.colors.inkRaised,
+    amplitude: () -> Float = { 1f },
+) {
+    if (!match.isLive) return
+    val reduced = rememberReducedMotion()
+    val flat = match.state == MatchState.HalfTime || reduced
+    LinearWavyProgressIndicator(
+        progress = { match.minute / 90f },
+        modifier = modifier.clearAndSetSemantics { },
+        color = color,
+        trackColor = trackColor,
+        amplitude = { if (flat) 0f else amplitude().coerceIn(0f, 1f) },
+        wavelength = WavyProgressIndicatorDefaults.LinearDeterminateWavelength,
+        waveSpeed = if (flat) 0.dp else WavyProgressIndicatorDefaults.LinearDeterminateWavelength,
+    )
+}

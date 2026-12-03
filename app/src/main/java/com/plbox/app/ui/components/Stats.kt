@@ -1,0 +1,218 @@
+package com.plbox.app.ui.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.plbox.app.model.MomentumPoint
+import com.plbox.app.ui.theme.PlMotion
+import com.plbox.app.ui.theme.PlTheme
+import com.plbox.app.ui.theme.PlType
+import com.plbox.app.ui.theme.rememberReducedMotion
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.max
+
+/**
+ * A reveal progress 0 → 1 that plays once per screen visit after [delayMs] (stagger), over the theme's
+ * defaultSpatial spec; 1 immediately with reduced motion.
+ */
+@Composable
+fun rememberReveal(delayMs: Int = 0, key: Any? = Unit): Float {
+    val reduced = rememberReducedMotion()
+    val p = remember(key) { Animatable(if (reduced) 1f else 0f) }
+    val spec = PlTheme.motion.defaultSpatialSpec<Float>()
+    LaunchedEffect(key) {
+        if (p.value >= 1f) return@LaunchedEffect
+        if (delayMs > 0) delay(delayMs.toLong())
+        p.animateTo(1f, spec)
+    }
+    return p.value
+}
+
+/**
+ * StatBar (design.md 4.3): a [height] 4 dp single bar ∝ [fraction] (value ÷ leader value) in a data colour,
+ * on an optional [track]. Fills from the start on first reveal, [index] × 30 ms staggered.
+ */
+@Composable
+fun StatBar(fraction: Float, color: Color, modifier: Modifier = Modifier, height: Dp = 4.dp, track: Color = Color.Transparent, index: Int = 0) {
+    val reveal = rememberReveal(index * PlMotion.STAT_BAR_STAGGER_MS)
+    Canvas(modifier.fillMaxWidth().height(height).clearAndSetSemantics { }) {
+        val r = CornerRadius(size.height / 2)
+        if (track != Color.Transparent) drawRoundRect(track, cornerRadius = r)
+        val w = size.width * fraction.coerceIn(0f, 1f) * reveal.coerceIn(0f, 1f)
+        if (w > 0f) drawRoundRect(color, size = Size(max(w, size.height), size.height), cornerRadius = r)
+    }
+}
+
+/**
+ * StatRow (design.md 4.3): a 52 dp mirrored row — [home] value at the start, [label] centred, [away] value at
+ * the end, and twin 6 dp bars growing out from the centre (∝ value ÷ the larger value). The leader's value is
+ * SemiBold onSurface and its bar full strength; the other side is onSurfaceVariant with its bar at 45 %.
+ * [index] staggers the reveal by 30 ms.
+ */
+@Composable
+fun StatRow(
+    label: String,
+    home: Double,
+    away: Double,
+    homeColor: Color,
+    awayColor: Color,
+    modifier: Modifier = Modifier,
+    format: (Double) -> String = { it.toInt().toString() },
+    index: Int = 0,
+    lowerIsBetter: Boolean = false,
+) {
+    val colors = PlTheme.colors
+    val reveal = rememberReveal(index * PlMotion.STAT_BAR_STAGGER_MS)
+    val top = max(home, away)
+    val homeLeads = if (lowerIsBetter) home < away else home > away
+    val awayLeads = if (lowerIsBetter) away < home else away > home
+    Column(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clearAndSetSemantics { contentDescription = "$label: ${format(home)} to ${format(away)}" },
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                format(home),
+                style = PlType.scoreS,
+                color = if (homeLeads) colors.onSurface else colors.onSurfaceVariant,
+                modifier = Modifier.width(56.dp),
+            )
+            Text(
+                label,
+                style = PlTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                format(away),
+                style = PlType.scoreS,
+                color = if (awayLeads) colors.onSurface else colors.onSurfaceVariant,
+                textAlign = TextAlign.End,
+                modifier = Modifier.width(56.dp),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Canvas(Modifier.fillMaxWidth().height(6.dp)) {
+            val gap = 4.dp.toPx()
+            val half = (size.width - gap) / 2f
+            val r = CornerRadius(size.height / 2)
+            drawRoundRect(colors.well, Offset.Zero, Size(half, size.height), r)
+            drawRoundRect(colors.well, Offset(half + gap, 0f), Size(half, size.height), r)
+            if (top <= 0.0) return@Canvas
+            val hw = (half * (home / top).toFloat() * reveal).coerceAtLeast(0f)
+            val aw = (half * (away / top).toFloat() * reveal).coerceAtLeast(0f)
+            if (hw > 0f) drawRoundRect(if (homeLeads || home == away) homeColor else homeColor.copy(alpha = 0.45f), Offset(half - hw, 0f), Size(hw, size.height), r)
+            if (aw > 0f) drawRoundRect(if (awayLeads || home == away) awayColor else awayColor.copy(alpha = 0.45f), Offset(half + gap, 0f), Size(aw, size.height), r)
+        }
+    }
+}
+
+/**
+ * A number that counts up from 0 on first reveal (500 ms) and then animates to new values ("numbers count to
+ * new values" while live). [format] renders the in-between values (e.g. `Format::xgMatch`).
+ */
+@Composable
+fun CountUpNumber(
+    value: Double,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    format: (Double) -> String = { it.toInt().toString() },
+    fontWeight: FontWeight? = null,
+    textAlign: TextAlign? = null,
+) {
+    val reduced = rememberReducedMotion()
+    val shown = remember { Animatable(if (reduced) value.toFloat() else 0f) }
+    LaunchedEffect(value) {
+        if (reduced) shown.snapTo(value.toFloat()) else shown.animateTo(value.toFloat(), tween(PlMotion.COUNT_UP_MS, easing = FastOutSlowInEasing))
+    }
+    val final = format(value)
+    Text(
+        if (shown.value.toDouble() == value) final else format(shown.value.toDouble()),
+        style = style,
+        color = color,
+        fontWeight = fontWeight,
+        textAlign = textAlign,
+        modifier = modifier.clearAndSetSemantics { contentDescription = final },
+    )
+}
+
+/**
+ * MomentumBars (design.md 4.3 primitive): diverging per-minute bars from a centre axis — home above in
+ * [homeColor], away below in [awayColor] — with no text inside the plot. Bars grow from the axis on first
+ * reveal, 4 ms per minute (≤ 500 ms). [minutes] fixes the x range (90 by default, more with stoppage).
+ */
+@Composable
+fun MomentumBars(
+    points: List<MomentumPoint>,
+    homeColor: Color,
+    awayColor: Color,
+    modifier: Modifier = Modifier,
+    minutes: Int = max(90, points.maxOfOrNull { it.minute } ?: 90),
+    axisColor: Color = PlTheme.colors.outlineVariant,
+) {
+    val reduced = rememberReducedMotion()
+    val t = remember { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (t.value < 1f) t.animateTo(1f, tween(PlMotion.MOMENTUM_MAX_MS, easing = LinearEasing))
+    }
+    val peak = points.maxOfOrNull { abs(it.value) }?.takeIf { it > 0f } ?: 1f
+    Box(modifier.clearAndSetSemantics { contentDescription = "Momentum by minute" }) {
+        Canvas(Modifier.matchParentSize()) {
+            val mid = size.height / 2f
+            val slot = size.width / minutes
+            val bar = (slot * 0.7f).coerceAtLeast(1f)
+            val total = PlMotion.MOMENTUM_MAX_MS.toFloat()
+            val grow = 200f
+            drawLine(axisColor, Offset(0f, mid), Offset(size.width, mid), strokeWidth = 1.dp.toPx())
+            points.forEach { p ->
+                val i = p.minute.coerceIn(1, minutes) - 1
+                val start = (i * PlMotion.MOMENTUM_STAGGER_MS).toFloat().coerceAtMost(total - grow)
+                val local = ((t.value * total - start) / grow).coerceIn(0f, 1f)
+                val h = (abs(p.value) / peak) * (mid - 1.dp.toPx()) * local
+                if (h <= 0f) return@forEach
+                val x = i * slot + (slot - bar) / 2f
+                if (p.value > 0f) drawRect(homeColor, Offset(x, mid - h), Size(bar, h))
+                else drawRect(awayColor, Offset(x, mid), Size(bar, h))
+            }
+        }
+    }
+}
