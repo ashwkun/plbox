@@ -105,7 +105,7 @@ class FixturesViewModel(private val app: PlboxApp) : ViewModel() {
 
     private suspend fun load(i: Int, force: Boolean) {
         val round = _state.value.rounds.getOrNull(i) ?: return
-        runCatching { app.repository.days(round.days, force).values.flatten().sortedBy { it.kickoff } }
+        runCatching { app.repository.days(round.days, force).values.flatten().distinctBy { it.id }.sortedBy { it.kickoff } }
             .onSuccess { list -> _state.update { if (it.index == i) it.copy(matches = list, loading = false, error = null) else it } }
             .onFailure { e -> _state.update { it.copy(loading = false, error = e.message) } }
     }
