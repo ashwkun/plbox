@@ -1,0 +1,3 @@
+# Recorded match states replayed on the emulator (app/src/debug/assets/replay/<scene>), in order.
+pre-early
+pre

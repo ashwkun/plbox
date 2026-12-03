@@ -1,0 +1,6 @@
+# Screens captured for every replayed match state. name | plbox:// link | extra screens to scroll through
+today        | plbox://tab/today                 | 2
+matches      | plbox://tab/matches               | 1
+match        | plbox://match/2645324             | 3
+match-stats  | plbox://match/2645324?tab=stats   | 1
+match-lineups| plbox://match/2645324?tab=lineups | 1

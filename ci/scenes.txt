@@ -1,6 +1,10 @@
-# name | plbox:// link | extra screens to scroll through
-today      | plbox://tab/today     | 2
-fixtures   | plbox://tab/fixtures  | 2
-table      | plbox://tab/table     | 2
-alerts     | plbox://tab/alerts    | 1
-match      | plbox://match/401879222 | 2
+# Screens captured against live data. name | plbox:// link | extra screens to scroll through
+today      | plbox://tab/today      | 3
+matches    | plbox://tab/matches    | 2
+table      | plbox://tab/table      | 2
+stats      | plbox://tab/stats      | 2
+news       | plbox://tab/news       | 2
+club       | plbox://club/3         | 3
+player     | plbox://player/223340  | 2
+match-ft   | plbox://match/2645198  | 3
+alerts     | plbox://alerts         | 1

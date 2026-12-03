@@ -1,6 +1,10 @@
 #!/bin/bash
-# Walks the app through ci/scenes.txt on a running emulator and saves PNG
-# screenshots plus UI dumps to shots/. Called by .github/workflows/emulator.yml.
+# Walks the app on a running emulator and saves what it sees to shots/:
+#   1. live data:      ci/scenes.txt  -> <name>[-dark][-N].png (+ .xml UI dumps)
+#   2. replayed match: ci/replay.txt  -> r-<scene>-<name>[-N].png  (recorded match states)
+#   3. motion clips:   clip-<name>.mp4 (screen recordings of interactions, for frame strips)
+#   4. notifications:  alert-headsup.png, alert-shade.png
+# Called by .github/workflows/emulator.yml.
 set -u
 PKG=com.plbox.app
 ACT=$PKG/.MainActivity
@@ -22,42 +26,119 @@ demo notifications -e visible false
 W=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | cut -dx -f1)
 H=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | cut -dx -f2)
 
-link() { adb shell am start -n $ACT -a android.intent.action.VIEW -d "$1" > /dev/null; }
+link() { adb shell am start -n $ACT -a android.intent.action.VIEW -d "\"$1\"" > /dev/null; }
+dump() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 && adb pull /sdcard/ui.xml "$1" > /dev/null 2>&1; }
 shot() {
   adb exec-out screencap -p > "$OUT/$1.png"
-  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 && adb pull /sdcard/ui.xml "$OUT/$1.xml" > /dev/null 2>&1
+  dump "$OUT/$1.xml"
 }
 scroll() { adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 450; sleep 2; }
+swipe_left() { adb shell input swipe $((W*5/6)) $((H/2)) $((W/6)) $((H/2)) 250; }
+
+# Tap the first node whose resource-id (Compose testTag) or text matches. Returns 1 if none.
+tap() {
+  dump /tmp/tap.xml || return 1
+  local xy
+  xy=$(python3 - "$1" <<'EOF'
+import re, sys
+want = sys.argv[1]
+xml = open('/tmp/tap.xml', encoding='utf-8', errors='ignore').read()
+for node in re.finditer(r'<node [^>]*>', xml):
+    n = node.group(0)
+    rid = re.search(r'resource-id="([^"]*)"', n).group(1)
+    text = re.search(r'text="([^"]*)"', n).group(1)
+    desc = re.search(r'content-desc="([^"]*)"', n).group(1)
+    if want in (rid, text, desc) or rid.endswith('/' + want):
+        x1, y1, x2, y2 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n).groups())
+        if x2 > x1 and y2 > y1:
+            print((x1 + x2) // 2, (y1 + y2) // 2)
+            break
+EOF
+)
+  [ -n "$xy" ] || { echo "tap: '$1' not found"; return 1; }
+  adb shell input tap $xy
+}
 
 run_scenes() {
-  local suffix=$1
-  # Read scenes on fd 3: adb would otherwise swallow the rest of the list from stdin.
+  local file=$1 prefix=$2 suffix=$3
+  # Read on fd 3: adb would otherwise swallow the rest of the list from stdin.
   while IFS='|' read -r name url pages <&3; do
     name=$(echo $name); url=$(echo $url); pages=$(echo ${pages:-0})
     link "$url"
     sleep 6
-    shot "$name$suffix"
-    for i in $(seq 1 "$pages"); do scroll; shot "$name$suffix-$i"; done
+    shot "$prefix$name$suffix"
+    for i in $(seq 1 "$pages"); do scroll; shot "$prefix$name$suffix-$i"; done
     adb shell input keyevent KEYCODE_BACK
     sleep 1
-  done 3< <(grep -vE '^\s*(#|$)' ci/scenes.txt)
+  done 3< <(grep -vE '^\s*(#|$)' "$file")
 }
 
-# First launch, then follow a club so the personal parts of the app show.
+# Record the screen while running a few steps: clip <name> <seconds> <command...>
+clip() {
+  local name=$1 secs=$2; shift 2
+  adb shell screenrecord --time-limit "$secs" --bit-rate 6000000 /sdcard/clip.mp4 &
+  local rec=$!
+  sleep 1
+  "$@"
+  wait $rec
+  adb pull /sdcard/clip.mp4 "$OUT/clip-$name.mp4" > /dev/null 2>&1
+}
+
+# ---- 1. Live data -------------------------------------------------------------------------------
 adb shell am start -W -n $ACT > /dev/null
 sleep 8
 shot "launch"
 link "plbox://debug/follow/3"
 sleep 2
-
-run_scenes ""
+run_scenes ci/scenes.txt "" ""
 
 adb shell cmd uimode night yes
 sleep 3
-run_scenes "-dark"
+run_scenes ci/scenes.txt "" "-dark"
 adb shell cmd uimode night no
+sleep 2
 
-# A test goal: the heads-up alert, then the shade with the pinned live score.
+# ---- 2. Replayed match states (Spurs v Fulham, 3 Dec 2026) --------------------------------------
+link "plbox://debug/follow/6"
+for scene in $(grep -vE '^\s*(#|$)' ci/replay-scenes.txt); do
+  link "plbox://debug/replay/$scene"
+  sleep 2
+  run_scenes ci/replay.txt "r-$scene-" ""
+done
+# One dark pass over the live state.
+adb shell cmd uimode night yes
+sleep 3
+link "plbox://debug/replay/live2"
+sleep 2
+run_scenes ci/replay.txt "r-live2-" "-dark"
+adb shell cmd uimode night no
+sleep 2
+
+# ---- 3. Motion ----------------------------------------------------------------------------------
+open_and_back() { tap match-row && sleep 4 && adb shell input keyevent KEYCODE_BACK && sleep 3; }
+tabs_tour() { for t in nav-matches nav-table nav-stats nav-news nav-today; do tap $t; sleep 2; done; }
+match_tabs() { link "plbox://match/2645324"; sleep 4; for i in 1 2 3; do swipe_left; sleep 2; done; }
+goal_change() {
+  # The score changes under an open match centre: before -> after a goal.
+  link "plbox://debug/replay/goal-before"; sleep 1
+  link "plbox://match/2645324"; sleep 5
+  link "plbox://debug/replay/goal-after"; sleep 25
+}
+table_tour() { scroll; tap club-row; sleep 3; adb shell input keyevent KEYCODE_BACK; sleep 2; }
+link "plbox://debug/replay/live2"
+link "plbox://tab/today"; sleep 5
+clip open-match 12 open_and_back
+clip tabs 14 tabs_tour
+clip match-tabs 14 match_tabs
+adb shell input keyevent KEYCODE_BACK
+link "plbox://tab/table"; sleep 4
+clip table 12 table_tour
+# Harmless if the goal scenes aren't in this build: the replay link is then ignored.
+clip goal 34 goal_change
+adb shell input keyevent KEYCODE_BACK
+link "plbox://debug/replay/off"
+
+# ---- 4. Notifications ---------------------------------------------------------------------------
 demo notifications -e visible true
 link "plbox://debug/testgoal"
 sleep 2
