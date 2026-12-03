@@ -1,0 +1,91 @@
+package com.plbox.app.data.pl
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+
+/**
+ * The Premier League's own data API, as premierleague.com uses it. No key; it only wants the site's
+ * Origin header. Paths and shapes are catalogued in docs/api.md.
+ */
+class PlApi(private val client: OkHttpClient, val season: Int = SEASON) {
+
+    private val comp = "competitions/$COMPETITION/seasons/$season"
+
+    suspend fun matchPage(next: String?): Page<MatchDto> =
+        get("v2/matches", "competition" to "$COMPETITION", "season" to "$season", "_limit" to "100", "_next" to next)
+
+    suspend fun matchweek(n: Int): Page<MatchDto> =
+        get("v2/matches", "competition" to "$COMPETITION", "season" to "$season", "matchweek" to "$n", "_limit" to "20")
+
+    suspend fun clubMatches(teamId: String): Page<MatchDto> =
+        get("v2/matches", "competition" to "$COMPETITION", "season" to "$season", "team" to teamId, "_limit" to "60")
+
+    suspend fun match(id: String): MatchDto = get("v2/matches/$id")
+    suspend fun events(id: String): EventsDto = get("v1/matches/$id/events")
+    suspend fun lineups(id: String): LineupsDto = get("v3/matches/$id/lineups")
+    suspend fun stats(id: String): List<SideStatsDto> = get("v3/matches/$id/stats")
+    suspend fun momentum(id: String): MomentumDto = get("v1/matches/$id/momentum")
+    suspend fun officials(id: String): OfficialsDto = get("v1/matches/$id/officials")
+    suspend fun preview(id: String): PreviewDto = get("v2/matches/$id/preview")
+    suspend fun commentary(id: String, limit: Int = 60): Page<CommentaryDto> =
+        get("v2/matches/$id/commentary", "lang" to "en", "_limit" to "$limit")
+
+    suspend fun standings(): StandingsDto = get("v5/$comp/standings")
+    suspend fun teamForm(): List<TeamFormDto> = get("v1/$comp/teamform")
+    suspend fun squad(teamId: String): SquadDto = get("v2/$comp/teams/$teamId/squad")
+    suspend fun teamStats(teamId: String): StatsDto = get("v2/$comp/teams/$teamId/stats")
+
+    suspend fun player(id: String): List<PersonDto> = get("v2/players/$id")
+    suspend fun playerStats(id: String): StatsDto = get("v2/$comp/players/$id/stats")
+    suspend fun playerMatches(id: String): PlayerMatchesDto = get("v1/$comp/players/$id/matches/all")
+
+    suspend fun leaders(sort: String, limit: Int): Page<LeaderDto> =
+        get("v3/$comp/players/stats/leaderboard", "_sort" to "$sort:desc", "_limit" to "$limit")
+
+    suspend fun awards(): AwardsDto = get("v1/$comp/awards")
+
+    suspend fun news(pageSize: Int, reference: String? = null, type: String = "text"): ContentPageDto =
+        getUrl(
+            "$CONTENT/$type/EN/",
+            "pageSize" to "$pageSize", "tagNames" to (if (reference == null && type == "text") "News" else null),
+            "references" to reference,
+        )
+
+    private suspend inline fun <reified T> get(path: String, vararg params: Pair<String, String?>): T =
+        getUrl("$BASE/$path", *params)
+
+    private suspend inline fun <reified T> getUrl(url: String, vararg params: Pair<String, String?>): T =
+        withContext(Dispatchers.IO) {
+            val built = url.toHttpUrl().newBuilder().apply {
+                params.forEach { (k, v) -> if (v != null) addQueryParameter(k, v) }
+            }.build()
+            val request = Request.Builder().url(built)
+                .header("Origin", ORIGIN)
+                .header("Accept", "application/json")
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("PL ${response.code} for ${built.encodedPath}")
+                json.decodeFromString<T>(response.body.string())
+            }
+        }
+
+    companion object {
+        const val BASE = "https://sdp-prem-prod.premier-league-prod.pulselive.com/api"
+        const val CONTENT = "https://footballapi.pulselive.com/content/premierleague"
+        const val ORIGIN = "https://www.premierleague.com"
+        const val COMPETITION = 8
+        const val SEASON = 2026
+
+        val json = Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+            coerceInputValues = true
+            explicitNulls = false
+        }
+    }
+}

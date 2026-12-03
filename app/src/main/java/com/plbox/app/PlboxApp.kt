@@ -10,7 +10,9 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import com.plbox.app.data.League
 import com.plbox.app.data.Prefs
+import com.plbox.app.data.pl.PlApi
 import com.plbox.app.data.Repository
 import com.plbox.app.data.espn.EspnApi
 import com.plbox.app.live.ScheduleWorker
@@ -27,6 +29,7 @@ class PlboxApp : Application(), SingletonImageLoader.Factory {
             .build()
     }
     val repository: Repository by lazy { Repository(EspnApi(http)) }
+    val league: League by lazy { League(PlApi(http)) }
     val prefs: Prefs by lazy { Prefs(this) }
 
     override fun onCreate() {

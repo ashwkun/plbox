@@ -31,7 +31,8 @@ scroll() { adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 450; slee
 
 run_scenes() {
   local suffix=$1
-  grep -vE '^\s*(#|$)' ci/scenes.txt | while IFS='|' read -r name url pages; do
+  # Read scenes on fd 3: adb would otherwise swallow the rest of the list from stdin.
+  while IFS='|' read -r name url pages <&3; do
     name=$(echo $name); url=$(echo $url); pages=$(echo ${pages:-0})
     link "$url"
     sleep 6
@@ -39,14 +40,14 @@ run_scenes() {
     for i in $(seq 1 "$pages"); do scroll; shot "$name$suffix-$i"; done
     adb shell input keyevent KEYCODE_BACK
     sleep 1
-  done
+  done 3< <(grep -vE '^\s*(#|$)' ci/scenes.txt)
 }
 
 # First launch, then follow a club so the personal parts of the app show.
 adb shell am start -W -n $ACT > /dev/null
 sleep 8
 shot "launch"
-link "plbox://debug/follow/359"
+link "plbox://debug/follow/3"
 sleep 2
 
 run_scenes ""
