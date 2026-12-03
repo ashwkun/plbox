@@ -57,10 +57,15 @@ sleep 3
 run_scenes "-dark"
 adb shell cmd uimode night no
 
-# Notification shade, in case anything is posted.
+# A test goal: the heads-up alert, then the shade with the pinned live score.
+demo notifications -e visible true
+link "plbox://debug/testgoal"
+sleep 2
+shot "alert-headsup"
+sleep 4
 adb shell cmd statusbar expand-notifications
 sleep 3
-shot "shade"
+shot "alert-shade"
 adb shell cmd statusbar collapse
 
 adb logcat -d -s AndroidRuntime:E > "$OUT/crash.log" 2>/dev/null || true
