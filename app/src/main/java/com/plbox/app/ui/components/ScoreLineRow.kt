@@ -115,8 +115,17 @@ fun ScoreLineRow(
                 customActions = listOf(CustomAccessibilityAction(bellLabel) { actions.toggleBell(match.id); true })
             },
     ) {
+        // The bug's minute / HT label, the bell and red-card marks hang below the line without taking height,
+        // so the line keeps names, crests and bug on one centre. Lift the line by what hangs, so line + label
+        // sit centred in the 64 dp row together instead of the label falling off the bottom.
+        val hang = when {
+            BugText.label(match) != null -> HANG_LABEL
+            belled && match.state == MatchState.Scheduled -> HANG_BELL
+            match.home.redCards > 0 || match.away.redCards > 0 -> HANG_CARD
+            else -> 0.dp
+        }
         Row(
-            Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().height(64.dp).padding(start = 12.dp, end = 12.dp, bottom = hang),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SideName(match, match.home, home = true, Modifier.weight(1f))
@@ -151,6 +160,11 @@ fun ScoreLineRow(
         }
     }
 }
+
+/** Gap (3) + scoreXS line (15), gap + 12 dp bell, gap + 11 dp card: how far each hanging part reaches below. */
+private val HANG_LABEL = 18.dp
+private val HANG_BELL = 15.dp
+private val HANG_CARD = 14.dp
 
 @Composable
 private fun SideName(match: Match, side: Side, home: Boolean, modifier: Modifier) {

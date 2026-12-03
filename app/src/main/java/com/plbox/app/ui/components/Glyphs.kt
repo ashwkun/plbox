@@ -2,8 +2,8 @@ package com.plbox.app.ui.components
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -148,9 +148,10 @@ fun BallGlyph(modifier: Modifier = Modifier, size: Dp = 16.dp, tint: Color = Loc
 @Composable
 fun RedCardMark(count: Int, modifier: Modifier = Modifier) {
     if (count <= 0) return
-    Box(modifier.clearAndSetSemantics { contentDescription = if (count == 1) "1 red card" else "$count red cards" }) {
-        repeat(count.coerceAtMost(3)) { i ->
-            CardGlyph(CardColour.Red, Modifier.offset(x = (i * 5).dp), height = 11.dp, contentDescription = "")
-        }
+    Row(
+        modifier.clearAndSetSemantics { contentDescription = if (count == 1) "1 red card" else "$count red cards" },
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        repeat(count.coerceAtMost(3)) { CardGlyph(CardColour.Red, height = 11.dp, contentDescription = "") }
     }
 }

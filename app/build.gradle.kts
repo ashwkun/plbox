@@ -38,8 +38,13 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.maxHeapSize = "2g"
-                it.systemProperty("plbox.shots", System.getProperty("plbox.shots") ?: "")
-                System.getProperty("plbox.match")?.let { id -> it.systemProperty("plbox.match", id) }
+                // ShotsTest (see its KDoc): forward the render options, and never skip or cache a render run.
+                listOf("plbox.shots", "plbox.screens", "plbox.scenes", "plbox.themes", "plbox.follow", "plbox.height")
+                    .forEach { key -> System.getProperty(key)?.let { v -> it.systemProperty(key, v) } }
+                if (!System.getProperty("plbox.shots").isNullOrBlank()) {
+                    it.outputs.upToDateWhen { false }
+                    it.outputs.cacheIf { false }
+                }
             }
         }
     }

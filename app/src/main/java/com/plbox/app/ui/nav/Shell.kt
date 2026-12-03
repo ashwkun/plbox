@@ -30,6 +30,7 @@ import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.ShortNavigationBarItemDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -165,6 +166,8 @@ fun AppShell(
         LocalReselect provides reselect,
         LocalShellData provides shell,
         LocalShellRefresh provides shellVm::refresh,
+        // Screens draw straight on the shell's surface (no M3 Surface per screen), so default text to onSurface.
+        LocalContentColor provides colors.onSurface,
     ) {
         SharedTransitionLayout(modifier.fillMaxSize().background(colors.surface).semantics { testTagsAsResourceId = true }) {
             CompositionLocalProvider(LocalSharedTransitionScope provides this) {

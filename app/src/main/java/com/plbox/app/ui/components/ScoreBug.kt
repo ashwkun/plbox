@@ -251,7 +251,7 @@ fun ScoreBugMini(match: Match, modifier: Modifier = Modifier, clickable: Boolean
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            ClubCrest(match.home.club, 16.dp, plate = CrestPlate.None, clickable = clickable, contentDescription = null)
+            ClubCrest(match.home.club, 16.dp, plate = CrestPlate.Club, clickable = clickable, contentDescription = null)
             Text(match.home.club.abbr, style = PlType.scoreXS, color = colors.onInk)
             val core = when {
                 match.state == MatchState.Postponed -> "P${Format.DASH}P"
@@ -260,7 +260,7 @@ fun ScoreBugMini(match: Match, modifier: Modifier = Modifier, clickable: Boolean
             }
             Text(core, style = PlType.scoreXS, color = if (match.state == MatchState.Live) colors.volt else colors.onInk)
             Text(match.away.club.abbr, style = PlType.scoreXS, color = colors.onInk)
-            ClubCrest(match.away.club, 16.dp, plate = CrestPlate.None, clickable = clickable, contentDescription = null)
+            ClubCrest(match.away.club, 16.dp, plate = CrestPlate.Club, clickable = clickable, contentDescription = null)
         }
     }
 }
@@ -271,7 +271,7 @@ fun ScoreBugMini(match: Match, modifier: Modifier = Modifier, clickable: Boolean
  *
  * | State | Top | Main | Below |
  * |---|---|---|---|
- * | Pre-match | StatusChip date | kickoff in scoreXL volt (autosize 48 → 40) | "in 3 days" labelSmall |
+ * | Pre-match | StatusChip date | kickoff in scoreXL volt (autosize 48 → 34) | "in 3 days" labelSmall |
  * | Live | LiveChip "67'" | score scoreHero (48 when a side has 10+), digit roll | "HT 1–0" once past HT, then the wavy |
  * | Half-time | "Half-time" volt text | score | flat wave |
  * | Full time | "Full time" volt text | score | "HT 1–0" |
@@ -320,7 +320,8 @@ fun ScoreBlock(
                         style = PlType.scoreXL,
                         color = colors.volt,
                         maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(40.sp, 48.sp, 2.sp),
+                        // 48 → 40 per 3.8 doesn't fit "20:00" in the 100 dp column; the step goes on to 34.
+                        autoSize = TextAutoSize.StepBased(34.sp, 48.sp, 2.sp),
                     )
                     else -> {
                         val style = if (home >= 10 || away >= 10) PlType.scoreHero.copy(fontSize = 48.sp, lineHeight = 48.sp) else PlType.scoreHero
