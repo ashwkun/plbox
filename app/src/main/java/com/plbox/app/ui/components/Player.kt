@@ -24,6 +24,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,7 +92,10 @@ fun PlayerCutout(
                 } else Modifier,
             )
             .then(click)
-            .clearAndSetSemantics { if (contentDescription != null) this.contentDescription = contentDescription },
+            .clearAndSetSemantics {
+                if (contentDescription != null) this.contentDescription = contentDescription
+                if (clickable && playerId != null) testTag = "player-row"
+            },
         contentAlignment = Alignment.BottomCenter,
     ) {
         when {
@@ -175,7 +179,10 @@ fun PlayerAvatar(
             .clip(CircleShape)
             .background(field)
             .then(click)
-            .clearAndSetSemantics { if (contentDescription != null) this.contentDescription = contentDescription },
+            .clearAndSetSemantics {
+                if (contentDescription != null) this.contentDescription = contentDescription
+                if (clickable && playerId != null) testTag = "player-row"
+            },
         contentAlignment = Alignment.Center,
     ) {
         if (mainState.failed) {

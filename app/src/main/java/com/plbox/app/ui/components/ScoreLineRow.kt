@@ -30,7 +30,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -108,8 +108,8 @@ fun ScoreLineRow(
                     menu = true
                 },
             )
-            .testTag("match-${match.id}")
             .clearAndSetSemantics {
+                testTag = "match-row"
                 contentDescription = BugText.spoken(match) + if (followed) ", followed club" else ""
                 onClick("Open match") { open(); true }
                 customActions = listOf(CustomAccessibilityAction(bellLabel) { actions.toggleBell(match.id); true })

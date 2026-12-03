@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -126,7 +127,10 @@ fun ClubCrest(
             .size(if (reservePlate) plateSize else size)
             .sharedCrest(sharedKey)
             .then(click)
-            .clearAndSetSemantics { if (contentDescription != null) this.contentDescription = contentDescription },
+            .clearAndSetSemantics {
+                if (contentDescription != null) this.contentDescription = contentDescription
+                if (clickable) testTag = "club-row"
+            },
         contentAlignment = Alignment.Center,
     ) {
         val scale = 1f + (PlMotion.GOAL_SCALE - 1f) * progress.value

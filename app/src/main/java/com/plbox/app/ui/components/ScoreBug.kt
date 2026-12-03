@@ -267,9 +267,17 @@ fun ScoreBugMini(match: Match, modifier: Modifier = Modifier, clickable: Boolean
 
 /**
  * ScoreBlock — the hero member of the ScoreBug family (design.md 3.8, 4.2): the match header's ink centre
- * block, [width] 124 dp: a status chip (live minute, HT, FT, P–P or the date), the score in scoreHero
- * (autosize 64 → 48) or the kickoff time, a [subline] (HT score, kickoff day…), and the wavy live progress
- * whose amplitude follows [amplitude].
+ * block, 124 dp wide, radius 28, padding 12, wrapping its height.
+ *
+ * | State | Top | Main | Below |
+ * |---|---|---|---|
+ * | Pre-match | StatusChip date | kickoff in scoreXL volt (autosize 48 → 40) | "in 3 days" labelSmall |
+ * | Live | LiveChip "67'" | score scoreHero (48 when a side has 10+), digit roll | "HT 1–0" once past HT, then the wavy |
+ * | Half-time | "Half-time" volt text | score | flat wave |
+ * | Full time | "Full time" volt text | score | "HT 1–0" |
+ * | Postponed | "Postponed" | original kickoff, scoreL onInkVariant, struck through | — |
+ *
+ * [amplitude] drives the wave (the Match centre passes the momentum-driven value, 1.7).
  */
 @Composable
 fun ScoreBlock(
@@ -281,56 +289,60 @@ fun ScoreBlock(
     shared: Boolean = true,
 ) {
     val colors = PlTheme.colors
-    InkPanel(modifier.width(124.dp).sharedScoreBug(if (shared) match.id else null)) {
+    InkPanel(modifier.width(124.dp).sharedScoreBug(if (shared) match.id else null), shape = RoundedCornerShape(28.dp)) {
         Column(
-            Modifier.fillMaxWidth().padding(vertical = 16.dp, horizontal = 8.dp),
+            Modifier.fillMaxWidth().padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             when (match.state) {
                 MatchState.Live -> LiveChip(match.clockLabel)
-                MatchState.HalfTime -> StatusChip("HT")
-                MatchState.FullTime -> StatusChip("FT")
+                MatchState.HalfTime -> StatusChip("Half-time", textColor = colors.volt)
+                MatchState.FullTime -> StatusChip("Full time", textColor = colors.volt)
                 MatchState.Postponed -> StatusChip("Postponed")
-                MatchState.Scheduled -> StatusChip(Format.relativeDay(Format.date(match.kickoff)))
+                MatchState.Scheduled -> StatusChip(Format.shortDate(match.kickoff))
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             val boom = moment.boom.value
             Box(
-                Modifier.fillMaxWidth().height(64.dp).graphicsLayer { val s = 1f + (PlMotion.GOAL_SCALE - 1f) * boom; scaleX = s; scaleY = s },
+                Modifier.fillMaxWidth().graphicsLayer { val s = 1f + (PlMotion.GOAL_SCALE - 1f) * boom; scaleX = s; scaleY = s },
                 contentAlignment = Alignment.Center,
             ) {
                 val home = match.home.score
                 val away = match.away.score
-                if (match.state == MatchState.Postponed) {
-                    Text("P${Format.DASH}P", style = PlType.scoreXL, color = colors.onInk)
-                } else if (match.state == MatchState.Scheduled || home == null || away == null) {
-                    Text(
+                when {
+                    match.state == MatchState.Postponed -> Text(
                         BugText.time(match),
-                        style = PlType.scoreHero,
-                        color = colors.onInk,
-                        maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(32.sp, 64.sp, 2.sp),
+                        style = PlType.scoreL.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough),
+                        color = colors.onInkVariant,
                     )
-                } else {
-                    val style = if (home >= 10 || away >= 10) PlType.scoreHero.copy(fontSize = 48.sp, lineHeight = 48.sp) else PlType.scoreHero
-                    AnimatedScore(home, away, style, color = colors.onInk)
+                    match.state == MatchState.Scheduled || home == null || away == null -> Text(
+                        BugText.time(match),
+                        style = PlType.scoreXL,
+                        color = colors.volt,
+                        maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(40.sp, 48.sp, 2.sp),
+                    )
+                    else -> {
+                        val style = if (home >= 10 || away >= 10) PlType.scoreHero.copy(fontSize = 48.sp, lineHeight = 48.sp) else PlType.scoreHero
+                        AnimatedScore(home, away, style, color = colors.onInk)
+                    }
                 }
             }
             if (subline != null) {
                 Spacer(Modifier.height(8.dp))
-                Text(subline, style = PlTheme.typography.bodySmall, color = colors.onInkVariant, maxLines = 1)
+                Text(subline, style = PlTheme.typography.labelSmall, color = colors.onInkVariant, maxLines = 1)
             }
             if (match.isLive) {
                 Spacer(Modifier.height(10.dp))
-                LiveProgress(match, Modifier.fillMaxWidth().height(10.dp), amplitude = amplitude)
+                LiveProgress(match, Modifier.width(100.dp).height(10.dp), amplitude = amplitude)
             }
         }
     }
 }
 
-/** HT score once the second half is on or the match is over; the kickoff day before it. */
+/** HT score once the second half is on or the match is over; "in 3 days" before it. */
 fun defaultSubline(m: Match): String? = when (m.state) {
-    MatchState.Scheduled -> Format.shortDate(m.kickoff)
+    MatchState.Scheduled -> Format.relativeTime(m.kickoff)
     MatchState.Live -> if (m.half == com.plbox.app.model.Half.Second) Format.halfTime(m) else null
     MatchState.FullTime -> Format.halfTime(m)
     MatchState.HalfTime, MatchState.Postponed -> null

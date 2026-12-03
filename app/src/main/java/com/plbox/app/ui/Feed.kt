@@ -83,3 +83,17 @@ class Feed<T>(
         else -> e.message ?: "Something went wrong"
     }
 }
+
+/**
+ * A screen's [FeedViewModel], scoped to its back-stack entry and polling only while the screen is resumed.
+ * [key] separates instances of the same type (e.g. one per match id).
+ */
+@androidx.compose.runtime.Composable
+inline fun <reified VM : FeedViewModel> feedViewModel(key: String? = null, noinline create: () -> VM): VM {
+    val vm = androidx.lifecycle.viewmodel.compose.viewModel(key = key) { create() }
+    androidx.lifecycle.compose.LifecycleResumeEffect(vm) {
+        vm.resume()
+        onPauseOrDispose { vm.pause() }
+    }
+    return vm
+}

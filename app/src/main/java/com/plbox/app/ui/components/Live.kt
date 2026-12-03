@@ -81,7 +81,7 @@ fun LiveChip(minute: String?, modifier: Modifier = Modifier) {
  * on ink and club panels (read from [PlTheme.backdrop]).
  */
 @Composable
-fun StatusChip(text: String, modifier: Modifier = Modifier, contentDescription: String? = null) {
+fun StatusChip(text: String, modifier: Modifier = Modifier, contentDescription: String? = null, textColor: Color? = null) {
     val colors = PlTheme.colors
     val onColour = PlTheme.backdrop == Backdrop.Colour
     val data = text.length <= 3 && text.all { it.isUpperCase() || it.isDigit() || it == '–' }
@@ -97,7 +97,7 @@ fun StatusChip(text: String, modifier: Modifier = Modifier, contentDescription: 
         Text(
             text,
             style = if (data) PlType.scoreXS else PlTheme.typography.labelMedium,
-            color = if (onColour) colors.onInk else colors.onSurfaceVariant,
+            color = textColor ?: if (onColour) colors.onInk else colors.onSurfaceVariant,
         )
     }
 }
