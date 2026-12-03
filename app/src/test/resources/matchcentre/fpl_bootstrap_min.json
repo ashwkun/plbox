@@ -1,0 +1,284 @@
+{
+ "elements": [
+  {
+   "id": 250,
+   "code": 80201,
+   "web_name": "Leno",
+   "first_name": "Bernd",
+   "second_name": "Leno",
+   "team_code": 54,
+   "element_type": 1
+  },
+  {
+   "id": 254,
+   "code": 169528,
+   "web_name": "Robinson",
+   "first_name": "Antonee",
+   "second_name": "Robinson",
+   "team_code": 54,
+   "element_type": 2
+  },
+  {
+   "id": 256,
+   "code": 167074,
+   "web_name": "Tete",
+   "first_name": "Kenny",
+   "second_name": "Tete",
+   "team_code": 54,
+   "element_type": 2
+  },
+  {
+   "id": 257,
+   "code": 232892,
+   "web_name": "Bassey",
+   "first_name": "Calvin",
+   "second_name": "Bassey",
+   "team_code": 54,
+   "element_type": 2
+  },
+  {
+   "id": 261,
+   "code": 153133,
+   "web_name": "Iwobi",
+   "first_name": "Alex",
+   "second_name": "Iwobi",
+   "team_code": 54,
+   "element_type": 3
+  },
+  {
+   "id": 265,
+   "code": 207189,
+   "web_name": "Berge",
+   "first_name": "Sander",
+   "second_name": "Berge",
+   "team_code": 54,
+   "element_type": 3
+  },
+  {
+   "id": 266,
+   "code": 76357,
+   "web_name": "Cairney",
+   "first_name": "Tom",
+   "second_name": "Cairney",
+   "team_code": 54,
+   "element_type": 3
+  },
+  {
+   "id": 268,
+   "code": 577725,
+   "web_name": "King",
+   "first_name": "Josh",
+   "second_name": "King",
+   "team_code": 54,
+   "element_type": 3
+  },
+  {
+   "id": 269,
+   "code": 184349,
+   "web_name": "Sessegnon",
+   "first_name": "Ryan",
+   "second_name": "Sessegnon",
+   "team_code": 54,
+   "element_type": 2
+  },
+  {
+   "id": 271,
+   "code": 244042,
+   "web_name": "Muniz",
+   "first_name": "Rodrigo",
+   "second_name": "Muniz Carvalho",
+   "team_code": 54,
+   "element_type": 4
+  },
+  {
+   "id": 569,
+   "code": 551466,
+   "web_name": "Gonzalo",
+   "first_name": "Gonzalo",
+   "second_name": "García",
+   "team_code": 54,
+   "element_type": 4
+  },
+  {
+   "id": 570,
+   "code": 571779,
+   "web_name": "Palacios",
+   "first_name": "César",
+   "second_name": "Palacios",
+   "team_code": 54,
+   "element_type": 3
+  },
+  {
+   "id": 580,
+   "code": 463210,
+   "web_name": "Charles",
+   "first_name": "Shea",
+   "second_name": "Charles",
+   "team_code": 54,
+   "element_type": 3
+  },
+  {
+   "id": 635,
+   "code": 551050,
+   "web_name": "Larsson",
+   "first_name": "Hugo",
+   "second_name": "Larsson",
+   "team_code": 54,
+   "element_type": 3
+  },
+  {
+   "id": 650,
+   "code": 442299,
+   "web_name": "Affengruber",
+   "first_name": "David",
+   "second_name": "Affengruber",
+   "team_code": 54,
+   "element_type": 2
+  },
+  {
+   "id": 112,
+   "code": 469142,
+   "web_name": "Van Hecke",
+   "first_name": "Jan Paul",
+   "second_name": "van Hecke",
+   "team_code": 6,
+   "element_type": 2
+  },
+  {
+   "id": 401,
+   "code": 438234,
+   "web_name": "Marmoush",
+   "first_name": "Omar",
+   "second_name": "Marmoush",
+   "team_code": 6,
+   "element_type": 4
+  },
+  {
+   "id": 455,
+   "code": 432422,
+   "web_name": "Tonali",
+   "first_name": "Sandro",
+   "second_name": "Tonali",
+   "team_code": 6,
+   "element_type": 3
+  },
+  {
+   "id": 496,
+   "code": 485055,
+   "web_name": "Kinsky",
+   "first_name": "Antonín",
+   "second_name": "Kinský",
+   "team_code": 6,
+   "element_type": 1
+  },
+  {
+   "id": 498,
+   "code": 221466,
+   "web_name": "Senesi",
+   "first_name": "Marcos",
+   "second_name": "Senesi Barón",
+   "team_code": 6,
+   "element_type": 2
+  },
+  {
+   "id": 499,
+   "code": 441164,
+   "web_name": "Pedro Porro",
+   "first_name": "Pedro",
+   "second_name": "Porro Sauceda",
+   "team_code": 6,
+   "element_type": 2
+  },
+  {
+   "id": 502,
+   "code": 122798,
+   "web_name": "Robertson",
+   "first_name": "Andrew",
+   "second_name": "Robertson",
+   "team_code": 6,
+   "element_type": 2
+  },
+  {
+   "id": 503,
+   "code": 491279,
+   "web_name": "Van de Ven",
+   "first_name": "Micky",
+   "second_name": "van de Ven",
+   "team_code": 6,
+   "element_type": 2
+  },
+  {
+   "id": 506,
+   "code": 487053,
+   "web_name": "Udogie",
+   "first_name": "Destiny",
+   "second_name": "Udogie",
+   "team_code": 6,
+   "element_type": 2
+  },
+  {
+   "id": 512,
+   "code": 460842,
+   "web_name": "Kudus",
+   "first_name": "Mohammed",
+   "second_name": "Kudus",
+   "team_code": 6,
+   "element_type": 3
+  },
+  {
+   "id": 519,
+   "code": 232787,
+   "web_name": "Gallagher",
+   "first_name": "Conor",
+   "second_name": "Gallagher",
+   "team_code": 6,
+   "element_type": 3
+  },
+  {
+   "id": 520,
+   "code": 570526,
+   "web_name": "Bergvall",
+   "first_name": "Lucas",
+   "second_name": "Bergvall",
+   "team_code": 6,
+   "element_type": 3
+  },
+  {
+   "id": 521,
+   "code": 445044,
+   "web_name": "Kulusevski",
+   "first_name": "Dejan",
+   "second_name": "Kulusevski",
+   "team_code": 6,
+   "element_type": 3
+  },
+  {
+   "id": 522,
+   "code": 547701,
+   "web_name": "Gray",
+   "first_name": "Archie",
+   "second_name": "Gray",
+   "team_code": 6,
+   "element_type": 3
+  },
+  {
+   "id": 525,
+   "code": 551226,
+   "web_name": "Fernandes",
+   "first_name": "Mateus",
+   "second_name": "Fernandes",
+   "team_code": 6,
+   "element_type": 3
+  },
+  {
+   "id": 601,
+   "code": 611917,
+   "web_name": "Williams-Barnett",
+   "first_name": "Luca",
+   "second_name": "Williams-Barnett",
+   "team_code": 6,
+   "element_type": 3
+  }
+ ],
+ "events": []
+}
