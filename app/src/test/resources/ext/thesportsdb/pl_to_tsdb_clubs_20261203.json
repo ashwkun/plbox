@@ -1,0 +1,645 @@
+{
+ "_note": "Derived 2026-12-03 from TheSportsDB v1 lookupteam.php/lookupvenue.php (key 123). Image sizes measured: badge 512x512 PNG, logo 800x310 PNG (ARS 400x155), fanart 1280x720 JPG, banner 1000x185 JPG, equipment 500x500 PNG, stadium thumb/fanart 1280x720 JPG. Append /tiny,/small,/medium for smaller renditions. espnTeamId for Aston Villa is wrong in TSDB (4328 = TSDB league id).",
+ "clubs": [
+  {
+   "plTeamId": 1,
+   "tsdbTeamId": "133612",
+   "tsdbName": "Manchester United",
+   "tsdbShort": "MUN",
+   "tsdbVenueId": "18332",
+   "venueName": "Old Trafford",
+   "capacity": "74310",
+   "espnTeamId": "360",
+   "apiFootballTeamId": "33",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/xzqdr11517660252.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/9kf7cr1716751836.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/dcghc71731852252.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/1x84vm1641155665.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/9pl9fi1641155714.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/quuytw1424229564.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/ho5bnw1594284456.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/3ehp1w1789121144.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/r2b8r61719753826.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/bcq9no1719754015.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/cmvf1p1719754020.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/baor361719754025.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/u5jk7c1719754029.jpg"
+   ],
+   "colours": [
+    "#DA291C",
+    "#Ffffff"
+   ]
+  },
+  {
+   "plTeamId": 2,
+   "tsdbTeamId": "133635",
+   "tsdbName": "Leeds United",
+   "tsdbShort": "LEE",
+   "tsdbVenueId": "15534",
+   "venueName": "Elland Road",
+   "capacity": "37792",
+   "espnTeamId": "357",
+   "apiFootballTeamId": "63",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/jcgrml1756649030.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/e05wds1532298419.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/qgu92c1731540136.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/41a8l71793806211.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/nnov8n1793806241.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/vyuvwx1420731182.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/tb89xa1513030177.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/iotlm51789053050.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/y1sksb1754074702.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/kiux2d1732196427.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/ffpnpw1732196487.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/rp672o1732196829.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/v2rooc1732196758.jpg"
+   ],
+   "colours": [
+    "#ffffff",
+    "#1D428A"
+   ]
+  },
+  {
+   "plTeamId": 3,
+   "tsdbTeamId": "133604",
+   "tsdbName": "Arsenal",
+   "tsdbShort": "ARS",
+   "tsdbVenueId": "15528",
+   "venueName": "Emirates Stadium",
+   "capacity": "60338",
+   "espnTeamId": "359",
+   "apiFootballTeamId": "42",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/uyhbfe1612467038.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/q2mxlz1512644512.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/ouqjzl1769332470.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/db23ct1769332477.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/k3r9od1769332483.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/2uvo8p1731313907.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/ecl7mi1790192440.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/fwav4f1752100996.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/br6s761786310366.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/v68ocs1710188799.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/82xa3m1710188857.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/nehali1710188910.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/k552tq1710188961.jpg"
+   ],
+   "colours": [
+    "#EF0107",
+    "#fbffff"
+   ]
+  },
+  {
+   "plTeamId": 4,
+   "tsdbTeamId": "134777",
+   "tsdbName": "Newcastle United",
+   "tsdbShort": "NEW",
+   "tsdbVenueId": "16294",
+   "venueName": "St James Park",
+   "capacity": "52305",
+   "espnTeamId": "361",
+   "apiFootballTeamId": "34",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/kwaz8w1793219401.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/xswxyv1424546917.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/wrryur1420579232.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/srxqux1420579374.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/utpttq1424547277.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/ytsupr1424547300.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/71vjhi1499863135.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/9y3pbu1789129177.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/ywsxxp1420245335.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/7eeo4r1719753325.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/j3wvpo1719753330.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/w7kgpr1719753334.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/nli5i41719753339.jpg"
+   ],
+   "colours": [
+    "#FFFFFF",
+    "#241F20"
+   ]
+  },
+  {
+   "plTeamId": 6,
+   "tsdbTeamId": "133616",
+   "tsdbName": "Tottenham Hotspur",
+   "tsdbShort": "TOT",
+   "tsdbVenueId": "16118",
+   "venueName": "Tottenham Hotspur Stadium",
+   "capacity": "62850",
+   "espnTeamId": "367",
+   "apiFootballTeamId": "47",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/dfyfhl1604094109.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/fdjeb51559728043.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/b100fs1731826535.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/s4rayz1731826561.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/tuuwpy1424110617.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/xywqqs1421078139.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/uqxurt1423693152.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/rdl9lj1789400482.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/pigyw41550061064.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/6enmx61718282768.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/61x3sh1718282791.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/2ndwjc1718282824.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/cwbv7q1718282856.jpg"
+   ],
+   "colours": [
+    "#FFFFFF",
+    "#132257"
+   ]
+  },
+  {
+   "plTeamId": 7,
+   "tsdbTeamId": "133601",
+   "tsdbName": "Aston Villa",
+   "tsdbShort": "AVL",
+   "tsdbVenueId": "16122",
+   "venueName": "Villa Park",
+   "capacity": "42785",
+   "espnTeamId": "4328",
+   "apiFootballTeamId": "66",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/uwzw561787679026.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/bngac51772033192.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/p8xxwp1731826441.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/ywquwr1421747828.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/cal7fg1485707947.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/qvpvwq1421747716.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/vrttsr1421749709.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/myv3051785745524.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/epgerg1793618960.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/knquqa1709729076.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/e9skxp1709729099.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/wzlzn41709729136.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/xcbwp31709729162.jpg"
+   ],
+   "colours": [
+    "#490125",
+    "#93bde4"
+   ]
+  },
+  {
+   "plTeamId": 8,
+   "tsdbTeamId": "133610",
+   "tsdbName": "Chelsea",
+   "tsdbShort": "CHE",
+   "tsdbVenueId": "16126",
+   "venueName": "Stamford Bridge",
+   "capacity": "41798",
+   "espnTeamId": "363",
+   "apiFootballTeamId": "49",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/pbf4ul1782638263.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/urupss1421777612.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/v2gwen1731827710.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/4cuiqc1731852088.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/0cdigo1709392316.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/5wlvav1709392191.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/twxrxv1421778197.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/pswgm41793651166.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/vpuxsx1420200157.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/pwaaud1719339264.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/ukprj51719339269.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/18p6va1719339274.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/htt3xs1719339279.jpg"
+   ],
+   "colours": [
+    "#034694",
+    "#FFFFFF"
+   ]
+  },
+  {
+   "plTeamId": 9,
+   "tsdbTeamId": "133625",
+   "tsdbName": "Coventry City",
+   "tsdbShort": "CVC",
+   "tsdbVenueId": "21614",
+   "venueName": "The Coventry Building Society Arena",
+   "capacity": "32609",
+   "espnTeamId": "388",
+   "apiFootballTeamId": "1346",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/uxyqys1424033798.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/nawv0j1793715114.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/ay2hf91534861338.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/w3ylmq1534861316.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/9tcz911534861367.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/eqts3i1534861408.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/jp26d71536863295.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/nymktq1789124076.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/56vv6l1519316577.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/z3v66n1712515677.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/fijpei1712515747.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/qvaty31712515751.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/7sh2vr1712515758.jpg"
+   ],
+   "colours": [
+    "#77bbff",
+    "#ffffff"
+   ]
+  },
+  {
+   "plTeamId": 11,
+   "tsdbTeamId": "133615",
+   "tsdbName": "Everton",
+   "tsdbShort": "EVE",
+   "tsdbVenueId": "31237",
+   "venueName": "Hill Dickinson Stadium",
+   "capacity": "52888",
+   "espnTeamId": "368",
+   "apiFootballTeamId": "45",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/eqayrf1523184794.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/108mxn1772033155.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/yyuypw1420393451.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/yvxsuy1421360829.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/tuvwus1421361016.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/sppyvw1421360906.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/rsstxs1424564236.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/tt3hsg1788879971.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/calo4u1742813691.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/ylr5tj1751396224.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/6ly5lh1751396268.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/g7bu2u1751396285.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/w1anm91751396310.jpg"
+   ],
+   "colours": [
+    "#003399",
+    "#FFFFFF"
+   ]
+  },
+  {
+   "plTeamId": 14,
+   "tsdbTeamId": "133602",
+   "tsdbName": "Liverpool",
+   "tsdbShort": "LIV",
+   "tsdbVenueId": "15407",
+   "venueName": "Anfield",
+   "capacity": "55000",
+   "espnTeamId": "364",
+   "apiFootballTeamId": "40",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/kfaher1737969724.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/trssuu1420505176.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/uj7bqd1731851977.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/6nqa501550062129.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/wwyxss1454449556.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/xuxttq1424215976.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/z06ma01565391557.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/xcqwib1789053497.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/8mcp3b1794282715.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/j57mfh1708720388.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/wndvyn1708720514.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/1rdwhw1708720522.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/3huca71708720544.jpg"
+   ],
+   "colours": [
+    "#C8102E",
+    "#FFFFFF"
+   ]
+  },
+  {
+   "plTeamId": 17,
+   "tsdbTeamId": "133720",
+   "tsdbName": "Nottingham Forest",
+   "tsdbShort": "NOT",
+   "tsdbVenueId": "18249",
+   "venueName": "City Ground",
+   "capacity": "30445",
+   "espnTeamId": "393",
+   "apiFootballTeamId": "65",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/sar2y41781740886.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/aidnt01795348512.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/5nqhti1731315142.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/ws3ui61731315162.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/ocmpmi1731315209.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/9wdx3c1731315186.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/r3jnjr1537821915.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/ygck2p1789381546.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/ywwytt1420752851.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/a5r4h31719753115.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/ydzlcq1719753120.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/902bpw1719753124.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/2cg9eg1719753129.jpg"
+   ],
+   "colours": [
+    "#E53233",
+    "#FFFFFF"
+   ]
+  },
+  {
+   "plTeamId": 31,
+   "tsdbTeamId": "133632",
+   "tsdbName": "Crystal Palace",
+   "tsdbShort": "CRY",
+   "tsdbVenueId": "16115",
+   "venueName": "Selhurst Park",
+   "capacity": "26255",
+   "espnTeamId": "384",
+   "apiFootballTeamId": "52",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/ia6i3m1656014992.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/woip371509012248.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/svsvqv1424367005.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/3trd0z1547482101.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/yvuwup1424367035.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/ryuspy1424367053.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/vpvqyu1424562192.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/o69qfl1788797611.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/tvsxvw1420238927.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/4mcih01718380266.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/4lcb091718380333.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/4pw69t1718380390.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/ss0ptz1718380453.jpg"
+   ],
+   "colours": [
+    "#1B458F",
+    "#C4122E"
+   ]
+  },
+  {
+   "plTeamId": 36,
+   "tsdbTeamId": "133619",
+   "tsdbName": "Brighton and Hove Albion",
+   "tsdbShort": "BRI",
+   "tsdbVenueId": "28853",
+   "venueName": "American Express Stadium",
+   "capacity": "31876",
+   "espnTeamId": "331",
+   "apiFootballTeamId": "51",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/ywypts1448810904.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/xvvqxv1448810981.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/9nla2h1731852454.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/2f41gp1504211039.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/bfasc71504211054.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/nfo32o1504211067.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/5jitnu1504211082.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/snj6531788701467.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/vu7djo1754074498.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/nmfgre1719137917.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/96y87g1719137923.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/3iaugy1719137929.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/r815xg1719137934.jpg"
+   ],
+   "colours": [
+    "#0057B8",
+    "#FFFFFF"
+   ]
+  },
+  {
+   "plTeamId": 40,
+   "tsdbTeamId": "133622",
+   "tsdbName": "Ipswich Town",
+   "tsdbShort": "IPS",
+   "tsdbVenueId": "16258",
+   "venueName": "Portman Road",
+   "capacity": "29673",
+   "espnTeamId": "373",
+   "apiFootballTeamId": "57",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/mdj1ey1634670785.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/0wp0u71509012571.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/tv2x1i1731539807.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/pziqlx1731539827.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/8uyh8k1731539847.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/x8c9jo1537208459.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/grfkww1537634716.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/tnxa001789051674.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/qyvwst1420708540.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/pmxb541719340113.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/1oqy0x1719340117.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/e0w8uc1719340122.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/7wwg4g1719340127.jpg"
+   ],
+   "colours": [
+    "#3a64a3",
+    "#de2c37"
+   ]
+  },
+  {
+   "plTeamId": 43,
+   "tsdbTeamId": "133613",
+   "tsdbName": "Manchester City",
+   "tsdbShort": "MCI",
+   "tsdbVenueId": "16119",
+   "venueName": "Etihad Stadium",
+   "capacity": "62000",
+   "espnTeamId": "382",
+   "apiFootballTeamId": "50",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/vwpvry1467462651.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/ylf5y41512647563.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/t7rbvo1731826240.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/vpswup1420244120.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/qxvuqw1424220465.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/rupryr1424220639.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/ypwuup1471257482.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/8hmy511789121464.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/qtwvus1420231540.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/x6hba91719340736.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/vo69zs1719340741.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/998q541719340745.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/za4b2d1719340750.jpg"
+   ],
+   "colours": [
+    "#6CABDD",
+    "#FFFFFF"
+   ]
+  },
+  {
+   "plTeamId": 54,
+   "tsdbTeamId": "133600",
+   "tsdbName": "Fulham",
+   "tsdbShort": "FUL",
+   "tsdbVenueId": "16373",
+   "venueName": "Craven Cottage",
+   "capacity": "25700",
+   "espnTeamId": "370",
+   "apiFootballTeamId": "36",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/xwwvyt1448811086.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/dk83vs1549368400.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/jv19st1532296431.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/vtj30z1532296500.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/o4lhkf1532296527.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/flhg8e1532296446.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/cjl9kv1532296720.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/207eo51788882201.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/bmvgfu1788882568.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/eg5ezn1719340300.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/z9tms31719340305.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/xzh44e1719340309.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/e9swbf1719340314.jpg"
+   ],
+   "colours": [
+    "#FFFFFF",
+    "#000000"
+   ]
+  },
+  {
+   "plTeamId": 56,
+   "tsdbTeamId": "133603",
+   "tsdbName": "Sunderland",
+   "tsdbShort": "SUN",
+   "tsdbVenueId": "16251",
+   "venueName": "Stadium of Light",
+   "capacity": "49000",
+   "espnTeamId": "366",
+   "apiFootballTeamId": "746",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/tprtus1448813498.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/yql6091772028922.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/6ycf521753596865.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/spyxny1793889223.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/yqy2qi1793889252.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/p8i6sy1753596978.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/swrvus1421751353.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/we0ijb1789395691.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/urpqyy1420245811.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/f2cd4p1731851042.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/2dx0bl1731850897.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/rf8j8u1731851433.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/8np44b1731851329.jpg"
+   ],
+   "colours": [
+    "#ff0000",
+    "#ffffff"
+   ]
+  },
+  {
+   "plTeamId": 88,
+   "tsdbTeamId": "133617",
+   "tsdbName": "Hull City",
+   "tsdbShort": "HUL",
+   "tsdbVenueId": "21620",
+   "venueName": "The MKM Stadium",
+   "capacity": "25586",
+   "espnTeamId": "306",
+   "apiFootballTeamId": "64",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/fbqqda1601726113.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/uyswxp1424366661.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/wsqyss1424365992.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/yyuttp1424366011.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/uvxusy1424366026.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/wwxvxp1424366045.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/quwrsx1424561665.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/d0y5ac1790862702.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/gli4rv1731789066.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/2gzwc21731789135.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/gywxqz1731789139.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/zc5g491731789145.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/cpokl21731789153.jpg"
+   ],
+   "colours": [
+    "#f5971d",
+    "#000000"
+   ]
+  },
+  {
+   "plTeamId": 91,
+   "tsdbTeamId": "134301",
+   "tsdbName": "Bournemouth",
+   "tsdbShort": "BOU",
+   "tsdbVenueId": "16113",
+   "venueName": "Vitality Stadium",
+   "capacity": "11464",
+   "espnTeamId": "349",
+   "apiFootballTeamId": "35",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/y08nak1534071116.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/yttutv1448813203.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/q97rcl1731851813.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/sxrxwp1469485821.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/uqqwvw1469485695.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/uwryss1469485747.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/sxypup1469486566.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/d291kc1785745600.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/39zxda1788476749.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/qj663s1718531407.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/thblbs1718531413.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/ov0tjh1718531418.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/2dbvnb1718531423.jpg"
+   ],
+   "colours": [
+    "#B50E12",
+    "#000000"
+   ]
+  },
+  {
+   "plTeamId": 94,
+   "tsdbTeamId": "134355",
+   "tsdbName": "Brentford",
+   "tsdbShort": "BRE",
+   "tsdbVenueId": "18406",
+   "venueName": "Brentford Community Stadium",
+   "capacity": "17250",
+   "espnTeamId": "337",
+   "apiFootballTeamId": "55",
+   "badge": "https://r2.thesportsdb.com/images/media/team/badge/grv1aw1546453779.png",
+   "logo": "https://r2.thesportsdb.com/images/media/team/logo/7tb0ib1509012429.png",
+   "fanart": [
+    "https://r2.thesportsdb.com/images/media/team/fanart/o3tsj61709393682.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/qjo5jq1709393566.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/gn7h2k1709393496.jpg",
+    "https://r2.thesportsdb.com/images/media/team/fanart/til7s51731828416.jpg"
+   ],
+   "banner": "https://r2.thesportsdb.com/images/media/team/banner/wrdpae1528110167.jpg",
+   "equipment": "https://r2.thesportsdb.com/images/media/team/equipment/2skhr11785745741.png",
+   "stadiumThumb": "https://r2.thesportsdb.com/images/media/venue/thumb/imb6k21754074798.jpg",
+   "stadiumFanart": [
+    "https://r2.thesportsdb.com/images/media/venue/fanart/ioshgf1719137367.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/6aag0z1719137373.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/xm5h1o1719137377.jpg",
+    "https://r2.thesportsdb.com/images/media/venue/fanart/6zb75i1719137382.jpg"
+   ],
+   "colours": [
+    "#e30613",
+    "#FFFFFF"
+   ]
+  }
+ ]
+}

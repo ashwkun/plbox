@@ -1,0 +1,357 @@
+{
+ "_note": "Verified 2026-12-03 with real GETs. Folder name != pixel size: 40x40 serves 80x80, 110x140 serves 220x280, 500x500 serves 500x500 (all RGBA PNG cut-outs). Every other size folder tried returns S3 403. Managers use the PLAYER photo folder with the SDP manager id.",
+ "playerPhotoSizes": {
+  "premierleague25/photos/players/40x40/{id}.png": "80x80 RGBA",
+  "premierleague25/photos/players/110x140/{id}.png": "220x280 RGBA",
+  "premierleague25/photos/players/500x500/{id}.png": "500x500 RGBA",
+  "premierleague/photos/players/250x250/p{id}.png": "500x500 RGBA, legacy, last-modified 2024 (older kits)",
+  "premierleague25/photos/players/500x500/placeholder.png": "520x520 silhouette",
+  "premierleague25/photos/players/110x140/placeholder.png": "110x140 silhouette"
+ },
+ "squadCoverage": {
+  "squadPlayers": 609,
+  "has110x140": 553,
+  "has500x500": 550,
+  "hasLegacy250": 320,
+  "perTeam": {
+   "1": {
+    "players": 33,
+    "110x140": 30,
+    "500x500": 30,
+    "legacy": 23
+   },
+   "2": {
+    "players": 29,
+    "110x140": 28,
+    "500x500": 28,
+    "legacy": 11
+   },
+   "3": {
+    "players": 33,
+    "110x140": 26,
+    "500x500": 26,
+    "legacy": 19
+   },
+   "4": {
+    "players": 30,
+    "110x140": 26,
+    "500x500": 26,
+    "legacy": 17
+   },
+   "6": {
+    "players": 31,
+    "110x140": 29,
+    "500x500": 29,
+    "legacy": 27
+   },
+   "7": {
+    "players": 29,
+    "110x140": 28,
+    "500x500": 28,
+    "legacy": 17
+   },
+   "8": {
+    "players": 30,
+    "110x140": 30,
+    "500x500": 30,
+    "legacy": 17
+   },
+   "9": {
+    "players": 29,
+    "110x140": 26,
+    "500x500": 26,
+    "legacy": 11
+   },
+   "11": {
+    "players": 25,
+    "110x140": 22,
+    "500x500": 22,
+    "legacy": 17
+   },
+   "14": {
+    "players": 34,
+    "110x140": 30,
+    "500x500": 29,
+    "legacy": 3
+   },
+   "17": {
+    "players": 24,
+    "110x140": 24,
+    "500x500": 24,
+    "legacy": 15
+   },
+   "31": {
+    "players": 35,
+    "110x140": 30,
+    "500x500": 30,
+    "legacy": 19
+   },
+   "36": {
+    "players": 34,
+    "110x140": 32,
+    "500x500": 32,
+    "legacy": 18
+   },
+   "40": {
+    "players": 29,
+    "110x140": 27,
+    "500x500": 27,
+    "legacy": 17
+   },
+   "43": {
+    "players": 28,
+    "110x140": 24,
+    "500x500": 24,
+    "legacy": 17
+   },
+   "54": {
+    "players": 30,
+    "110x140": 26,
+    "500x500": 26,
+    "legacy": 17
+   },
+   "56": {
+    "players": 34,
+    "110x140": 27,
+    "500x500": 27,
+    "legacy": 4
+   },
+   "88": {
+    "players": 34,
+    "110x140": 31,
+    "500x500": 29,
+    "legacy": 12
+   },
+   "91": {
+    "players": 29,
+    "110x140": 28,
+    "500x500": 28,
+    "legacy": 15
+   },
+   "94": {
+    "players": 29,
+    "110x140": 29,
+    "500x500": 29,
+    "legacy": 24
+   }
+  }
+ },
+ "currentManagers": [
+  {
+   "plTeamId": 3,
+   "managerId": "51018",
+   "name": "Mikel Arteta",
+   "joinedClub": "2019-12-22",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/51018.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/51018.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/51018.png"
+   }
+  },
+  {
+   "plTeamId": 7,
+   "managerId": "37569",
+   "name": "Unai Emery",
+   "joinedClub": "2022-11-01",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/37569.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/37569.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/37569.png"
+   }
+  },
+  {
+   "plTeamId": 91,
+   "managerId": "48664",
+   "name": "Marco Rose",
+   "joinedClub": "2026-06-03",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/48664.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/48664.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/48664.png"
+   }
+  },
+  {
+   "plTeamId": 94,
+   "managerId": "66206",
+   "name": "Keith Andrews",
+   "joinedClub": "2025-06-27",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/66206.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/66206.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/66206.png"
+   }
+  },
+  {
+   "plTeamId": 36,
+   "managerId": "53902",
+   "name": "Fabian Hürzeler",
+   "joinedClub": "2024-06-15",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/53902.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/53902.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/53902.png"
+   }
+  },
+  {
+   "plTeamId": 8,
+   "managerId": "48314",
+   "name": "Xabi Alonso",
+   "joinedClub": "2026-07-01",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/48314.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/48314.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/48314.png"
+   }
+  },
+  {
+   "plTeamId": 9,
+   "managerId": "50167",
+   "name": "Frank Lampard",
+   "joinedClub": "2024-11-28",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/50167.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/50167.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/50167.png"
+   }
+  },
+  {
+   "plTeamId": 31,
+   "managerId": "42831",
+   "name": "Thomas Frank",
+   "joinedClub": "2026-11-16",
+   "photos": {
+    "legacy500": "https://resources.premierleague.com/premierleague/photos/managers/250x250/man42831.png (500x500, old photo)"
+   }
+  },
+  {
+   "plTeamId": 11,
+   "managerId": "85",
+   "name": "David Moyes",
+   "joinedClub": "2025-01-11",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/85.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/85.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/85.png"
+   }
+  },
+  {
+   "plTeamId": 54,
+   "managerId": "58906",
+   "name": "Álvaro Arbeloa",
+   "joinedClub": "2026-07-08",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/58906.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/58906.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/58906.png"
+   }
+  },
+  {
+   "plTeamId": 88,
+   "managerId": "50432",
+   "name": "Sergej Jakirovic",
+   "joinedClub": "2025-06-11",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/50432.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/50432.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/50432.png"
+   }
+  },
+  {
+   "plTeamId": 40,
+   "managerId": "58884",
+   "name": "Gary O'Neil",
+   "joinedClub": "2026-06-23",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/58884.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/58884.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/58884.png"
+   }
+  },
+  {
+   "plTeamId": 2,
+   "managerId": "42856",
+   "name": "Daniel Farke",
+   "joinedClub": "2023-07-04",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/42856.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/42856.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/42856.png"
+   }
+  },
+  {
+   "plTeamId": 14,
+   "managerId": "50428",
+   "name": "Andoni Iraola",
+   "joinedClub": "2026-06-04",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/50428.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/50428.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/50428.png"
+   }
+  },
+  {
+   "plTeamId": 43,
+   "managerId": "48549",
+   "name": "Enzo Maresca",
+   "joinedClub": "2026-06-29",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/48549.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/48549.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/48549.png"
+   }
+  },
+  {
+   "plTeamId": 1,
+   "managerId": "38223",
+   "name": "Mauricio Pochettino",
+   "joinedClub": "2026-11-18",
+   "photos": {
+    "legacy500": "https://resources.premierleague.com/premierleague/photos/managers/250x250/man38223.png (500x500, old photo)"
+   }
+  },
+  {
+   "plTeamId": 4,
+   "managerId": "53959",
+   "name": "Matthias Jaissle",
+   "joinedClub": "2026-08-05",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/53959.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/53959.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/53959.png"
+   }
+  },
+  {
+   "plTeamId": 17,
+   "managerId": "44410",
+   "name": "Oliver Glasner",
+   "joinedClub": "2026-07-06",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/44410.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/44410.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/44410.png"
+   }
+  },
+  {
+   "plTeamId": 56,
+   "managerId": "58318",
+   "name": "Régis Le Bris",
+   "joinedClub": "2024-07-01",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/58318.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/58318.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/58318.png"
+   }
+  },
+  {
+   "plTeamId": 6,
+   "managerId": "47376",
+   "name": "Roberto De Zerbi",
+   "joinedClub": "2026-03-31",
+   "photos": {
+    "80x80": "https://resources.premierleague.com/premierleague25/photos/players/40x40/47376.png",
+    "220x280": "https://resources.premierleague.com/premierleague25/photos/players/110x140/47376.png",
+    "500x500": "https://resources.premierleague.com/premierleague25/photos/players/500x500/47376.png"
+   }
+  }
+ ]
+}
