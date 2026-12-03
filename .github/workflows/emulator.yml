@@ -1,7 +1,7 @@
 name: emulator
 
 # Boots a real Android emulator, walks the app through ci/scenes.txt and keeps
-# the screenshots. Runs on pushes that touch the app, or by hand.
+# the screenshots. Runs on pushes whose commit message contains [emu], or by hand.
 on:
   workflow_dispatch:
   push:
@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   shots:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[emu]')
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
