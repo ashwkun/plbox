@@ -63,11 +63,12 @@ The app root sets `Modifier.semantics { testTagsAsResourceId = true }`. Apply th
 | Tag | On |
 |---|---|
 | `nav-today`, `nav-matches`, `nav-table`, `nav-stats`, `nav-news` | Bottom-bar items |
+| `search` | The Search action |
 | `match-row` | Every tappable match card or row that opens a match |
 | `club-row` | Every tappable club row, crest or header that opens a club |
 | `player-row` | Every tappable player element that opens a player |
 | `bell` | Every match alert toggle |
-| `tab-<name>` | In-screen tabs, e.g. `tab-stats`, `tab-lineups`, `tab-squad` |
+| `section-<name>` | Detail-screen section toggles (floating toolbar), e.g. `section-stats`, `section-lineups`, `section-squad` |
 | `back` | The top-bar back button |
 
 ## Deep links
@@ -76,10 +77,12 @@ The app root sets `Modifier.semantics { testTagsAsResourceId = true }`. Apply th
 |---|---|
 | `plbox://tab/<today\|matches\|table\|stats\|news>` | A root tab |
 | `plbox://match/<id>` | Match centre on its state's default tab |
-| `plbox://match/<id>?tab=<name>` | Match centre on a given tab. Tab names: `summary`, `live`, `stats`, `lineups`, `commentary`, `preview`, `h2h` |
-| `plbox://club/<id>` | Club page |
+| `plbox://match/<id>?section=<name>` | Match centre on a given section: `live`, `summary`, `stats`, `lineups`, `commentary`, `preview` |
+| `plbox://club/<id>[?section=<name>]` | Club page (sections per design.md 3.6) |
 | `plbox://player/<id>` | Player page |
 | `plbox://alerts` | Alerts |
+| `plbox://search` | Search |
+| `plbox://table?after=<mw>` | Table as it stood after a matchweek (time machine) |
 
 Debug builds only:
 

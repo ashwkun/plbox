@@ -2,5 +2,5 @@
 today        | plbox://tab/today                 | 2
 matches      | plbox://tab/matches               | 1
 match        | plbox://match/2645324             | 3
-match-stats  | plbox://match/2645324?tab=stats   | 1
-match-lineups| plbox://match/2645324?tab=lineups | 1
+match-stats  | plbox://match/2645324?section=stats   | 1
+match-lineups| plbox://match/2645324?section=lineups | 1
