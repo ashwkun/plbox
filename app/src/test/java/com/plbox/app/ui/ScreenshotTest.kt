@@ -25,7 +25,16 @@ import com.plbox.app.ui.theme.PlTheme
 import com.plbox.app.ui.today.TodayScreen
 import com.plbox.app.ui.today.TodayViewModel
 import org.junit.Assume.assumeTrue
+import org.junit.After
 import org.junit.Before
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.allowHardware
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +48,7 @@ import java.io.File
  * layouts without a device. Off by default; run with
  * `./gradlew testDebugUnitTest -Dplbox.shots=/some/dir --tests '*ScreenshotTest*'`.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w400dp-h2200dp-xhdpi")
@@ -50,7 +60,20 @@ class ScreenshotTest {
     private val app get() = ApplicationProvider.getApplicationContext<PlboxApp>()
     private val settings = Settings(followed = setOf("359"), belled = emptySet())
 
-    @Before fun only() = assumeTrue(out.isNotEmpty())
+    @Before fun setUp() {
+        assumeTrue(out.isNotEmpty())
+        // Robolectric doesn't drive Dispatchers.Main while Compose waits, so view-models would never load.
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        // The JVM renderer can't draw hardware bitmaps; give Coil a software-only loader.
+        SingletonImageLoader.setUnsafe(
+            ImageLoader.Builder(app)
+                .components { add(OkHttpNetworkFetcherFactory(callFactory = { app.http })) }
+                .allowHardware(false)
+                .build(),
+        )
+    }
+
+    @After fun tearDown() = Dispatchers.resetMain()
 
     private fun shot(name: String, settle: () -> Boolean, content: @Composable () -> Unit) {
         compose.setContent {
