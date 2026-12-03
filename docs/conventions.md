@@ -43,6 +43,11 @@ These rules apply to everyone building the redesign. They keep parallel work mer
   - Flags: `Images.flag(iso)`. News images: `Images.sized(url, widthPx)`.
   - Every image slot has a fixed size and final shape so nothing jumps when it loads.
 - **Never show an empty shell.** If a section has no data in the current state it is hidden, or shows a purposeful empty state that `content.md` names. Loading uses shaped placeholders of the final size.
+- **Navigation and shared elements:**
+  - Navigate only through `LocalNavigator` (`openMatch(id, section, from)`, `openClub(id, section, from)`, `openPlayer(id, from, hint)`, `openTable(after)`, …), never a NavController.
+  - `from` is the origin of the tap: a short string naming the list or card it came from (`"today-week"`, `"club-next"`, `"table"`). Pass the same string to the components (`sharedFrom =`) and to the navigator, and give every list on a screen its own origin. Only the tapped element then flies into the destination header; a null origin (deep links, notifications, a second copy of the same match on screen) never flies.
+  - The destination reads `from` back from its route and passes it to its header (`SharedKeys.*(id, from)`).
+- **Bells:** every match alert toggle shows `settings.alertsOn(match)` and writes `actions.setMatchAlerts(match, on)`. A followed club's match is muted or unmuted; any other match is belled or unbelled. (`Prefs.toggleBell` is gone from the UI.)
 - **Copy:**
   - Sentence case; no exclamation marks.
   - Scores use an en dash, `2–1`. Minutes are `67'` and `90+4'`. Times are 24-hour local.
@@ -92,6 +97,7 @@ Debug builds only:
 | `plbox://debug/testgoal` | Posts a test goal alert |
 | `plbox://debug/replay/<scene>` | Plays a recorded match state |
 | `plbox://debug/replay/off` | Returns to live data |
+| `plbox://gallery` | The component gallery (ignored by release builds) |
 
 ## Replay scenes (recorded Spurs v Fulham, PL match 2645324, 3 Dec 2026)
 
@@ -134,9 +140,19 @@ The Robolectric harness (`app/src/test/java/com/plbox/app/ui/ShotsTest.kt`) rend
 | `plbox.scenes` | `live` (real network and clock) and/or a replay scene (`pre-early`, `pre`, `live1`, `ht`, `live2`, `ft`, `goal-before`, `goal-after`) | `live` |
 | `plbox.themes` | `light`, `dark` | both |
 | `plbox.follow` | Club ids to follow, e.g. `6` or `6,54` | none |
-| `plbox.height` | Canvas height in dp | 2400 (gallery 10400) |
+| `plbox.height` | Canvas height in dp | 2400 (gallery 13200) |
+| `plbox.insets` | Fake system bars: `true` (24 dp status bar, 48 dp navigation bar) or `<top>,<bottom>` in dp | off (zero insets) |
+
+With `plbox.insets` the insets are dispatched to the window, so edge-to-edge headers, the bottom bar's inset and the floating toolbar sit where they would on a phone. A mock status bar (clock and three icons) and gesture handle are drawn on top in the icon colours the app asked the window for, so you can check status-bar contrast over every header and the handle over every surface. Use it for anything with a header or a bottom edge:
+
+```bash
+./gradlew :app:testDebugUnitTest --tests '*ShotsTest*' -Dplbox.shots=/tmp/shots \
+    -Dplbox.screens=today,match:2645324,club:6 -Dplbox.scenes=live,pre -Dplbox.insets=true
+```
 
 Files are named `<screen>[-<scene>][-dark].png`, with `:` in the screen written as `-`: `today.png`, `today-pre-dark.png`, `match-2645324-pre.png`. The canvas is 412 dp wide at xhdpi and tall, so a whole scrolling screen fits in one image; the bottom bar and the section toolbar sit at the bottom of it. A replay scene answers only the calls it recorded; anything else (a club's next fixture, say) goes to the network and shows today's real data. The shot is taken once no network call or image load has been in flight for 1.5 s. Gradle never skips or caches a run with `plbox.shots` set.
+
+The PNGs are tall (the gallery is 824 × 26400 px): crop them into pieces about 2400 px high before reading them, for example with Python's PIL. Elevation shadows far down a tall canvas are drawn offset downwards (the light source is at the top of the canvas); that is the harness, not the app.
 
 Read every PNG you produce and critique it against `design.md` and `content.md` before calling the work done.
 

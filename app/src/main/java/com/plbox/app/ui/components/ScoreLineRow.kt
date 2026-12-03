@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,7 +66,8 @@ import com.plbox.app.ui.theme.Radii
  *   own (pre-match), or [subLine] (labelSmall; defaults to "Abandoned 67'" / "New date TBC" in S9; pass "in 2 h",
  *   "Kick-off due", "Goal · Saka 71'" for 3 min after a goal…). A live row joins the minute and the sub-line:
  *   "71' · Goal · Saka 71'". [subLineColor] defaults to live red while live, else onSurfaceVariant.
- * - [tag]: a labelSmall pill after the away name ("XI", "MW 29", "Rearranged", "Affects you").
+ * - [tag]: a labelSmall pill hanging under the away name, after any red-card mark ("XI", "MW 29", "Rearranged",
+ *   "Affects you"), so it never squeezes the name.
  * - A followed club tints the row followTint with a 3 dp data-colour bar on that side's outer edge; otherwise a
  *   live or HT row sits on liveContainer at 50 %. [dimmed] (default: S9) draws the row at 60 %.
  * - Tap → Match centre (tagged `match-row`); long-press → "Alert me for this match" / "Stop alerts for this
@@ -148,7 +150,7 @@ fun ScoreLineRow(
         // taking height, so names, crests and bug share one centre. Lift the line by what hangs, so line + label
         // sit centred in the 64 dp row together instead of the label falling off the bottom.
         val hang = when {
-            hanging != null -> HANG_SUB
+            hanging != null || tag != null -> HANG_SUB
             bugLabel != null -> HANG_LABEL
             belled && match.state == MatchState.Scheduled -> HANG_BELL
             match.home.redCards > 0 || match.away.redCards > 0 -> HANG_CARD
@@ -236,29 +238,29 @@ private fun SideName(match: Match, side: Side, home: Boolean, modifier: Modifier
         modifier = modifier,
         alignEnd = home,
         main = {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                AutoName(
-                    side.club.shortName,
-                    modifier = Modifier.weight(1f),
-                    style = PlTheme.typography.titleSmall,
-                    min = NameFloor.row,
-                    color = if (lost) colors.onSurfaceVariant else colors.onSurface,
-                    fontWeight = if (lost) FontWeight.Normal else FontWeight.Medium,
-                    textAlign = if (home) TextAlign.End else TextAlign.Start,
-                )
-                if (tag != null) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        tag,
-                        style = PlTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.chip).padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-            }
+            AutoName(
+                side.club.shortName,
+                modifier = Modifier.fillMaxWidth(),
+                style = PlTheme.typography.titleSmall,
+                min = NameFloor.row,
+                color = if (lost) colors.onSurfaceVariant else colors.onSurface,
+                fontWeight = if (lost) FontWeight.Normal else FontWeight.Medium,
+                textAlign = if (home) TextAlign.End else TextAlign.Start,
+            )
         },
-        below = if (side.redCards > 0) ({ RedCardMark(side.redCards) }) else null,
+        below = if (side.redCards > 0 || tag != null) ({
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (side.redCards > 0) RedCardMark(side.redCards)
+                if (tag != null) Text(
+                    tag,
+                    style = PlTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.chip).padding(horizontal = 6.dp, vertical = 1.dp),
+                )
+            }
+        }) else null,
     )
 }
 

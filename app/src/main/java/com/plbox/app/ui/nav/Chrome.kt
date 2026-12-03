@@ -398,8 +398,17 @@ internal fun applyStatusBarIcons(view: View, light: Boolean) {
 }
 
 /**
+ * Navigation-bar icons (gesture handle, 3-button scrim) follow the app theme, not the system setting that
+ * `enableEdgeToEdge` read at start-up, so a Light or Dark theme picked in Settings keeps the handle visible.
+ */
+internal fun applyNavigationBarIcons(view: View, dark: Boolean) {
+    val window = (view.context as? Activity)?.window ?: return
+    WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !dark
+}
+
+/**
  * Applies [request] (or the theme default) to the window whenever the enclosing NavBackStackEntry is resumed,
- * and again whenever the request changes while it is.
+ * and again whenever the request changes while it is. Also sets the navigation-bar icons for the theme.
  */
 @Composable
 internal fun StatusBarHost(request: StatusBarRequest) {
@@ -409,6 +418,7 @@ internal fun StatusBarHost(request: StatusBarRequest) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(request, dark, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            applyNavigationBarIcons(view, dark)
             snapshotFlow { request.light ?: dark }.collect { applyStatusBarIcons(view, it) }
         }
     }
@@ -688,7 +698,7 @@ fun RowScope.MatchCompactBar(match: Match) {
         Text(
             if (match.hasScore || match.abandonedScore != null) Format.score(match).orEmpty() else BugText.time(match),
             style = PlType.scoreS,
-            color = colors.onInk,
+            color = if (match.abandoned) colors.onInkVariant else colors.onInk,
         )
         Text(match.away.club.abbr, style = PlType.scoreXS, color = colors.onInk)
         ClubCrest(match.away.club, 24.dp, clickable = false, contentDescription = null)

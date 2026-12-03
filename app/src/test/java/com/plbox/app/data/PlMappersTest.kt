@@ -78,6 +78,42 @@ class PlMappersTest {
         assertEquals(Instant.parse("2026-12-03T20:00:00Z"), spursFulham.kickoff)
     }
 
+    @Test fun `an abandoned match keeps its score and the minute play stopped`() {
+        val dto = load<Page<MatchDto>>("matchweek13.json").data.single { it.matchId == "2645324" }
+        val m = PlMappers.match(dto.copy(
+            period = "SecondHalf", clock = "67", resultType = "Abandoned",
+            homeTeam = dto.homeTeam.copy(score = 1), awayTeam = dto.awayTeam.copy(score = 0),
+        ))!!
+        assertEquals(MatchState.Postponed, m.state)
+        assertTrue(m.abandoned)
+        assertTrue(m.started)
+        assertEquals(1 to 0, m.abandonedScore)
+        assertEquals("67'", m.stoppedAt)
+        assertNull(m.clockLabel)
+    }
+
+    @Test fun `a suspended match stays live in its half`() {
+        val dto = load<Page<MatchDto>>("matchweek13.json").data.single { it.matchId == "2645324" }
+        val m = PlMappers.match(dto.copy(
+            period = "SecondHalf", clock = "58", resultType = "Suspended",
+            homeTeam = dto.homeTeam.copy(score = 1), awayTeam = dto.awayTeam.copy(score = 1),
+        ))!!
+        assertEquals(MatchState.Live, m.state)
+        assertTrue(m.suspended)
+        assertEquals(false, m.abandoned)
+        assertEquals(Half.Second, m.half)
+        assertEquals("58'", m.stoppedAt)
+        assertEquals(1, m.home.score)
+        // A normal second half is neither.
+        val live = PlMappers.match(dto.copy(period = "SecondHalf", clock = "58"))!!
+        assertEquals(false, live.suspended)
+        assertNull(live.stoppedAt)
+        // A plain postponement has no score and is not abandoned.
+        val off = PlMappers.match(dto.copy(resultType = "Postponed"))!!
+        assertEquals(false, off.abandoned)
+        assertNull(off.home.score)
+    }
+
     @Test fun `season page parses`() {
         val page = load<Page<MatchDto>>("season_page0.json")
         assertEquals(100, page.data.mapNotNull(PlMappers::match).size)

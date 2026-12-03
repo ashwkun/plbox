@@ -4,8 +4,9 @@ A personal Premier League tracker for Android: today's matches, fixtures, the ta
 stats and line-ups, and alerts for the clubs you follow, including a pinned live score (an Android 16
 Live Update).
 
-Built with Kotlin, Jetpack Compose and Material 3 Expressive. Data comes from ESPN's public site API;
-there is no backend.
+Built with Kotlin, Jetpack Compose and Material 3 Expressive. Data comes from the Premier League's own
+public API (the one premierleague.com uses; see `docs/api.md`), plus optional open sources such as Fantasy
+Premier League injury news (`docs/sources.md`); there is no backend.
 
 ## Install on your phone
 
@@ -27,12 +28,12 @@ The APK lands in `app/build/outputs/apk/release/`. You need JDK 21 and the Andro
 
 - A background job looks ten days ahead and sets an exact alarm shortly before each match you follow
   (or have belled).
-- The alarm starts a foreground service that polls ESPN every 30 seconds while the match is on. It
+- The alarm starts a foreground service that polls the Premier League API every 30 seconds while the match is on. It
   posts goals, red cards, kick-off, half-time and full-time, and keeps the live score pinned.
 - The service stops itself once every watched match has finished. Event keys are stored so nothing
   alerts twice, even if Android restarts the app.
 
-ESPN updates can trail the TV by up to a minute.
+The API can trail the TV by up to a minute.
 
 ## Tests
 
@@ -46,6 +47,6 @@ renders the real app to PNG (live data or a recorded replay scene) and only runs
 
 ## Notes
 
-- Personal use only. Club names, crests and the Premier League name belong to their owners; crests are
-  loaded from ESPN's CDN at runtime and are not bundled.
+- Personal use only. Club names, crests, player photos and the Premier League name belong to their owners;
+  crests and photos are loaded from the Premier League's CDN at runtime and are not bundled.
 - Google Sans Flex is included under the SIL Open Font License.

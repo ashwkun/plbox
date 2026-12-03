@@ -76,7 +76,7 @@ fun LiveChip(minute: String?, modifier: Modifier = Modifier, stopped: Boolean = 
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         LiveDot(size = 8.dp, color = colors.onLive, pulse = !stopped)
-        Text(text, style = if (stopped) PlTheme.typography.labelMedium else PlType.scoreXS, color = colors.onLive)
+        Text(text, style = if (stopped) PlTheme.typography.labelMedium else PlType.scoreXS, color = colors.onLive, maxLines = 1, softWrap = false)
     }
 }
 

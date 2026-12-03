@@ -96,6 +96,37 @@ class ClubColorsTest {
         }
     }
 
+    @Test fun `data pair separates navy from black and claret from blue`() {
+        // Spurs navy v Fulham black, Villa claret v Chelsea blue: ΔE 25 alone passes these, but in a bar chart
+        // they read as one colour, so the pair also needs a lightness or contrast gap.
+        for ((h, a) in listOf("TOT" to "FUL", "FUL" to "TOT", "AVL" to "CHE", "CHE" to "AVL")) {
+            for ((surface, dark, fallback) in listOf(
+                Triple(lightCard, false, LightPlColors.onSurfaceVariant),
+                Triple(darkCard, true, DarkPlColors.onSurfaceVariant),
+            )) {
+                val (p, q) = ClubColors.dataPair(club(h).palette, club(a).palette, surface, dark, fallback)
+                val label = "$h v $a ${if (dark) "dark" else "light"}: ${hex(p)} ${hex(q)}"
+                assertTrue(label, ClubColors.distinct(p, q))
+                assertTrue(label, ClubColors.contrast(q, surface) >= 3.0 || q == fallback)
+            }
+        }
+        // The raw kit colours fail the rule.
+        assertFalse(ClubColors.distinct(Color(club("TOT").palette.field), Color(club("FUL").palette.field)))
+    }
+
+    @Test fun `every data pair is distinct or on the fallback`() {
+        for (x in Clubs.current) for (y in Clubs.current) {
+            if (x.id == y.id) continue
+            for ((surface, dark, fallback) in listOf(
+                Triple(lightCard, false, LightPlColors.onSurfaceVariant),
+                Triple(darkCard, true, DarkPlColors.onSurfaceVariant),
+            )) {
+                val (p, q) = ClubColors.dataPair(x.palette, y.palette, surface, dark, fallback)
+                assertTrue("${x.abbr} v ${y.abbr} ${hex(p)} ${hex(q)}", ClubColors.distinct(p, q) || q == fallback)
+            }
+        }
+    }
+
     @Test fun `dark separation stroke for Spurs, Newcastle and Fulham only`() {
         val stroked = Clubs.current.filter { ClubColors.needsStroke(Color(it.palette.field), DarkPlColors.surface) }.map { it.abbr }.toSet()
         assertEquals(setOf("TOT", "NEW", "FUL"), stroked)

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -333,7 +335,8 @@ fun ScoreBugMini(match: Match, modifier: Modifier = Modifier, onClick: (() -> Un
                 match.hasScore -> Format.score(match) ?: ""
                 else -> BugText.time(match)
             }
-            Text(core, style = PlType.scoreXS, color = colors.onInk)
+            // An abandoned score is not a result: greyed, as in the ScoreBlock.
+            Text(core, style = PlType.scoreXS, color = if (match.abandoned) colors.onInkVariant else colors.onInk)
             Text(match.away.club.abbr, style = PlType.scoreXS, color = colors.onInk)
             ClubCrest(match.away.club, 16.dp, plate = CrestPlate.Club, clickable = false, contentDescription = null)
         }
@@ -347,7 +350,7 @@ fun ScoreBugMini(match: Match, modifier: Modifier = Modifier, onClick: (() -> Un
  * | State | Top | Main | Below |
  * |---|---|---|---|
  * | Pre-match | StatusChip "Today" / "Tomorrow" / "Sat 5 Dec" | kickoff in scoreXL volt (autosize 48 → 34) | "in 3 h" labelSmall |
- * | Live | LiveChip "67'" ("Play stopped" when Suspended) | score scoreHero (48 when a side has 10+), digit roll | "HT 1–0" once past HT, then the wavy |
+ * | Live | LiveChip "67'" ("Play stopped" when Suspended) | score scoreHero (48 when a side has 10+, then scaled to fit), digit roll | "HT 1–0" once past HT, then the wavy |
  * | Half-time | "Half-time" volt text | score | flat wave |
  * | Full time | "Full time" volt text | score | "HT 1–0" |
  * | Postponed | "Postponed" | original kickoff, scoreL onInkVariant, struck through | "New date TBC" |
@@ -379,7 +382,9 @@ fun ScoreBlock(
         ) {
             when {
                 match.abandoned -> StatusChip("Abandoned")
-                match.state == MatchState.Live -> LiveChip(match.clockLabel, stopped = match.suspended)
+                // "Play stopped" is wider than the 100 dp column; let it spill into the padding rather than wrap.
+                match.state == MatchState.Live ->
+                    LiveChip(match.clockLabel, Modifier.wrapContentWidth(unbounded = true), stopped = match.suspended)
                 match.state == MatchState.HalfTime -> StatusChip("Half-time", textColor = colors.volt)
                 match.state == MatchState.FullTime -> StatusChip("Full time", textColor = colors.volt)
                 match.state == MatchState.Postponed -> StatusChip("Postponed")
@@ -396,7 +401,7 @@ fun ScoreBlock(
                 val heroStyle = if (big) PlType.scoreHero.copy(fontSize = 48.sp, lineHeight = 48.sp) else PlType.scoreHero
                 when {
                     match.abandoned && home != null && away != null ->
-                        Text(Format.score(home, away).orEmpty(), style = heroStyle, color = colors.onInkVariant)
+                        AnimatedScore(home, away, heroStyle, Modifier.shrinkToFit(), color = colors.onInkVariant)
                     match.state == MatchState.Postponed -> Text(
                         BugText.time(match),
                         style = PlType.scoreL.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough),
@@ -410,7 +415,7 @@ fun ScoreBlock(
                         // 48 → 40 per 3.8 doesn't fit "20:00" in the 100 dp column; the step goes on to 34.
                         autoSize = TextAutoSize.StepBased(34.sp, 48.sp, 2.sp),
                     )
-                    else -> AnimatedScore(home, away, heroStyle, color = colors.onInk)
+                    else -> AnimatedScore(home, away, heroStyle, Modifier.shrinkToFit(), color = colors.onInk)
                 }
             }
             if (subline != null) {
@@ -422,6 +427,22 @@ fun ScoreBlock(
                 LiveProgress(match, Modifier.width(100.dp).height(10.dp), amplitude = { if (match.suspended) 0f else amplitude() })
             }
         }
+    }
+}
+
+/**
+ * Measures the content at its natural width and, when that is wider than the space given, scales it down to
+ * fit (keeping its height, so the block doesn't jump between scores). "10–2" at scoreHero, or 48 sp, is wider
+ * than the 100 dp column.
+ */
+private fun Modifier.shrinkToFit(): Modifier = layout { measurable, constraints ->
+    val p = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+    val max = constraints.maxWidth
+    if (p.width <= max) {
+        layout(p.width, p.height) { p.place(0, 0) }
+    } else {
+        val scale = max.toFloat() / p.width
+        layout(max, p.height) { p.placeWithLayer((max - p.width) / 2, 0) { scaleX = scale; scaleY = scale } }
     }
 }
 

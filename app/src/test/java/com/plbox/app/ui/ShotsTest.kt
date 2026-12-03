@@ -93,7 +93,7 @@ import java.util.concurrent.atomic.AtomicInteger
  *   A replay pins `AppClock` to the recording; calls it didn't record go to the network.
  * - `plbox.themes` — `light`, `dark`, or both (default both).
  * - `plbox.follow` — club ids to follow, e.g. `6` (Spurs) or `6,54`. Default none.
- * - `plbox.height` — canvas height in dp, overriding the default (2400, or 10400 for the gallery).
+ * - `plbox.height` — canvas height in dp, overriding the default (2400, or 13200 for the gallery).
  * - `plbox.insets` — fake system bars: `true` (24 dp status bar, 48 dp navigation bar) or `<top>,<bottom>` in dp.
  *   The insets are dispatched to the window, so edge-to-edge layouts, scrims and the bottom bar's inset show as on a
  *   device, and a mock status bar (clock and icons) and gesture handle are drawn in the colour the app asked for
@@ -192,8 +192,9 @@ class ShotsTest(private val shot: Shot) {
 
     /** The composition's root view, for dispatching fake insets. */
     private var root: View? = null
-    /** Whether the app currently asks for light status-bar icons (read back from the window). */
+    /** Whether the app currently asks for light status-bar and navigation-bar icons (read back from the window). */
     private val lightIcons = mutableStateOf(false)
+    private val lightNavIcons = mutableStateOf(false)
 
     @Test fun render() {
         val start = link(shot.screen)
@@ -203,7 +204,7 @@ class ShotsTest(private val shot: Shot) {
             PlTheme(dark = shot.dark) {
                 if (INSETS == null) AppShell(start = start) else Box(Modifier.fillMaxSize()) {
                     AppShell(start = start)
-                    FakeSystemBars(INSETS, lightIcons.value)
+                    FakeSystemBars(INSETS, lightIcons.value, lightNavIcons.value)
                 }
             }
         }
@@ -238,7 +239,11 @@ class ShotsTest(private val shot: Shot) {
                 .build()
             ViewCompat.dispatchApplyWindowInsets(view, insets)
             val window = (view.context as? Activity)?.window
-            if (window != null) lightIcons.value = !WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars
+            if (window != null) {
+                val controller = WindowCompat.getInsetsController(window, view)
+                lightIcons.value = !controller.isAppearanceLightStatusBars
+                lightNavIcons.value = !controller.isAppearanceLightNavigationBars
+            }
         }
     }
 
@@ -263,7 +268,7 @@ class ShotsTest(private val shot: Shot) {
         private const val STEP_MS = 100L
         private const val TIMEOUT_MS = 90_000L
         private const val CROSSFADE_WAIT_MS = 400L
-        private const val GALLERY_DP = 10_400
+        private const val GALLERY_DP = 13_200
         private const val DEFAULT_SCREENS = "today,matches,table,stats,news,alerts,gallery"
 
         private val OUT = System.getProperty("plbox.shots").orEmpty()
@@ -313,12 +318,14 @@ class ShotsTest(private val shot: Shot) {
 }
 
 /**
- * A mock status bar (clock and three icons) and gesture handle over the app, in the icon colour the window asks for:
- * white for light icons, near-black for dark. No fill, so the app's own edge-to-edge drawing shows through.
+ * A mock status bar (clock and three icons) and gesture handle over the app, each in the icon colour the window
+ * asks for ([light] status-bar icons, [lightNav] navigation-bar icons): white for light icons, near-black for dark.
+ * No fill, so the app's own edge-to-edge drawing shows through.
  */
 @Composable
-private fun FakeSystemBars(dp: Pair<Int, Int>, light: Boolean) {
+private fun FakeSystemBars(dp: Pair<Int, Int>, light: Boolean, lightNav: Boolean) {
     val ink = if (light) Color.White else Color(0xFF1C1A23)
+    val navInk = if (lightNav) Color.White else Color(0xFF1C1A23)
     Box(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().height(dp.first.dp).padding(horizontal = 16.dp),
@@ -331,7 +338,7 @@ private fun FakeSystemBars(dp: Pair<Int, Int>, light: Boolean) {
             }
         }
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(dp.second.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(108.dp, 4.dp).background(ink.copy(alpha = 0.7f), RoundedCornerShape(2.dp)))
+            Box(Modifier.size(108.dp, 4.dp).background(navInk.copy(alpha = 0.7f), RoundedCornerShape(2.dp)))
         }
     }
 }
