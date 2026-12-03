@@ -1,28 +1,420 @@
 package com.plbox.app.ui.stats
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.plbox.app.R
+import com.plbox.app.app
+import com.plbox.app.data.Board
+import com.plbox.app.data.BoardMath
+import com.plbox.app.data.ClubBoard
+import com.plbox.app.data.MonthAwards
+import com.plbox.app.data.PlayerBoard
+import com.plbox.app.data.pl.PlApi
+import com.plbox.app.model.ClubLeader
+import com.plbox.app.model.Leader
+import com.plbox.app.ui.Load
+import com.plbox.app.ui.components.EmptyState
+import com.plbox.app.ui.components.ErrorCard
+import com.plbox.app.ui.components.SectionHeader
+import com.plbox.app.ui.components.StaleBanner
+import com.plbox.app.ui.feedViewModel
 import com.plbox.app.ui.nav.AlertsAction
 import com.plbox.app.ui.nav.OnReselect
 import com.plbox.app.ui.nav.RootScaffold
-import com.plbox.app.ui.nav.rememberRootScroll
 import com.plbox.app.ui.nav.SearchAction
-import com.plbox.app.ui.nav.StubBody
 import com.plbox.app.ui.nav.Tab
+import com.plbox.app.ui.nav.rememberRootScroll
 import com.plbox.app.ui.nav.rootPadding
+import com.plbox.app.ui.theme.PlTheme
+import com.plbox.app.ui.theme.Space
+import com.plbox.app.ui.theme.groupShape
+import com.plbox.app.ui.theme.rememberReducedMotion
+
+/** Shared-element origins for the Stats tab (one per list, foundation-api "Shared elements"). */
+private object From {
+    const val AWARDS = "stats-awards"
+    const val PODIUM = "stats-podium"
+    const val BOARD = "stats-board"
+    const val CLUB_PODIUM = "stats-club-podium"
+    const val CLUBS = "stats-clubs"
+}
+
+/** "2026/27". */
+internal val seasonLabel: String get() = "${PlApi.SEASON}/${(PlApi.SEASON + 1) % 100}"
 
 /**
  * The Stats tab (design.md 3.4), route `stats/{board?}`.
  *
- * Fixed signature (the shell calls it): [board] selects a board — a player sort key (`goals`, `goal_assists`,
- * `clean_sheets`, `yellow_cards`, `total_red_cards`) or `clubs:<key>` — or null for the default. Actions:
- * Search, then Alerts (right to left: Alerts is outermost). Owner: the Stats builder.
+ * Fixed signature (the shell calls it): [board] selects a board — a player sort or key (`goals`, `goal_assists` or
+ * `assists`, `clean_sheets`, `yellow_cards`, `total_red_cards` or `red_cards`, and the extra `chances`, `shots`,
+ * `saves`, `tackles`) or `clubs:<key>` — or null for Goals.
+ *
+ * Top to bottom: the Players | Clubs ButtonGroup; for players, Player of the Month (carousel of AwardCards), the
+ * board chips, the Podium (ranks 1–3) and LeaderRows (4–25, "Show top 50"); for clubs, the chips, the club Podium,
+ * ClubLeaderRows with the league average, and the Finishing card under Goals and xG. Changing board keeps rows by
+ * player or club, so people on both boards slide to their new place while values count to their new numbers.
  */
 @Composable
 fun StatsScreen(board: String?) {
+    val context = LocalContext.current
+    val vm = feedViewModel { StatsViewModel(context.app) }
+    val initial = remember(board) { Board.parse(board) }
+    var route by rememberSaveable(board) { mutableStateOf(initial.route) }
+    var lastPlayers by rememberSaveable(board) { mutableStateOf((initial as? Board.Players)?.board?.key ?: PlayerBoard.Goals.key) }
+    var lastClubs by rememberSaveable(board) { mutableStateOf((initial as? Board.Clubs)?.board?.key ?: ClubBoard.Goals.key) }
+    val selected = remember(route) { Board.parse(route) }
+    fun select(b: Board) {
+        route = b.route
+        when (b) {
+            is Board.Players -> lastPlayers = b.board.key
+            is Board.Clubs -> lastClubs = b.board.key
+        }
+    }
+
+    val mw by vm.matchweek.state.collectAsStateWithLifecycle()
+    val awards by vm.awards.state.collectAsStateWithLifecycle()
+    val clubs by vm.clubs.state.collectAsStateWithLifecycle()
+
+    // Player board feeds: the 25-row board, and the 50-row one once "Show top 50" is tapped.
+    val playerBoard = (selected as? Board.Players)?.board
+    var limit by rememberSaveable(route) { mutableIntStateOf(StatsViewModel.LIMIT) }
+    val baseFeed = remember(playerBoard) { playerBoard?.let { vm.board(it, StatsViewModel.LIMIT) } }
+    val moreFeed = remember(playerBoard, limit) { if (playerBoard != null && limit > StatsViewModel.LIMIT) vm.board(playerBoard, limit) else null }
+    val base = baseFeed?.state?.collectAsStateWithLifecycle()?.value
+    val more = moreFeed?.state?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(playerBoard) { playerBoard?.let(vm::warmNeighbours) }
+
     val scroll = rememberRootScroll()
     OnReselect(Tab.Stats) { scroll.toTop() }
-    RootScaffold(scroll = scroll, title = "Stats", actions = { SearchAction(); AlertsAction() }) { padding ->
-        StubBody(R.drawable.ic_leaderboard, "Player and club leaderboards land here next.", rootPadding(padding), scroll.list)
+    val subtitle = mw.value?.let { "$seasonLabel · after matchweek $it" } ?: seasonLabel
+    val shown: Load<*>? = if (selected is Board.Clubs) clubs else (more?.takeIf { it.value != null } ?: base)
+    val refreshing = shown?.refreshing == true || awards.refreshing
+
+    RootScaffold(
+        title = "Stats",
+        subtitle = subtitle,
+        actions = { SearchAction(); AlertsAction() },
+        scroll = scroll,
+        banner = if (shown?.stale == true) ({ StaleBanner(shown.updatedAt) }) else null,
+    ) { padding ->
+        val pull = rememberPullToRefreshState()
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = { vm.refresh() },
+            state = pull,
+            modifier = Modifier.fillMaxSize(),
+            indicator = {
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = pull,
+                    isRefreshing = refreshing,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding()),
+                )
+            },
+        ) {
+            LazyColumn(state = scroll.list, contentPadding = rootPadding(padding), modifier = Modifier.fillMaxSize()) {
+                item("mode", contentType = "mode") {
+                    ModeToggle(
+                        players = selected is Board.Players,
+                        onPlayers = { select(Board.parse(lastPlayers)) },
+                        onClubs = { select(Board.parse("clubs:$lastClubs")) },
+                    )
+                }
+                when (selected) {
+                    is Board.Players -> {
+                        awardsSection(awards)
+                        item("chips", contentType = "chips") {
+                            BoardChips(PlayerBoard.entries, selected.board, { it.chip }, { it.key }) { select(Board.Players(it)) }
+                        }
+                        playerBoardSection(selected.board, base, more, limit, onMore = { limit = StatsViewModel.MORE }, onRetry = { baseFeed?.refresh() })
+                    }
+                    is Board.Clubs -> {
+                        item("chips", contentType = "chips") {
+                            BoardChips(ClubBoard.entries, selected.board, { it.chip }, { it.key }) { select(Board.Clubs(it)) }
+                        }
+                        clubBoardSection(selected.board, clubs, onRetry = { vm.clubs.refresh() })
+                    }
+                }
+            }
+        }
     }
+}
+
+/** The connected Players | Clubs ButtonGroup (40 dp) with the built-in press-width and shape morphs. */
+@Composable
+private fun ModeToggle(players: Boolean, onPlayers: () -> Unit, onClubs: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Space.screen).padding(top = Space.xs),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+        ToggleButton(
+            checked = players,
+            onCheckedChange = { if (!players) onPlayers() },
+            shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+            modifier = Modifier.weight(1f).height(40.dp).semantics { role = Role.RadioButton }.testTag("stats-players"),
+        ) { Text("Players") }
+        ToggleButton(
+            checked = !players,
+            onCheckedChange = { if (players) onClubs() },
+            shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+            modifier = Modifier.weight(1f).height(40.dp).semantics { role = Role.RadioButton }.testTag("stats-clubs"),
+        ) { Text("Clubs") }
+    }
+}
+
+/** Single-select FilterChips (32 dp) in a scrolling row; the selected chip is brought into view. */
+@Composable
+private fun <T> BoardChips(all: List<T>, selected: T, label: (T) -> String, key: (T) -> String, onSelect: (T) -> Unit) {
+    val state = rememberLazyListState()
+    val colors = PlTheme.colors
+    LaunchedEffect(selected) {
+        val i = all.indexOf(selected)
+        val visible = state.layoutInfo.visibleItemsInfo
+        val fully = visible.firstOrNull { it.index == i }?.let { it.offset >= 0 && it.offset + it.size <= state.layoutInfo.viewportEndOffset }
+        if (fully != true) state.animateScrollToItem((i - 1).coerceAtLeast(0))
+    }
+    LazyRow(
+        state = state,
+        contentPadding = PaddingValues(horizontal = Space.screen),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+        modifier = Modifier.fillMaxWidth().padding(top = Space.l, bottom = Space.m),
+    ) {
+        items(all, key = key) { b ->
+            FilterChip(
+                selected = b == selected,
+                onClick = { onSelect(b) },
+                label = { Text(label(b)) },
+                modifier = Modifier.height(32.dp).testTag("board-${key(b)}"),
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = colors.surface,
+                    selectedContainerColor = colors.primaryContainer,
+                    selectedLabelColor = colors.onPrimaryContainer,
+                ),
+            )
+        }
+    }
+}
+
+private fun LazyListScope.awardsSection(awards: Load<List<MonthAwards>>) {
+    val list = awards.value
+    when {
+        list == null && awards.loading -> {
+            item("awards-header", contentType = "header") { SectionHeader("Player of the Month", top = Space.xxl) }
+            item("awards", contentType = "awards") {
+                Row(Modifier.padding(horizontal = Space.screen), horizontalArrangement = Arrangement.spacedBy(Space.carouselGap)) {
+                    AwardCardSkeleton()
+                    AwardCardSkeleton()
+                }
+            }
+        }
+        !list.isNullOrEmpty() -> {
+            item("awards-header", contentType = "header") { SectionHeader("Player of the Month", top = Space.xxl) }
+            item("awards", contentType = "awards") {
+                val state = rememberCarouselState { list.size }
+                HorizontalUncontainedCarousel(
+                    state = state,
+                    itemWidth = AwardCardSpec.compactWidth,
+                    itemSpacing = Space.carouselGap,
+                    contentPadding = PaddingValues(horizontal = Space.screen),
+                    modifier = Modifier.fillMaxWidth().height(AwardCardSpec.height),
+                ) { i ->
+                    AwardCard(list[i], From.AWARDS, Modifier.maskClip(androidx.compose.foundation.shape.RoundedCornerShape(com.plbox.app.ui.theme.Radii.card)))
+                }
+            }
+        }
+        // No awards yet (August) or AWARDS failed: the section is left out; the board below carries its own states.
+        else -> Unit
+    }
+}
+
+private data class PodiumTop<T>(val key: String, val rows: List<T>)
+
+private fun LazyListScope.playerBoardSection(
+    board: PlayerBoard,
+    base: Load<List<Leader>>?,
+    more: Load<List<Leader>>?,
+    limit: Int,
+    onMore: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val data = more?.value ?: base?.value
+    when {
+        data == null && base?.failed == true -> item("board-error", contentType = "error") {
+            ErrorCard(base.error ?: "Couldn't load the leaderboard", onRetry, Modifier.padding(horizontal = Space.screen))
+        }
+        data == null -> boardSkeleton(club = false)
+        else -> {
+            val rows = BoardMath.visible(data)
+            if (rows.isEmpty()) {
+                item("board-empty", contentType = "empty") { EmptyState(R.drawable.ic_leaderboard, board.empty) }
+                return
+            }
+            val ranks = rows.map { it.rank }
+            val podium = BoardMath.hasPodium(rows)
+            if (podium) {
+                item("podium", contentType = "podium") {
+                    BoardPodium(PodiumTop(board.key, rows.take(3))) { top -> PlayerPodium(top.rows, board, From.PODIUM, Modifier.padding(top = Space.xs), ranks) }
+                }
+            }
+            val list = if (podium) rows.drop(3) else rows
+            val top = rows.first().value
+            val hasMore = limit < StatsViewModel.MORE && data.size >= StatsViewModel.LIMIT && rows.size >= StatsViewModel.LIMIT
+            val count = list.size + if (hasMore) 1 else 0
+            if (list.isNotEmpty()) item("rows-gap", contentType = "gap") { Box(Modifier.height(Space.m)) }
+            itemsIndexed(list, key = { _, l -> "p:${l.player.id}" }, contentType = { _, _ -> "leader" }) { i, l ->
+                LeaderRow(
+                    leader = l,
+                    rankLabel = BoardMath.rankLabel(l.rank, ranks),
+                    board = board,
+                    top = top,
+                    shape = groupShape(i, count),
+                    index = i,
+                    from = From.BOARD,
+                    modifier = Modifier.padding(horizontal = Space.screen).padding(bottom = Space.groupGap).animateItem(),
+                )
+            }
+            if (hasMore) item("more", contentType = "more") {
+                ShowMoreRow(
+                    "Show top ${StatsViewModel.MORE}",
+                    loading = more != null && more.value == null && more.loading,
+                    shape = groupShape(count - 1, count),
+                    onClick = onMore,
+                    modifier = Modifier.padding(horizontal = Space.screen).animateItem(),
+                )
+            }
+            if (more?.failed == true) item("more-error", contentType = "error") {
+                ErrorCard(more.error ?: "Couldn't load the top ${StatsViewModel.MORE}", onMore, Modifier.padding(horizontal = Space.screen).padding(top = Space.s))
+            }
+        }
+    }
+}
+
+private fun LazyListScope.clubBoardSection(board: ClubBoard, clubs: Load<List<ClubLeader>>, onRetry: () -> Unit) {
+    val data = clubs.value
+    when {
+        data == null && clubs.failed -> item("board-error", contentType = "error") {
+            ErrorCard(clubs.error ?: "Couldn't load the club stats", onRetry, Modifier.padding(horizontal = Space.screen))
+        }
+        data == null -> boardSkeleton(club = true)
+        else -> {
+            val rows = BoardMath.clubRows(data, board)
+            val anyValue = rows.any { it.value > 0.0 }
+            if (rows.isEmpty() || (!board.ascending && !anyValue)) {
+                item("board-empty", contentType = "empty") { EmptyState(R.drawable.ic_leaderboard, "No ${board.chip.lowercase()} yet this season") }
+                return
+            }
+            val ranks = rows.map { it.rank }
+            item("club-podium", contentType = "podium") {
+                BoardPodium(PodiumTop(board.key, rows.take(3))) { top -> ClubPodium(top.rows, board, From.CLUB_PODIUM, Modifier.padding(top = Space.xs), ranks) }
+            }
+            val list = rows.drop(3)
+            val best = rows.first().value
+            item("rows-gap", contentType = "gap") { Box(Modifier.height(Space.m)) }
+            itemsIndexed(list, key = { _, r -> "c:${r.club.id}" }, contentType = { _, _ -> "club" }) { i, r ->
+                ClubLeaderRow(
+                    row = r,
+                    rankLabel = BoardMath.rankLabel(r.rank, ranks),
+                    board = board,
+                    best = best,
+                    shape = groupShape(i, list.size),
+                    index = i,
+                    from = From.CLUBS,
+                    modifier = Modifier.padding(horizontal = Space.screen).padding(bottom = Space.groupGap).animateItem(),
+                )
+            }
+            BoardMath.leagueAverage(data, board)?.let { avg ->
+                item("average", contentType = "caption") {
+                    Text(
+                        "League average ${board.format(avg)}",
+                        style = PlTheme.typography.labelSmall,
+                        color = PlTheme.colors.caption,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.screen + Space.l, vertical = Space.s).animateItem(),
+                    )
+                }
+            }
+            if (board.finishing) {
+                val finishing = BoardMath.finishing(data)
+                if (finishing.isNotEmpty()) item("finishing", contentType = "finishing") {
+                    FinishingCard(finishing, Modifier.padding(top = Space.xxl).animateItem())
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.boardSkeleton(club: Boolean) {
+    item("podium-skeleton", contentType = "podium") { PodiumSkeleton(Modifier.padding(top = Space.xs)) }
+    item("rows-gap", contentType = "gap") { Box(Modifier.height(Space.m)) }
+    val n = 6
+    items(n, key = { "skeleton-$it" }, contentType = { "skeleton" }) { i ->
+        LeaderRowSkeleton(groupShape(i, n), club, Modifier.padding(horizontal = Space.screen).padding(bottom = Space.groupGap))
+    }
+}
+
+/**
+ * The podium swaps with its board: the new three rise in (24 dp, fade) while the old fade out; sizes animate.
+ * A cut with reduced motion.
+ */
+@Composable
+private fun <T> BoardPodium(top: PodiumTop<T>, content: @Composable (PodiumTop<T>) -> Unit) {
+    val reduced = rememberReducedMotion()
+    val spatial = PlTheme.motion.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+    val effectsIn = PlTheme.motion.defaultEffectsSpec<Float>()
+    val effectsOut = PlTheme.motion.fastEffectsSpec<Float>()
+    AnimatedContent(
+        targetState = top,
+        contentKey = { it.key },
+        transitionSpec = {
+            if (reduced) ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
+            else (fadeIn(effectsIn) + slideInVertically(spatial) { it / 10 }) togetherWith fadeOut(effectsOut) using SizeTransform(clip = false)
+        },
+        label = "podium",
+    ) { content(it) }
 }
