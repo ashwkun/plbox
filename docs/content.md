@@ -985,7 +985,11 @@ All findings were applied except the ones below, which were rejected, merged or 
 
 ### Third update (3 Dec, night): docs/sources.md verified
 
-- **Larger cut-outs:** `premierleague25/photos/players/500x500/{id}.png` serves 500×500 transparent PNGs. Use it for any cut-out rendered above about 60 dp, and the 220×280 file for small sizes. Both need the same placeholder, because youth players have no photo.
+- **Larger photos:** `premierleague25/photos/players/500x500/{id}.png` serves 500×500 transparent PNGs.
+  - It is a tighter head-and-shoulders crop, and sometimes shows an **old kit** (checked: Saka in an older Arsenal shirt, while the 220×280 file shows the current one).
+  - Use it for **circular avatars and head crops** (crisp at 40–56 dp, kit barely visible).
+  - Keep the 220×280 file (current kit, half body) for cut-out panels and lower thirds.
+  - Both need the same placeholder, because youth players have no photo.
 - **Managers:** names and ids come from the SDP managers list (`activelyManaging == teamManaged.id`). Photos are in the players folder under the manager id for 18 of 20.
 - **Ratings and UK TV** come from 365Scores (optional, labelled); see principle 10.
 - **Filled match reports** carry only a `body`, so they are no longer treated as shells (A.3).
