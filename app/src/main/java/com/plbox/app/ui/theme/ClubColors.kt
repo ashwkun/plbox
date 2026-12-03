@@ -1,0 +1,201 @@
+package com.plbox.app.ui.theme
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
+import com.plbox.app.model.Club
+import com.plbox.app.model.ClubPalette
+import kotlin.math.cbrt
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * The club colour system of design.md 1.2 as pure functions (unit-tested in ClubColorsTest).
+ *
+ * - [panels]: the clash rule for two club panels in one composition (hero, match header, H2H…).
+ * - [dataColor] / [dataPair]: a club colour that reaches 3:1 against the surface it is drawn on,
+ *   for bars, momentum, lines and markers; and the same with the clash rule for two clubs.
+ * - [needsStroke]: the dark-separation 1 dp inside stroke rule.
+ * - [lightStatusIcons]: which status-bar icons go over a panel.
+ *
+ * All colour maths is in sRGB / CIELAB (D65), exactly as the spec measured it: `lerp` here is a
+ * plain sRGB channel lerp, not Compose's Oklab [androidx.compose.ui.graphics.lerp].
+ */
+object ClubColors {
+    /** Two clubs closer than this (ΔE76) clash. */
+    const val CLASH_DELTA_E = 25.0
+
+    /** Data marks need this contrast against the surface they sit on. */
+    const val DATA_CONTRAST = 3.0
+
+    /** Panels below this contrast against the surface get the 14 % onField stroke. */
+    const val STROKE_CONTRAST = 1.5
+
+    /** A primary this light is a white kit: data colour starts from field instead. */
+    private const val WHITE_KIT_LUMINANCE = 0.7
+
+    // ---- Panels -----------------------------------------------------------------------------
+
+    /** The fill of a club panel. */
+    fun field(p: ClubPalette): Color = Color(p.field)
+    fun onField(p: ClubPalette): Color = Color(p.onField)
+
+    /**
+     * Panel fills for a home and an away club in one composition. If the fields are closer than
+     * ΔE76 25 the away side uses its hand-tuned `clash` colour, else its field darkened 45 %, or
+     * (when that field is almost black) lightened 22 %.
+     */
+    fun panels(home: ClubPalette, away: ClubPalette): Pair<Color, Color> {
+        val h = Color(home.field)
+        val a = Color(away.field)
+        if (deltaE76(h, a) >= CLASH_DELTA_E) return h to a
+        val resolved = away.clash?.let(::Color) ?: if (luminance(a) < 0.03) {
+            lerpSrgb(a, Color.White, 0.22f)
+        } else {
+            lerpSrgb(a, Color.Black, 0.45f)
+        }
+        return h to resolved
+    }
+
+    fun panels(home: Club, away: Club): Pair<Color, Color> = panels(home.palette, away.palette)
+
+    /** Text and icon colour on a resolved panel fill: the club's onField, unless the clash fill needs the other. */
+    fun onPanel(p: ClubPalette, fill: Color): Color {
+        val on = Color(p.onField)
+        if (contrast(on, fill) >= 4.5) return on
+        return if (contrast(Color.White, fill) >= contrast(Color(0xFF13111A), fill)) Color.White else Color(0xFF13111A)
+    }
+
+    // ---- Data colour ------------------------------------------------------------------------
+
+    /**
+     * The colour a club's data marks take on [surface]: start from the kit colour (primary, or field
+     * for white kits) and step L* toward black (light theme) or white (dark theme) in 4-point steps
+     * until it reaches 3:1.
+     */
+    fun dataColor(p: ClubPalette, surface: Color, dark: Boolean): Color = adjust(start(p), surface, dark)
+
+    /**
+     * Data colours for two clubs in one composition: each [dataColor]; then if they are closer than
+     * ΔE76 25 the away side uses its `ring` (adjusted the same way), and if that still clashes,
+     * [fallback] (onSurfaceVariant).
+     */
+    fun dataPair(home: ClubPalette, away: ClubPalette, surface: Color, dark: Boolean, fallback: Color): Pair<Color, Color> {
+        val h = dataColor(home, surface, dark)
+        val a = dataColor(away, surface, dark)
+        if (deltaE76(h, a) >= CLASH_DELTA_E) return h to a
+        val ring = adjust(Color(away.ring), surface, dark)
+        if (deltaE76(h, ring) >= CLASH_DELTA_E) return h to ring
+        return h to fallback
+    }
+
+    private fun start(p: ClubPalette): Color =
+        if (luminance(Color(p.primary)) > WHITE_KIT_LUMINANCE) Color(p.field) else Color(p.primary)
+
+    /** Step L* by 4 toward black/white until [c] reaches 3:1 against [surface]. */
+    fun adjust(c: Color, surface: Color, dark: Boolean): Color {
+        var lab = lab(c)
+        var out = c
+        var guard = 0
+        while (contrast(out, surface) < DATA_CONTRAST && guard++ < 30) {
+            lab = doubleArrayOf((lab[0] + if (dark) 4.0 else -4.0).coerceIn(0.0, 100.0), lab[1], lab[2])
+            out = fromLab(lab)
+        }
+        return out
+    }
+
+    // ---- Panel chrome -----------------------------------------------------------------------
+
+    /** Dark separation: a panel this close to the surface gets a 1 dp inside stroke of onField at 14 %. */
+    fun needsStroke(fill: Color, surface: Color): Boolean = contrast(fill, surface) < STROKE_CONTRAST
+
+    /** Light status-bar icons over panels darker than 0.5 relative luminance. */
+    fun lightStatusIcons(fill: Color): Boolean = luminance(fill) < 0.5
+
+    /** The Arch halo behind a cut-out: field lifted 14 % toward white. */
+    fun halo(fill: Color): Color = lerpSrgb(fill, Color.White, 0.14f)
+
+    /** White or #13111A, whichever reads better on [fill] (possession segments, badges). */
+    fun bestOn(fill: Color): Color =
+        if (contrast(Color.White, fill) >= contrast(Color(0xFF13111A), fill)) Color.White else Color(0xFF13111A)
+
+    // ---- Colour maths -----------------------------------------------------------------------
+
+    /** WCAG relative luminance. */
+    fun luminance(c: Color): Double =
+        0.2126 * linear(c.red) + 0.7152 * linear(c.green) + 0.0722 * linear(c.blue)
+
+    /** WCAG contrast ratio, 1..21. */
+    fun contrast(a: Color, b: Color): Double {
+        val la = luminance(a)
+        val lb = luminance(b)
+        return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+    }
+
+    fun deltaE76(a: Color, b: Color): Double {
+        val x = lab(a)
+        val y = lab(b)
+        return sqrt((x[0] - y[0]).pow(2) + (x[1] - y[1]).pow(2) + (x[2] - y[2]).pow(2))
+    }
+
+    /** Channel-wise sRGB lerp, as the spec's measurements use. */
+    fun lerpSrgb(a: Color, b: Color, f: Float): Color {
+        fun ch(x: Float, y: Float) = ((x + (y - x) * f) * 255f).roundToInt().coerceIn(0, 255)
+        return Color(ch(a.red, b.red), ch(a.green, b.green), ch(a.blue, b.blue), 255)
+    }
+
+    private fun linear(v: Float): Double {
+        val c = v.toDouble()
+        return if (c <= 0.04045) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
+    }
+
+    private fun gamma(v: Double): Float {
+        val c = if (v <= 0.0031308) 12.92 * v else 1.055 * v.pow(1 / 2.4) - 0.055
+        return c.coerceIn(0.0, 1.0).toFloat()
+    }
+
+    private const val XN = 0.95047
+    private const val ZN = 1.08883
+    private const val EPS = 216.0 / 24389.0
+    private const val KAPPA = 24389.0 / 27.0
+
+    /** CIELAB (D65) of an sRGB colour: [L*, a*, b*]. */
+    fun lab(c: Color): DoubleArray {
+        val r = linear(c.red)
+        val g = linear(c.green)
+        val b = linear(c.blue)
+        val x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / XN
+        val y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b
+        val z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / ZN
+        fun f(t: Double) = if (t > EPS) cbrt(t) else (KAPPA * t + 16) / 116
+        val fx = f(x)
+        val fy = f(y)
+        val fz = f(z)
+        return doubleArrayOf(116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz))
+    }
+
+    fun fromLab(lab: DoubleArray): Color {
+        val fy = (lab[0] + 16) / 116
+        val fx = fy + lab[1] / 500
+        val fz = fy - lab[2] / 200
+        fun inv(f: Double) = if (f.pow(3) > EPS) f.pow(3) else (116 * f - 16) / KAPPA
+        val x = inv(fx) * XN
+        val y = if (lab[0] > KAPPA * EPS) fy.pow(3) else lab[0] / KAPPA
+        val z = inv(fz) * ZN
+        val r = 3.2404542 * x - 1.5371385 * y - 0.4985314 * z
+        val g = -0.9692660 * x + 1.8760108 * y + 0.0415560 * z
+        val b = 0.0556434 * x - 0.2040259 * y + 1.0572252 * z
+        return Color(gamma(r), gamma(g), gamma(b), 1f)
+    }
+}
+
+/** Resolved colours for two clubs sharing one composition (panels and data marks). */
+@Immutable
+data class ClubPair(
+    val homePanel: Color,
+    val awayPanel: Color,
+    val onHomePanel: Color,
+    val onAwayPanel: Color,
+    val homeData: Color,
+    val awayData: Color,
+)

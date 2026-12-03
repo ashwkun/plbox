@@ -48,7 +48,7 @@ class PlMappersTest {
         assertEquals(Instant.parse("2026-08-22T11:30:00Z"), m.kickoff)
         assertEquals(MatchState.FullTime, m.state)
         assertEquals("88", m.home.club.id)
-        assertEquals("Hull", m.home.club.shortName)
+        assertEquals("Hull City", m.home.club.shortName)
         assertEquals(2, m.home.score)
         assertEquals(0, m.away.score)
         assertEquals(2, m.home.halfTimeScore)

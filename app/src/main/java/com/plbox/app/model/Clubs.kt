@@ -7,50 +7,82 @@ package com.plbox.app.model
 object Clubs {
     private const val WHITE = 0xFFFFFFFF
     private const val INK = 0xFF111111
+    private const val NAVY = 0xFF0B1E3F
 
-    private data class Spec(val abbr: String, val name: String, val short: String, val palette: ClubPalette)
+    private data class Spec(val name: String, val short: String, val palette: ClubPalette)
 
+    /**
+     * The curated identity table, keyed by TEAMS `abbr` (design.md 0.2.3). Panels fill with `field`
+     * and carry `onField`; field equals primary except for the white-kit clubs (Spurs, Leeds,
+     * Fulham). `clash` is the hand-tuned away panel for clubs whose darkened field would still sit
+     * within ΔE76 25 of a home side (see ui/theme/ClubColors).
+     */
     private val specs: Map<String, Spec> = mapOf(
-        "3" to Spec("ARS", "Arsenal", "Arsenal", ClubPalette(0xFFDB0007, WHITE, WHITE)),
-        "7" to Spec("AVL", "Aston Villa", "Aston Villa", ClubPalette(0xFF670E36, WHITE, 0xFF95BFE5)),
-        "91" to Spec("BOU", "Bournemouth", "Bournemouth", ClubPalette(0xFFDA291C, WHITE, INK, striped = true, field = 0xFFB50E12)),
-        "94" to Spec("BRE", "Brentford", "Brentford", ClubPalette(0xFFD20A11, WHITE, WHITE, striped = true)),
-        "36" to Spec("BHA", "Brighton and Hove Albion", "Brighton", ClubPalette(0xFF0057B8, WHITE, WHITE, striped = true)),
-        "8" to Spec("CHE", "Chelsea", "Chelsea", ClubPalette(0xFF034694, WHITE, WHITE)),
-        "9" to Spec("COV", "Coventry City", "Coventry", ClubPalette(0xFF59CBE8, 0xFF0B1E3F, 0xFF0B1E3F, field = 0xFF1B6E94)),
-        "31" to Spec("CRY", "Crystal Palace", "Palace", ClubPalette(0xFF1B458F, WHITE, 0xFFC4122E, striped = true)),
-        "11" to Spec("EVE", "Everton", "Everton", ClubPalette(0xFF003399, WHITE, WHITE)),
-        "54" to Spec("FUL", "Fulham", "Fulham", ClubPalette(WHITE, INK, INK, field = 0xFF151515)),
-        "88" to Spec("HUL", "Hull City", "Hull", ClubPalette(0xFFF5A12D, INK, INK, striped = true, field = 0xFFC46F00)),
-        "40" to Spec("IPS", "Ipswich Town", "Ipswich", ClubPalette(0xFF0044A9, WHITE, WHITE)),
-        "2" to Spec("LEE", "Leeds United", "Leeds", ClubPalette(WHITE, 0xFF1D428A, 0xFFFFCD00, field = 0xFF1D428A)),
-        "14" to Spec("LIV", "Liverpool", "Liverpool", ClubPalette(0xFFC8102E, WHITE, 0xFFF6EB61)),
-        "43" to Spec("MCI", "Manchester City", "Man City", ClubPalette(0xFF6CABDD, 0xFF0B1E3F, 0xFF1C2C5B, field = 0xFF1C5D99)),
-        "1" to Spec("MUN", "Manchester United", "Man Utd", ClubPalette(0xFFDA291C, WHITE, 0xFFFBE122)),
-        "4" to Spec("NEW", "Newcastle United", "Newcastle", ClubPalette(0xFF1A1A1A, WHITE, WHITE, striped = true)),
-        "17" to Spec("NFO", "Nottingham Forest", "Forest", ClubPalette(0xFFDD0000, WHITE, WHITE)),
-        "56" to Spec("SUN", "Sunderland", "Sunderland", ClubPalette(0xFFD5122A, WHITE, WHITE, striped = true)),
-        "6" to Spec("TOT", "Tottenham Hotspur", "Spurs", ClubPalette(WHITE, 0xFF132257, 0xFF132257, field = 0xFF132257)),
+        "ARS" to Spec("Arsenal", "Arsenal", ClubPalette(0xFFDB0007, WHITE, WHITE)),
+        "AVL" to Spec("Aston Villa", "Aston Villa", ClubPalette(0xFF670E36, WHITE, 0xFF95BFE5)),
+        "BOU" to Spec("Bournemouth", "Bournemouth", ClubPalette(0xFFDA291C, WHITE, INK, striped = true)),
+        "BRE" to Spec("Brentford", "Brentford", ClubPalette(0xFFD20A11, WHITE, WHITE, striped = true)),
+        "BHA" to Spec("Brighton and Hove Albion", "Brighton", ClubPalette(0xFF0057B8, WHITE, WHITE, striped = true, clash = 0xFF2E2E2E)),
+        "CHE" to Spec("Chelsea", "Chelsea", ClubPalette(0xFF034694, WHITE, WHITE, clash = 0xFF1E1E24)),
+        "COV" to Spec("Coventry City", "Coventry", ClubPalette(0xFF59CBE8, NAVY, NAVY, onField = NAVY)),
+        "CRY" to Spec("Crystal Palace", "Palace", ClubPalette(0xFF1B458F, WHITE, 0xFFC4122E, striped = true, clash = 0xFFB11C2E)),
+        "EVE" to Spec("Everton", "Everton", ClubPalette(0xFF003399, WHITE, WHITE, clash = 0xFF3A3A3A)),
+        "FUL" to Spec("Fulham", "Fulham", ClubPalette(WHITE, INK, INK, field = 0xFF151515, clash = 0xFF7A0E1E)),
+        "HUL" to Spec("Hull City", "Hull City", ClubPalette(0xFFF5A12D, INK, INK, striped = true, onField = INK)),
+        "IPS" to Spec("Ipswich Town", "Ipswich", ClubPalette(0xFF0044A9, WHITE, WHITE, clash = 0xFFA3271F)),
+        "LEE" to Spec("Leeds United", "Leeds", ClubPalette(WHITE, 0xFF1D428A, 0xFFFFCD00, field = 0xFF1D428A, clash = 0xFF8A6A00)),
+        "LIV" to Spec("Liverpool", "Liverpool", ClubPalette(0xFFC8102E, WHITE, 0xFFF6EB61)),
+        "MCI" to Spec("Manchester City", "Man City", ClubPalette(0xFF6CABDD, NAVY, 0xFF1C2C5B, onField = NAVY)),
+        "MUN" to Spec("Manchester United", "Man Utd", ClubPalette(0xFFDA291C, WHITE, 0xFFFBE122)),
+        "NEW" to Spec("Newcastle United", "Newcastle", ClubPalette(0xFF1A1A1A, WHITE, WHITE, striped = true)),
+        "NFO" to Spec("Nottingham Forest", "Forest", ClubPalette(0xFFDD0000, WHITE, WHITE)),
+        "SUN" to Spec("Sunderland", "Sunderland", ClubPalette(0xFFD5122A, WHITE, WHITE, striped = true)),
+        "TOT" to Spec("Tottenham Hotspur", "Spurs", ClubPalette(WHITE, 0xFF132257, 0xFF132257, field = 0xFF132257, clash = 0xFF0E5E4E)),
         // Recent members, so older fixtures and careers still look right.
-        "21" to Spec("WHU", "West Ham United", "West Ham", ClubPalette(0xFF7A263A, WHITE, 0xFF1BB1E7)),
-        "39" to Spec("WOL", "Wolverhampton Wanderers", "Wolves", ClubPalette(0xFFFDB913, INK, INK, field = 0xFFB07A00)),
-        "90" to Spec("BUR", "Burnley", "Burnley", ClubPalette(0xFF6C1D45, WHITE, 0xFF99D6EA)),
-        "13" to Spec("LEI", "Leicester City", "Leicester", ClubPalette(0xFF003090, WHITE, 0xFFFDBE11)),
-        "20" to Spec("SOU", "Southampton", "Southampton", ClubPalette(0xFFD71920, WHITE, WHITE, striped = true)),
+        "WHU" to Spec("West Ham United", "West Ham", ClubPalette(0xFF7A263A, WHITE, 0xFF1BB1E7)),
+        "WOL" to Spec("Wolverhampton Wanderers", "Wolves", ClubPalette(0xFFFDB913, INK, INK, onField = INK)),
+        "BUR" to Spec("Burnley", "Burnley", ClubPalette(0xFF6C1D45, WHITE, 0xFF99D6EA)),
+        "LEI" to Spec("Leicester City", "Leicester", ClubPalette(0xFF003090, WHITE, 0xFFFDBE11)),
+        "SOU" to Spec("Southampton", "Southampton", ClubPalette(0xFFD71920, WHITE, WHITE, striped = true)),
     )
+
+    /** An unknown abbr gets this neutral palette (design.md 0.2.3). */
+    val FALLBACK = ClubPalette(0xFF1C1A23, WHITE, 0xFFD8FF45)
+
+    /**
+     * PL team id → abbr. Seeded with the ids we know; [learn] adds what TEAMS reports at runtime,
+     * so a promoted club with a known abbr picks up its palette without a code change.
+     */
+    private val abbrById = java.util.concurrent.ConcurrentHashMap(
+        mapOf(
+            "3" to "ARS", "7" to "AVL", "91" to "BOU", "94" to "BRE", "36" to "BHA", "8" to "CHE", "9" to "COV",
+            "31" to "CRY", "11" to "EVE", "54" to "FUL", "88" to "HUL", "40" to "IPS", "2" to "LEE", "14" to "LIV",
+            "43" to "MCI", "1" to "MUN", "4" to "NEW", "17" to "NFO", "56" to "SUN", "6" to "TOT",
+            "21" to "WHU", "39" to "WOL", "90" to "BUR", "13" to "LEI", "20" to "SOU",
+        ),
+    )
+
+    /** Record the abbr TEAMS gives for [id] (design.md 0.2.3: verify against TEAMS on first run). */
+    fun learn(id: String, abbr: String) {
+        if (id.isNotBlank() && abbr.isNotBlank()) abbrById[id] = abbr.uppercase()
+    }
+
+    /** True when [abbr] has a curated palette. */
+    fun known(abbr: String): Boolean = abbr.uppercase() in specs
 
     /** The 2026/27 clubs, alphabetical. */
     val current: List<Club> = listOf("3", "7", "91", "94", "36", "8", "9", "31", "11", "54", "88", "40", "2", "14", "43", "1", "4", "17", "56", "6")
         .map { get(it) }
 
     fun get(id: String, name: String? = null, shortName: String? = null, abbr: String? = null): Club {
-        val spec = specs[id]
+        val key = abbrById[id] ?: abbr?.uppercase()
+        val spec = key?.let { specs[it] }
         return Club(
             id = id,
-            abbr = spec?.abbr ?: abbr ?: name?.take(3)?.uppercase() ?: "?",
+            abbr = key ?: name?.take(3)?.uppercase() ?: "?",
             name = spec?.name ?: name ?: shortName ?: "Unknown",
             shortName = spec?.short ?: shortName ?: name ?: "Unknown",
-            palette = spec?.palette ?: ClubPalette(0xFF3B2A6B, WHITE, 0xFFD8FF45),
+            palette = spec?.palette ?: FALLBACK,
         )
     }
 

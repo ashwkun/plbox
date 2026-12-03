@@ -15,8 +15,6 @@ import com.plbox.app.data.League
 import com.plbox.app.data.Prefs
 import com.plbox.app.data.Replay
 import com.plbox.app.data.pl.PlApi
-import com.plbox.app.data.Repository
-import com.plbox.app.data.espn.EspnApi
 import com.plbox.app.live.ScheduleWorker
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -34,7 +32,6 @@ class PlboxApp : Application(), SingletonImageLoader.Factory {
             .retryOnConnectionFailure(true)
             .build()
     }
-    val repository: Repository by lazy { Repository(EspnApi(http)) }
     @Volatile private var _league: League? = null
 
     /** Replaced (with empty caches) when a replay scene starts or stops. */

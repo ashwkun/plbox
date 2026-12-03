@@ -26,6 +26,8 @@ data class ClubPalette(
     val striped: Boolean = false,
     val field: Long = primary,
     val onField: Long = 0xFFFFFFFF,
+    /** Hand-tuned away-panel colour, used when this club is away and its field clashes with the home side's. */
+    val clash: Long? = null,
 )
 
 enum class MatchState { Scheduled, Live, HalfTime, FullTime, Postponed }
