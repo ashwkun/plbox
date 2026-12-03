@@ -56,6 +56,46 @@ class PlApi(private val client: OkHttpClient, val season: Int = SEASON) {
             "references" to reference,
         )
 
+    // ---- Redesign additions (design.md 0.1) ----------------------------------------------------
+
+    /** TEAMS: the 20 clubs with abbr. */
+    suspend fun teams(): Page<TeamDto> = get("v1/$comp/teams", "_limit" to "30")
+
+    /** CURRENT_MW: the matchweek the PL site treats as current. */
+    suspend fun currentGameweek(): GameweekDto = getUrl(CURRENT_GAMEWEEK)
+
+    /** MW_STANDINGS(N): the table as it stood after matchweek [n]. */
+    suspend fun standingsAfter(n: Int): StandingsDto = get("v5/$comp/matchweeks/$n/standings")
+
+    /** CLUB_LB: all clubs with the full season stats map. */
+    suspend fun clubLeaders(limit: Int = 20): Page<ClubLeaderDto> =
+        get("v2/competitions/$COMPETITION/teams/stats/leaderboard", "season" to "$season", "_sort" to "goals:desc", "_limit" to "$limit")
+
+    /** H2H(a, b): all-time Premier League record. */
+    suspend fun headToHead(a: String, b: String): H2hDto = get("v2/competitions/$COMPETITION/teams/$a/headtohead/$b")
+
+    /** CLUB_FORM(t): recent matches, newest first. */
+    suspend fun clubForm(teamId: String): List<MatchDto> = get("v1/$comp/teams/$teamId/form")
+
+    /** NEXT(t): the club's next match (no kickoffTimezoneString; London time). */
+    suspend fun nextFixture(teamId: String): MatchDto = get("v1/$comp/teams/$teamId/nextfixture")
+
+    /** PLAYER_BASIC(p). */
+    suspend fun playerBasic(id: String): PlayerBasicDto = get("v1/players/$id/basic")
+
+    /** CAREER(p), unmapped (the Player page maps what it needs). */
+    suspend fun career(id: String): kotlinx.serialization.json.JsonObject = get("v1/players/$id/career")
+
+    /** TIMELINE(id): ordered events with exact seconds. */
+    suspend fun timeline(id: String): List<TimelineDto> = get("v1/matches/$id/timeline")
+
+    /** MOMENTUM(id) with period starts and formation places. */
+    suspend fun momentumFull(id: String): MomentumFullDto = get("v1/matches/$id/momentum")
+
+    /** COMMENTARY(id), one page; pass the previous page's `_next` to page back in time. */
+    suspend fun commentaryPage(id: String, next: String? = null, limit: Int = 60): Page<CommentaryDto> =
+        get("v2/matches/$id/commentary", "lang" to "en", "_limit" to "$limit", "_next" to next)
+
     private suspend inline fun <reified T> get(path: String, vararg params: Pair<String, String?>): T =
         getUrl("$BASE/$path", *params)
 
@@ -77,6 +117,7 @@ class PlApi(private val client: OkHttpClient, val season: Int = SEASON) {
     companion object {
         const val BASE = "https://sdp-prem-prod.premier-league-prod.pulselive.com/api"
         const val CONTENT = "https://footballapi.pulselive.com/content/premierleague"
+        const val CURRENT_GAMEWEEK = "https://resources.premierleague.com/premierleague25/config/current-gameweek.json"
         const val ORIGIN = "https://www.premierleague.com"
         const val COMPETITION = 8
         const val SEASON = 2026

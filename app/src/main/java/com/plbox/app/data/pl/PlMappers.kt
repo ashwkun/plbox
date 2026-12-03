@@ -281,11 +281,12 @@ object PlMappers {
 
     private fun record(r: RecordDto) = Record(r.played, r.won, r.drawn, r.lost, r.goalsFor, r.goalsAgainst, r.points, r.position)
 
-    /** European places and relegation for a 20-club season. */
+    /**
+     * Champions League places and relegation (design.md D10: no Europa zone, since 5th place's
+     * European spot depends on cup results the API doesn't give).
+     */
     fun zone(position: Int, size: Int = 20): Zone = when {
         position in 1..4 -> Zone.ChampionsLeague
-        position == 5 -> Zone.EuropaLeague
-        position == 6 -> Zone.ConferenceLeague
         position > size - 3 -> Zone.Relegation
         else -> Zone.None
     }
@@ -301,7 +302,9 @@ object PlMappers {
                 overall = record(e.overall),
                 home = record(e.home),
                 away = record(e.away),
-                previousPosition = e.overall.startingPosition?.takeIf { it > 0 },
+                // `startingPosition` is undocumented (design.md 0.3); movement comes from
+                // MW_STANDINGS(N−1) via Derive.withMovement.
+                previousPosition = null,
                 zone = zone(e.overall.position, entries.size.coerceAtLeast(20)),
                 form = form?.recent.orEmpty().mapNotNull { it.resultFor(club.id) },
                 next = form?.next,

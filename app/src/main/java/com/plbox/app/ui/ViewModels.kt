@@ -3,6 +3,8 @@ package com.plbox.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.plbox.app.PlboxApp
+import com.plbox.app.data.officialMatchweek
+import com.plbox.app.data.teams
 import com.plbox.app.model.AppClock
 import com.plbox.app.model.Award
 import com.plbox.app.model.ClubProfile
@@ -177,4 +179,34 @@ class NewsViewModel(private val app: PlboxApp) : FeedViewModel() {
         }
     }
     override val feeds = listOf(news)
+}
+
+// ---- Shell ------------------------------------------------------------------------------------
+
+/** What the app shell needs everywhere: the current matchweek and its matches (for nav badges). */
+data class ShellData(
+    /** CURRENT_MW, or the computed current matchweek when that call fails. */
+    val matchweek: Int,
+    val week: List<Match>,
+) {
+    val liveCount: Int get() = week.count { it.isLive }
+    fun liveFor(clubs: Set<String>): Boolean = week.any { it.isLive && (it.home.club.id in clubs || it.away.club.id in clubs) }
+}
+
+/**
+ * Shell view-model: polls the current matchweek (30 s while live) for the Matches live badge and the
+ * Today followed-club dot, and warms TEAMS and the SeasonIndex in the background.
+ */
+class ShellViewModel(private val app: PlboxApp) : FeedViewModel() {
+    val shell = Feed(viewModelScope, every = { d: ShellData -> if (d.week.any { it.isLive }) Duration.ofSeconds(30) else Duration.ofMinutes(5) }) { force ->
+        val league = app.league
+        coroutineScope {
+            async { runCatching { league.teams() } }
+            val n = runCatching { league.officialMatchweek(force) }.getOrElse {
+                league.currentMatchweek(league.season.all())
+            }
+            ShellData(n, league.season.week(n, force))
+        }
+    }
+    override val feeds = listOf(shell)
 }

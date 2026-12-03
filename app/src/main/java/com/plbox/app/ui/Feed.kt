@@ -16,7 +16,11 @@ data class Load<T>(
     val loading: Boolean = true,
     val refreshing: Boolean = false,
     val error: String? = null,
+    /** When [value] was last loaded successfully (for "Offline · showing 14:02"). */
+    val updatedAt: java.time.Instant? = null,
 ) {
+    /** A value is on screen but the last refresh failed: show it under a StaleBanner. */
+    val stale get() = value != null && error != null
     /** Nothing to show yet and nothing coming: show the error. */
     val failed get() = value == null && !loading && error != null
 }
@@ -65,7 +69,7 @@ class Feed<T>(
     private suspend fun fetch(force: Boolean) {
         try {
             val v = load(force)
-            _state.update { it.copy(value = v, loading = false, error = null) }
+            _state.update { it.copy(value = v, loading = false, error = null, updatedAt = com.plbox.app.model.AppClock.now()) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

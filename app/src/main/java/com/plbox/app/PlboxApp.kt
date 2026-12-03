@@ -11,6 +11,8 @@ import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
+import com.plbox.app.data.DiskStore
+import com.plbox.app.data.FileStore
 import com.plbox.app.data.League
 import com.plbox.app.data.Prefs
 import com.plbox.app.data.Replay
@@ -35,12 +37,17 @@ class PlboxApp : Application(), SingletonImageLoader.Factory {
     @Volatile private var _league: League? = null
 
     /** Replaced (with empty caches) when a replay scene starts or stops. */
-    val league: League get() = _league ?: synchronized(this) { _league ?: League(PlApi(http)).also { _league = it } }
+    val league: League get() = _league ?: synchronized(this) { _league ?: newLeague().also { _league = it } }
+
+    /** SeasonIndex and player names persist here; replays get a throwaway in-memory League. */
+    private val disk: DiskStore by lazy { FileStore(java.io.File(filesDir, "pl")) }
+
+    private fun newLeague() = League(PlApi(http), store = if (replay.scene == null) disk else null)
 
     /** Play a recorded scene (debug), or go back to live data with null. */
     fun replay(scene: String?): Boolean {
         if (!replay.play(scene)) return false
-        _league = League(PlApi(http))
+        _league = newLeague()
         return true
     }
     val prefs: Prefs by lazy { Prefs(this) }

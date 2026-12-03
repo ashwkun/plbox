@@ -33,7 +33,12 @@ import java.util.concurrent.ConcurrentHashMap
  * memory with a lifetime that depends on how fast the data changes: a live matchweek every 20
  * seconds, a finished match for hours. When a refresh fails, the last good value is served.
  */
-class League(private val api: PlApi, private val clock: () -> Instant = AppClock::now) {
+class League(
+    internal val api: PlApi,
+    internal val clock: () -> Instant = AppClock::now,
+    /** Disk for SeasonIndex and player names; null in tests and replays. */
+    internal val store: DiskStore? = null,
+) {
 
     private inner class Memo<K : Any, V>(private val ttl: (V) -> Duration) {
         private inner class Entry(val value: V, val at: Instant, val ttl: Duration) {
@@ -289,4 +294,14 @@ class League(private val api: PlApi, private val clock: () -> Instant = AppClock
             else -> Duration.ofMinutes(15)
         }
     }
+
+    // ---- Redesign plumbing (design.md 0.2). The rest lives in LeagueData.kt as extensions. ----
+
+    /** All 380 matches, per matchweek, on disk (design.md 0.2.1). The source of kickoff times. */
+    val season: SeasonIndex by lazy { SeasonIndex(api, clock, store) }
+
+    /** Player-name resolution: line-ups → squad → PLAYER_BASIC, cached on disk (design.md 0.2.2). */
+    val names: PlayerNames by lazy { PlayerNames(api, clock, store) }
+
+    internal val data: LeagueData by lazy { LeagueData(this) }
 }
