@@ -1,0 +1,9 @@
+{"id": 130, "code": 2645324, "event": 13, "finished": false, "finished_provisional": true, "team_h": 18, "team_a": 9,
+ "stats": [
+  {"identifier": "goals_scored", "h": [{"value": 1, "element": 104}], "a": [{"value": 1, "element": 103}]},
+  {"identifier": "assists", "h": [], "a": [{"value": 1, "element": 105}]},
+  {"identifier": "saves", "h": [{"value": 3, "element": 106}], "a": []},
+  {"identifier": "bonus", "h": [{"value": 1, "element": 104}], "a": [{"value": 3, "element": 103}, {"value": 2, "element": 105}]},
+  {"identifier": "bps", "h": [{"value": 27, "element": 104}, {"value": 20, "element": 106}], "a": [{"value": 31, "element": 103}, {"value": 28, "element": 105}]},
+  {"identifier": "defensive_contribution", "h": [{"value": 11, "element": 107}], "a": []}
+ ]}
