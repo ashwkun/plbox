@@ -1,0 +1,122 @@
+# plbox engineering conventions
+
+These rules apply to everyone building the redesign. They keep parallel work mergeable and the app consistent.
+
+## Sources of truth (in order)
+
+1. **`docs/content.md`** decides *what* is shown, *where*, and *in which order* for every match state (before, during and after a match). If a layout in `design.md` disagrees with it, `content.md` wins.
+2. **`docs/design.md`** covers the visual language: colour, type, shape, motion, components and screen layouts.
+3. **Data references:**
+   - `docs/api.md` is the official Premier League API.
+   - `docs/sources.md` lists extra open sources, such as Fantasy Premier League injuries. They are optional and must never block a screen.
+
+## Toolchain and commands
+
+- Toolchain: AGP 9.5, Kotlin 2.5, Compose BOM 2026.12 (material3 1.5, so `MaterialExpressiveTheme`, `MaterialShapes` and friends are available). JDK 21. minSdk 31.
+- Compile: `./gradlew :app:compileDebugKotlin -q`
+- Unit tests: `./gradlew :app:testDebugUnitTest -q` (Robolectric). These must pass before you commit.
+- Release build: `./gradlew :app:assembleRelease` (R8). Keep it building.
+- Screenshots: see "Rendering" below. Look at every screen you touch, in light and dark, in every match state that applies.
+
+## Package layout and ownership
+
+| Package | What lives there | Who may edit |
+|---|---|---|
+| `model/` | Domain types (`Match`, `MatchEvent`, `Club`, `Images`, `AppClock`, …) | Add fields or types additively; never rename |
+| `data/` | `League` (repository with caches), `pl/PlApi`, `pl/PlDtos`, `pl/PlMappers`, `Prefs`, `Replay` | Prefer **new files** (`data/<Feature>.kt`, e.g. extension functions on `League`). Keep any edit to existing files small and additive, appended at the end. |
+| `live/` | Alerts service, notifier, scheduling | Notification owner only |
+| `ui/theme/` | Colour, type, shape and motion tokens | Foundation only; others may fix bugs |
+| `ui/components/` | Shared components, one file per family | Foundation creates them. Screen builders may **add new files**. Edit an existing file only for a bug fix, and only minimally. |
+| `ui/nav/` | Routes, deep links, app shell, shared-transition scopes | Foundation only |
+| `ui/<screen>/` | One package per screen (`today`, `matches`, `table`, `stats`, `news`, `match`, `club`, `player`, `alerts`) | The screen's builder |
+| `ui/ViewModels.kt`, `ui/Feed.kt` | View-models on the PL data | Add new view-models in your screen package rather than editing these |
+
+## Rules
+
+- **Time:** use `AppClock.now()` and `AppClock.today()`, never `Instant.now()` or `LocalDate.now()`. Replay scenes depend on this.
+- **Data:** `context.app.league` is the repository.
+  - Screens get data through view-models built on `Feed`, which polls on its own schedule.
+  - Never fetch inside a composable.
+- **Images:**
+  - Coil 3 (`AsyncImage`). Crests are SVG (`Images.badge(id)`).
+  - Player photos are transparent cut-outs (`Images.player(id)`, 220×280 px). Some ids return 403, so always provide a fallback (shirt number or initials on the club colour).
+  - Flags: `Images.flag(iso)`. News images: `Images.sized(url, widthPx)`.
+  - Every image slot has a fixed size and final shape so nothing jumps when it loads.
+- **Never show an empty shell.** If a section has no data in the current state it is hidden, or shows a purposeful empty state that `content.md` names. Loading uses shaped placeholders of the final size.
+- **Copy:**
+  - Sentence case; no exclamation marks.
+  - Scores use an en dash, `2–1`. Minutes are `67'` and `90+4'`. Times are 24-hour local.
+  - Days are "Today", "Tomorrow" or "Sat 5 Dec".
+- **Accessibility:**
+  - Touch targets are at least 48 dp.
+  - Text contrast is at least 4.5:1 (3:1 for large numerals).
+  - Every icon-only button has a content description.
+- **Performance:**
+  - `LazyColumn`/`LazyRow` items have stable `key`s and `contentType`.
+  - No allocation-heavy work in composition; use `remember` for derived lists.
+  - Animations use the theme's `MotionScheme`.
+
+## Test tags (the emulator script taps these)
+
+The app root sets `Modifier.semantics { testTagsAsResourceId = true }`. Apply these tags exactly:
+
+| Tag | On |
+|---|---|
+| `nav-today`, `nav-matches`, `nav-table`, `nav-stats`, `nav-news` | Bottom-bar items |
+| `match-row` | Every tappable match card or row that opens a match |
+| `club-row` | Every tappable club row, crest or header that opens a club |
+| `player-row` | Every tappable player element that opens a player |
+| `bell` | Every match alert toggle |
+| `tab-<name>` | In-screen tabs, e.g. `tab-stats`, `tab-lineups`, `tab-squad` |
+| `back` | The top-bar back button |
+
+## Deep links
+
+| Link | Opens |
+|---|---|
+| `plbox://tab/<today\|matches\|table\|stats\|news>` | A root tab |
+| `plbox://match/<id>` | Match centre on its state's default tab |
+| `plbox://match/<id>?tab=<name>` | Match centre on a given tab. Tab names: `summary`, `live`, `stats`, `lineups`, `commentary`, `preview`, `h2h` |
+| `plbox://club/<id>` | Club page |
+| `plbox://player/<id>` | Player page |
+| `plbox://alerts` | Alerts |
+
+Debug builds only:
+
+| Link | Does |
+|---|---|
+| `plbox://debug/follow/<clubId>` | Follows a club |
+| `plbox://debug/testgoal` | Posts a test goal alert |
+| `plbox://debug/replay/<scene>` | Plays a recorded match state |
+| `plbox://debug/replay/off` | Returns to live data |
+
+## Replay scenes (recorded Spurs v Fulham, PL match 2645324, 3 Dec 2026)
+
+Scenes live in `app/src/debug/assets/replay/<scene>/`. A scene answers the match's own calls plus matchweek 13, standings and team form, all as they were at that moment, and it pins `AppClock` to that moment. Every other call goes to the live network.
+
+| Scene | State |
+|---|---|
+| `pre-early` | Match day morning, no line-ups yet |
+| `pre` | About 5 minutes before kick-off, line-ups out |
+| `live1` | First half in play |
+| `ht` | Half-time |
+| `live2` | Second half in play |
+| `ft` | Just finished |
+
+`goal-before` / `goal-after` are captured either side of a goal, if one was scored, for the score-change animation.
+
+Follow Spurs (club 6) to see the followed-club versions.
+
+## Rendering
+
+The Robolectric harness renders real screens with real data, optionally inside a replay scene, to PNG. See the KDoc of `ShotsTest` for the exact system properties. The canvas is tall, so a whole scrolling screen fits in one image.
+
+Read every PNG you produce and critique it against `design.md` and `content.md` before calling the work done.
+
+The emulator (GitHub Actions, triggered by a commit message containing `[emu]`) captures the same screens on a real device image, plus screen recordings of interactions. Those are fetched from the `ci-shots` branch by the coordinator, not by build agents.
+
+## Git
+
+- Build agents working in a worktree commit to their own branch, `screen/<key>`, and **never push**.
+- The coordinator merges and pushes.
+- Commit messages are plain English, with the attribution lines the session uses.
