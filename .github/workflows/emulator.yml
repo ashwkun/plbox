@@ -8,16 +8,16 @@ on:
     branches: [claude/gifted-faraday-c8yq8t]
     paths: ['app/**', 'ci/**', 'gradle/**', '*.kts', '.github/workflows/emulator.yml']
 
-concurrency:
-  group: emulator
-  cancel-in-progress: true
-
 permissions:
   contents: write
 
 jobs:
   shots:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[emu]')
+    # Job-level, so pushes that skip this job don't cancel a run in progress.
+    concurrency:
+      group: emulator
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
