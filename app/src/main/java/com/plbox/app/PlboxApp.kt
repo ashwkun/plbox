@@ -13,6 +13,7 @@ import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import com.plbox.app.data.League
 import com.plbox.app.data.Prefs
+import com.plbox.app.data.Replay
 import com.plbox.app.data.pl.PlApi
 import com.plbox.app.data.Repository
 import com.plbox.app.data.espn.EspnApi
@@ -22,15 +23,29 @@ import java.util.concurrent.TimeUnit
 
 class PlboxApp : Application(), SingletonImageLoader.Factory {
 
+    /** Recorded-match playback for debug builds; does nothing until a scene is played. */
+    val replay: Replay by lazy { Replay(assets) }
+
     val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .addInterceptor(replay)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
     }
     val repository: Repository by lazy { Repository(EspnApi(http)) }
-    val league: League by lazy { League(PlApi(http)) }
+    @Volatile private var _league: League? = null
+
+    /** Replaced (with empty caches) when a replay scene starts or stops. */
+    val league: League get() = _league ?: synchronized(this) { _league ?: League(PlApi(http)).also { _league = it } }
+
+    /** Play a recorded scene (debug), or go back to live data with null. */
+    fun replay(scene: String?): Boolean {
+        if (!replay.play(scene)) return false
+        _league = League(PlApi(http))
+        return true
+    }
     val prefs: Prefs by lazy { Prefs(this) }
 
     override fun onCreate() {

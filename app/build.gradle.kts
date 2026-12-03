@@ -36,7 +36,11 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
-            all { it.systemProperty("plbox.shots", System.getProperty("plbox.shots") ?: "") }
+            all {
+                it.maxHeapSize = "2g"
+                it.systemProperty("plbox.shots", System.getProperty("plbox.shots") ?: "")
+                System.getProperty("plbox.match")?.let { id -> it.systemProperty("plbox.match", id) }
+            }
         }
     }
 

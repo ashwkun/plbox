@@ -3,6 +3,7 @@ package com.plbox.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.plbox.app.PlboxApp
+import com.plbox.app.model.AppClock
 import com.plbox.app.model.Award
 import com.plbox.app.model.ClubProfile
 import com.plbox.app.model.Leader
@@ -21,7 +22,7 @@ import java.time.Duration
 import java.time.Instant
 
 /** How often to re-poll a set of matches: fast while any is live or about to start. */
-fun pollFor(matches: List<Match>, now: Instant = Instant.now()): Duration = when {
+fun pollFor(matches: List<Match>, now: Instant = AppClock.now()): Duration = when {
     matches.any { it.isLive } -> Duration.ofSeconds(20)
     matches.any { it.isUpcoming && Duration.between(now, it.kickoff) < Duration.ofMinutes(30) } -> Duration.ofSeconds(45)
     else -> Duration.ofMinutes(3)
@@ -152,8 +153,8 @@ class MatchViewModel(private val app: PlboxApp, val matchId: String) : FeedViewM
     val detail = Feed(viewModelScope, every = { d: MatchDetail ->
         when {
             d.match.isLive -> Duration.ofSeconds(20)
-            d.match.isUpcoming && Duration.between(Instant.now(), d.match.kickoff) < Duration.ofMinutes(90) -> Duration.ofMinutes(1)
-            d.match.isFinished && Duration.between(d.match.kickoff, Instant.now()) < Duration.ofHours(3) -> Duration.ofMinutes(2)
+            d.match.isUpcoming && Duration.between(AppClock.now(), d.match.kickoff) < Duration.ofMinutes(90) -> Duration.ofMinutes(1)
+            d.match.isFinished && Duration.between(d.match.kickoff, AppClock.now()) < Duration.ofHours(3) -> Duration.ofMinutes(2)
             else -> null
         }
     }) { force -> app.league.detail(matchId, force) }

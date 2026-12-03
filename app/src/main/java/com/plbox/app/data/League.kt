@@ -2,6 +2,7 @@ package com.plbox.app.data
 
 import com.plbox.app.data.pl.PlApi
 import com.plbox.app.data.pl.PlMappers
+import com.plbox.app.model.AppClock
 import com.plbox.app.model.Award
 import com.plbox.app.model.ClubForm
 import com.plbox.app.model.ClubProfile
@@ -32,7 +33,7 @@ import java.util.concurrent.ConcurrentHashMap
  * memory with a lifetime that depends on how fast the data changes: a live matchweek every 20
  * seconds, a finished match for hours. When a refresh fails, the last good value is served.
  */
-class League(private val api: PlApi, private val clock: () -> Instant = Instant::now) {
+class League(private val api: PlApi, private val clock: () -> Instant = AppClock::now) {
 
     private inner class Memo<K : Any, V>(private val ttl: (V) -> Duration) {
         private inner class Entry(val value: V, val at: Instant, val ttl: Duration) {

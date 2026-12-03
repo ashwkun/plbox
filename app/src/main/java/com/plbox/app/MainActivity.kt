@@ -150,6 +150,8 @@ private fun App(settings: Settings, pendingLink: MutableStateFlow<Uri?>) {
                 when (link.pathSegments.firstOrNull()) {
                     "follow" -> app.prefs.follow(arg)
                     "testgoal" -> scope.launch { com.plbox.app.live.TestAlert.send(context, app.prefs.current(), hold = 60_000) }
+                    // plbox://debug/replay/<scene> plays a recorded match state; /replay/off goes live again.
+                    "replay" -> app.replay(arg.takeUnless { it == "off" })
                 }
             }
         }
