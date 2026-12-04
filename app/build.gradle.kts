@@ -39,7 +39,7 @@ android {
             all {
                 it.maxHeapSize = "2g"
                 // ShotsTest (see its KDoc): forward the render options, and never skip or cache a render run.
-                listOf("plbox.shots", "plbox.screens", "plbox.scenes", "plbox.themes", "plbox.follow", "plbox.height", "plbox.insets")
+                listOf("plbox.shots", "plbox.screens", "plbox.scenes", "plbox.themes", "plbox.follow", "plbox.height", "plbox.insets", "plbox.record")
                     .forEach { key -> System.getProperty(key)?.let { v -> it.systemProperty(key, v) } }
                 if (!System.getProperty("plbox.shots").isNullOrBlank()) {
                     it.outputs.upToDateWhen { false }

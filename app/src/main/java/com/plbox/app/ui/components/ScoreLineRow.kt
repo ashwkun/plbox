@@ -88,6 +88,7 @@ fun ScoreLineRow(
     subLineColor: Color = if (match.state == MatchState.Live) PlTheme.colors.live else PlTheme.colors.onSurfaceVariant,
     dimmed: Boolean = match.state == MatchState.Postponed,
     onClick: (() -> Unit)? = null,
+    highlights: Boolean = false,
 ) {
     val colors = PlTheme.colors
     val nav = LocalNavigator.current
@@ -110,7 +111,7 @@ fun ScoreLineRow(
     var menu by remember { mutableStateOf(false) }
     val open = onClick ?: { nav.openMatch(match.id, from = sharedFrom) }
     val bellLabel = if (alertsOn) "Stop alerts for this match" else "Alert me for this match"
-    val moment = rememberGoalMoment(match)
+    val moment = rememberGoalMoment(match, armed = match.isLive && (followed || belled))
     val bugLabel = BugText.label(match)
     val hanging = when {
         subLine != null && bugLabel != null -> "$bugLabel · $subLine"
@@ -140,6 +141,7 @@ fun ScoreLineRow(
                     BugText.spoken(match),
                     subLine,
                     tag,
+                    if (highlights) "highlights" else null,
                     if (followed) "followed club" else null,
                 ).joinToString(", ")
                 onClick("Open match") { open(); true }
@@ -149,19 +151,27 @@ fun ScoreLineRow(
         // The bug's minute / HT label, the bell, the sub-line and red-card marks hang below the line without
         // taking height, so names, crests and bug share one centre. Lift the line by what hangs, so line + label
         // sit centred in the 64 dp row together instead of the label falling off the bottom.
-        val hang = when {
+        val hangTarget = when {
             hanging != null || tag != null -> HANG_SUB
             bugLabel != null -> HANG_LABEL
             belled && match.state == MatchState.Scheduled -> HANG_BELL
             match.home.redCards > 0 || match.away.redCards > 0 -> HANG_CARD
             else -> 0.dp
         }
+        // The line lifts and settles smoothly when a sub-line comes or goes (a goal, kick-off).
+        val hang by androidx.compose.animation.core.animateDpAsState(hangTarget, PlTheme.motion.defaultSpatialSpec(), label = "hang")
+        // Keep the last sub-line so it can fade out after it is gone.
+        val kept = remember { arrayOfNulls<String>(1) }
+        if (hanging != null) kept[0] = hanging
+        val lastHanging = kept[0]
+        // A highlights row keeps a trailing play glyph; both ends give up the same room so the bug stays centred.
+        val ends = if (highlights) 12.dp + PLAY_ROOM else 12.dp
         Row(
             Modifier
                 .fillMaxWidth()
                 .height(64.dp)
                 .graphicsLayer { alpha = if (dimmed) 0.6f else 1f }
-                .padding(start = 12.dp, end = 12.dp, bottom = hang),
+                .padding(start = ends, end = ends, bottom = hang),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SideName(match, match.home, home = true, Modifier.weight(1f))
@@ -175,15 +185,23 @@ fun ScoreLineRow(
                         label = if (hanging != null) null else bugLabel, backdrop = bg,
                     )
                 },
-                below = hanging?.let {
+                below = lastHanging?.let {
                     {
-                        Text(
-                            it,
-                            style = PlTheme.typography.labelSmall,
-                            color = subLineColor,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = hanging != null,
+                            enter = androidx.compose.animation.fadeIn(PlTheme.motion.defaultEffectsSpec()) +
+                                androidx.compose.animation.expandVertically(PlTheme.motion.defaultSpatialSpec()),
+                            exit = androidx.compose.animation.fadeOut(PlTheme.motion.fastEffectsSpec()) +
+                                androidx.compose.animation.shrinkVertically(PlTheme.motion.fastSpatialSpec()),
+                        ) {
+                            Text(
+                                hanging ?: it,
+                                style = PlTheme.typography.labelSmall,
+                                color = subLineColor,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                 },
                 centre = true,
@@ -192,6 +210,12 @@ fun ScoreLineRow(
             RowCrest(match, home = false, sharedFrom, moment.awayGoals)
             Spacer(Modifier.width(8.dp))
             SideName(match, match.away, home = false, Modifier.weight(1f), tag = tag)
+        }
+        if (highlights) {
+            PlIcon(
+                PlIcons.play, null, size = 18.dp, tint = colors.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp),
+            )
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(
@@ -228,6 +252,8 @@ private val HANG_LABEL = 18.dp
 private val HANG_SUB = 19.dp
 private val HANG_BELL = 15.dp
 private val HANG_CARD = 14.dp
+/** Room for the trailing highlights glyph (18 dp + its 10 dp inset, less the 12 dp padding it sits in, rounded). */
+private val PLAY_ROOM = 16.dp
 
 @Composable
 private fun SideName(match: Match, side: Side, home: Boolean, modifier: Modifier, tag: String? = null) {

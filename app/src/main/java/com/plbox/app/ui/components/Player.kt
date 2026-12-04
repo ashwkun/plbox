@@ -76,12 +76,14 @@ fun PlayerCutout(
     sharedKey: Any? = playerId?.let { SharedKeys.player(it, sharedFrom) },
     contentDescription: String? = name?.let(Format::full),
     clubId: String? = null,
+    /** 0 draws the photo at full opacity on its first frame (no crossfade from the placeholder). */
+    crossfadeMs: Int = ImageSpecs.CUTOUT_CROSSFADE_MS,
 ) {
     val on = LocalContentColor.current
     val fill = LocalPanelFill.current ?: PlTheme.colors.ink
     val arch = PlTheme.shapes.spotlight
     val nav = LocalNavigator.current
-    val main = rememberImage(playerId?.let(Images::player), ImageSpecs.CUTOUT_W_PX, ImageSpecs.CUTOUT_H_PX, ImageSpecs.CUTOUT_CROSSFADE_MS)
+    val main = rememberImage(playerId?.let(Images::player), ImageSpecs.CUTOUT_W_PX, ImageSpecs.CUTOUT_H_PX, crossfadeMs)
     val mainState by main.loadState()
     val click = if (clickable && playerId != null) {
         Modifier.clickable(onClickLabel = "Open player", role = Role.Button) {

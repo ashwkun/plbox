@@ -59,7 +59,7 @@ data class PanelUi(
     val reds: Int = 0,
 )
 
-enum class LineKind { Now, Stakes, TeamNews, TheirNews, LineupsDue, Referee, Ban, Next, Last, Impact, AsItStands, Momentum, Injury, Performer, Stats, Xi, NotStarting, Opponent, Info, Why, Eyebrow }
+enum class LineKind { Form, Now, Stakes, TeamNews, TheirNews, LineupsDue, Referee, Ban, Next, Last, Impact, AsItStands, Momentum, Injury, Performer, Stats, Xi, NotStarting, Opponent, Info, Why, Eyebrow }
 
 @Immutable
 data class FactLine(
@@ -68,6 +68,8 @@ data class FactLine(
     /** S3 XI: names to emphasise as new starters. */
     val emphasis: List<String> = emptyList(),
     val strong: Boolean = false,
+    /** [LineKind.Form]: home and away form, oldest first ("Form · W L W W D Spurs · Fulham …"). */
+    val forms: Pair<List<Result>, List<Result>>? = null,
 )
 
 @Immutable

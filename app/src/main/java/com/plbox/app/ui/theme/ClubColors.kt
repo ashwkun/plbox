@@ -84,18 +84,39 @@ object ClubColors {
 
     /**
      * Data colours for two clubs in one composition: each [dataColor]; then, while the pair is not [distinct],
-     * the away side tries its `ring`, then its `onField` (each adjusted the same way), and finally [fallback]
-     * (onSurfaceVariant).
+     * the away side tries its hand-tuned `clash` colour, its `ring`, then its `onField` (each adjusted the same
+     * way). Chromatic candidates win: one under [MIN_CHROMA] C*ab (a grey or white, which reads as "no club") is
+     * taken only when no chromatic one separates. When nothing separates and the home colour is itself
+     * achromatic, the home side switches to its own `clash` colour and the away candidates are tried again;
+     * finally [fallback] (onSurfaceVariant). Spurs v Fulham: Fulham's black fails against navy, so Fulham takes
+     * its claret (never #919191 or white).
      */
     fun dataPair(home: ClubPalette, away: ClubPalette, surface: Color, dark: Boolean, fallback: Color): Pair<Color, Color> {
-        val h = dataColor(home, surface, dark)
-        val candidates = sequenceOf(
+        val candidates = listOfNotNull(
             dataColor(away, surface, dark),
+            away.clash?.let { adjust(Color(it), surface, dark) },
             adjust(Color(away.ring), surface, dark),
             adjust(Color(away.onField), surface, dark),
         )
-        return h to (candidates.firstOrNull { distinct(h, it) } ?: fallback)
+        fun against(h: Color): Color? =
+            candidates.firstOrNull { distinct(h, it) && chroma(it) >= MIN_CHROMA } ?: candidates.firstOrNull { distinct(h, it) }
+        val h = dataColor(home, surface, dark)
+        val first = against(h)
+        if (first != null && (chroma(first) >= MIN_CHROMA || chroma(h) >= MIN_CHROMA || home.clash == null)) return h to first
+        val h2 = home.clash?.takeIf { chroma(h) < MIN_CHROMA }?.let { adjust(Color(it), surface, dark) }
+        val second = h2?.let { against(it) }
+        return when {
+            h2 != null && second != null -> h2 to second
+            first != null -> h to first
+            else -> h to fallback
+        }
     }
+
+    /** CIE C*ab: how coloured [c] is (0 for greys, white and black). */
+    fun chroma(c: Color): Double = lab(c).let { kotlin.math.hypot(it[1], it[2]) }
+
+    /** Below this C*ab a data colour reads as grey: a last resort for a pair (A8). */
+    const val MIN_CHROMA = 12.0
 
     /**
      * Two data colours read as two sides: ΔE76 at least [CLASH_DELTA_E], and either an L* gap of

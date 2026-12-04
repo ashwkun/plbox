@@ -96,9 +96,10 @@ private fun Story.spoken(): String = buildString {
 }
 
 /**
- * NewsHero (design.md 3.9): the 16:10 photo, radius 28, with the scrim; the title in headlineSmall white (3 lines)
- * 20 dp from the bottom; the date in labelMedium onInkVariant; up to two referenced-club crests on white
- * Cookie9Sided plates. Videos carry the play medallion and their running time.
+ * NewsHero (design.md 3.9, A9). A photo article: the 16:10 photo, radius 28, under the PhotoScrim, with the title in
+ * titleLarge white (2 lines, inside the lower 40 %) 16 dp from the bottom, then the date and up to two
+ * referenced-club crests. A video: its 16:9 still with a small play medallion and no text on it (stills carry
+ * baked-in lettering), the title in titleSmall below on the card, then the meta line.
  */
 @Composable
 fun NewsHero(story: Story, onOpen: (Story) -> Unit, modifier: Modifier = Modifier) {
@@ -106,25 +107,38 @@ fun NewsHero(story: Story, onOpen: (Story) -> Unit, modifier: Modifier = Modifie
     val shape = RoundedCornerShape(Radii.card)
     val interaction = remember { MutableInteractionSource() }
     val clubs = remember(story) { story.clubIds.filter { it in currentClubIds }.take(2).map { Clubs.get(it) } }
-    Box(
-        modifier
-            .fillMaxWidth()
-            .pressScale(interaction, 0.98f)
-            .clip(shape)
-            .clickable(interaction, ripple(), role = Role.Button, onClickLabel = "Read") { onOpen(story) }
-            .semantics(mergeDescendants = true) { contentDescription = story.spoken() }
-            .testTag("news-row"),
-    ) {
-        NewsImage(story.image, Modifier.fillMaxWidth(), aspect = NewsSpec.HERO_ASPECT, shape = shape, requestWidth = NewsSpec.LIST_PX)
+    val base = modifier
+        .fillMaxWidth()
+        .pressScale(interaction, 0.98f)
+        .clip(shape)
+        .clickable(interaction, ripple(), role = Role.Button, onClickLabel = "Read") { onOpen(story) }
+        .semantics(mergeDescendants = true) { contentDescription = story.spoken() }
+        .testTag("news-row")
+    if (story.kind == StoryKind.Video) {
+        Column(base.background(colors.card)) {
+            Box {
+                NewsImage(story.image, Modifier.fillMaxWidth(), aspect = 16f / 9f, requestWidth = NewsSpec.LIST_PX, sharedKey = com.plbox.app.ui.nav.SharedKeys.newsPhoto(story.id, FROM_NEWS))
+                PlayMedallion(Modifier.align(Alignment.Center), size = 44.dp)
+            }
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(story.title, style = PlTheme.typography.titleSmall, color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    clubs.forEach { ClubCrest(it, 16.dp, clickable = false, contentDescription = null) }
+                    Text(Format.ago(story.published), style = PlTheme.typography.labelSmall, color = colors.caption)
+                    story.durationSeconds?.let { Text("· ${duration(it)}", style = PlTheme.typography.labelSmall, color = colors.caption) }
+                }
+            }
+        }
+        return
+    }
+    Box(base) {
+        NewsImage(story.image, Modifier.fillMaxWidth(), aspect = NewsSpec.HERO_ASPECT, shape = shape, requestWidth = NewsSpec.LIST_PX, sharedKey = com.plbox.app.ui.nav.SharedKeys.newsPhoto(story.id, FROM_NEWS))
         PhotoScrim(Modifier.matchParentSize())
-        TitleScrim(Modifier.matchParentSize())
-        if (story.kind == StoryKind.Video) PlayMedallion(Modifier.align(Alignment.TopEnd).padding(16.dp))
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
-            Text(story.title, style = PlTheme.typography.headlineSmall, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
+            Text(story.title, style = PlTheme.typography.titleLarge, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 clubs.forEach { ClubCrest(it, 20.dp, plate = CrestPlate.Club, clickable = false, contentDescription = null) }
                 Text(Format.ago(story.published), style = PlTheme.typography.labelMedium, color = colors.onInkVariant)
-                story.durationSeconds?.takeIf { story.kind == StoryKind.Video }?.let { DurationPill(it) }
             }
         }
     }
@@ -153,7 +167,7 @@ fun NewsRow(story: Story, shape: Shape, onOpen: (Story) -> Unit, modifier: Modif
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(story.title, style = PlTheme.typography.titleSmall, color = colors.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            NewsMeta(story, matches, onMatch = { nav.openMatch(it.id) })
+            NewsMeta(story, matches, onMatch = { nav.openMatch(it.id, from = newsMetaFrom(story)) })
         }
         if (story.image != null) {
             Spacer(Modifier.width(12.dp))
@@ -164,6 +178,7 @@ fun NewsRow(story: Story, shape: Shape, onOpen: (Story) -> Unit, modifier: Modif
                     aspect = NewsSpec.thumbW / NewsSpec.thumbH,
                     shape = RoundedCornerShape(Radii.thumbnail),
                     requestWidth = NewsSpec.THUMB_PX,
+                    sharedKey = com.plbox.app.ui.nav.SharedKeys.newsPhoto(story.id, FROM_NEWS),
                 )
                 if (story.kind == StoryKind.Video) PlayMedallion(Modifier.align(Alignment.Center), size = 36.dp)
             }
@@ -204,14 +219,17 @@ fun NewsCard(story: Story, onOpen: (Story) -> Unit, modifier: Modifier = Modifie
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(story.title, style = PlTheme.typography.titleMedium, color = colors.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
             story.summary?.let { Text(it, style = PlTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            NewsMeta(story, matches, onMatch = { nav.openMatch(it.id) })
+            NewsMeta(story, matches, onMatch = { nav.openMatch(it.id, from = newsMetaFrom(story)) })
         }
     }
 }
 
+/** The shared-element origin for a story's meta chip (one per story, so two stories on one match never collide). */
+fun newsMetaFrom(story: Story): String = "news-meta:${story.id}"
+
 /** The meta line: date, the lead club's crest 16 and short name, a ScoreBug chip for a match story, a source host. */
 @Composable
-fun NewsMeta(story: Story, matches: Map<String, Match>?, onMatch: (Match) -> Unit, modifier: Modifier = Modifier) {
+fun NewsMeta(story: Story, matches: Map<String, Match>?, onMatch: (Match) -> Unit, modifier: Modifier = Modifier, sharedFrom: String? = newsMetaFrom(story)) {
     val colors = PlTheme.colors
     val club = remember(story) { story.leadClub() }
     val match = remember(story, matches) { story.leadMatch(matches) }
@@ -219,7 +237,7 @@ fun NewsMeta(story: Story, matches: Map<String, Match>?, onMatch: (Match) -> Uni
         Text(Format.ago(story.published), style = PlTheme.typography.labelSmall, color = colors.caption, maxLines = 1)
         if (story.kind == StoryKind.Video) story.durationSeconds?.let { Text("· ${duration(it)}", style = PlTheme.typography.labelSmall, color = colors.caption) }
         if (match != null) {
-            ScoreBugMini(match, onClick = { onMatch(match) })
+            ScoreBugMini(match, onClick = { onMatch(match) }, sharedFrom = sharedFrom)
         } else if (club != null) {
             ClubCrest(club, 16.dp, clickable = false, contentDescription = null)
             Text(club.shortName, style = PlTheme.typography.labelSmall, color = colors.caption, maxLines = 1)
@@ -247,34 +265,37 @@ fun DurationPill(seconds: Int, modifier: Modifier = Modifier) {
 internal fun duration(seconds: Int): String = "%d:%02d".format(seconds / 60, seconds % 60)
 
 /**
- * VideoTile (design.md 4.4): 280 × 158 in the Video strip — the photo with the scrim, the play medallion, the
- * title (2 lines) and the running time. In a carousel, pass the item's [drawInfo]: the medallion and caption then
- * stay at the visible left edge of the mask, and the caption fades out as the item narrows, so a compressed item
- * shows its picture, never a clipped half-title.
+ * VideoTile (design.md 4.4, A9): 280 wide in the Video strip — the 16:9 still (280 × 158) with a small play
+ * medallion and nothing written on it, then on the card below the title (titleSmall, 2 lines) and the running
+ * time. In a carousel, pass the item's [drawInfo]: the medallion and caption follow the visible left edge of the
+ * mask, and the caption fades out as the item narrows, so a compressed item shows its picture, never a clipped
+ * half-title.
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun VideoTile(story: Story, onOpen: (Story) -> Unit, modifier: Modifier = Modifier, drawInfo: CarouselItemDrawInfo? = null) {
+    val colors = PlTheme.colors
     val follow = if (drawInfo == null) Modifier else Modifier.graphicsLayer { translationX = drawInfo.maskRect.left }
     val caption = if (drawInfo == null) Modifier else Modifier.graphicsLayer {
         translationX = drawInfo.maskRect.left
         val f = if (drawInfo.maxSize > 0f) drawInfo.size / drawInfo.maxSize else 1f
         alpha = ((f - 0.75f) / 0.2f).coerceIn(0f, 1f)
     }
-    Box(
+    Column(
         modifier
             .fillMaxSize()
+            .background(colors.card)
             .clickable(role = Role.Button, onClickLabel = "Watch") { onOpen(story) }
             .semantics(mergeDescendants = true) { contentDescription = story.spoken() }
             .testTag("news-row"),
     ) {
-        NewsImage(story.image, Modifier.fillMaxSize(), aspect = NewsSpec.tileW / NewsSpec.tileH, requestWidth = NewsSpec.THUMB_PX * 2)
-        PhotoScrim(Modifier.matchParentSize())
-        TitleScrim(Modifier.matchParentSize())
-        PlayMedallion(Modifier.align(Alignment.TopStart).then(follow).padding(12.dp), size = 36.dp)
-        Column(Modifier.align(Alignment.BottomStart).then(caption).padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
-            Text(story.title, style = PlTheme.typography.titleSmall, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            story.durationSeconds?.let { Text(duration(it), style = PlType.score2XS, color = PlTheme.colors.onInkVariant, modifier = Modifier.padding(top = 4.dp)) }
+        Box(Modifier.fillMaxWidth().height(NewsSpec.tileH)) {
+            NewsImage(story.image, Modifier.fillMaxSize(), aspect = NewsSpec.tileW / NewsSpec.tileH, requestWidth = NewsSpec.THUMB_PX * 2)
+            PlayMedallion(Modifier.align(Alignment.BottomStart).then(follow).padding(12.dp), size = 32.dp)
+        }
+        Column(Modifier.then(caption).width(NewsSpec.tileW).padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 12.dp)) {
+            Text(story.title, style = PlTheme.typography.titleSmall, color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            story.durationSeconds?.let { Text(duration(it), style = PlType.score2XS, color = colors.caption, modifier = Modifier.padding(top = 4.dp)) }
         }
     }
 }
@@ -301,24 +322,4 @@ fun NewsRowSkeleton(shape: Shape, modifier: Modifier = Modifier) {
         Spacer(Modifier.width(12.dp))
         Skeleton(Modifier.size(NewsSpec.thumbW, NewsSpec.thumbH), RoundedCornerShape(Radii.thumbnail))
     }
-}
-
-/**
- * A second, lower scrim under titles drawn on photos: PL artwork often carries its own lettering at the bottom
- * ("WHAT WE LEARNED"), so the title needs more than the standard PhotoScrim to stay readable (ink 0 → 80 % over the
- * lower 65 %, on top of PhotoScrim).
- */
-@Composable
-internal fun TitleScrim(modifier: Modifier = Modifier) {
-    val ink = PlTheme.colors.scrim
-    Box(
-        modifier.background(
-            androidx.compose.ui.graphics.Brush.verticalGradient(
-                0f to Color.Transparent,
-                0.35f to Color.Transparent,
-                0.7f to ink.copy(alpha = 0.55f),
-                1f to ink.copy(alpha = 0.8f),
-            ),
-        ),
-    )
 }

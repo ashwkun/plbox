@@ -103,6 +103,8 @@ class AlertsOnShots(private val scene: String?, private val dark: Boolean) {
                 })
                 .build(),
         )
+        app.replay.recordTo = com.plbox.app.ui.ShotsTest.RECORD
+        app.replay.strict = com.plbox.app.ui.ShotsTest.RECORD == null
         check(app.replay(scene)) { "No replay scene '$scene'" }
         runBlocking {
             val have = app.prefs.current().followed
@@ -118,6 +120,8 @@ class AlertsOnShots(private val scene: String?, private val dark: Boolean) {
         if (OUT.isBlank()) return
         runBlocking { (app.prefs.current().belled intersect BELLED).forEach { app.prefs.toggleBell(it) } }
         app.replay(null)
+        app.replay.strict = false
+        app.replay.recordTo = null
         Dispatchers.resetMain()
     }
 
@@ -138,6 +142,7 @@ class AlertsOnShots(private val scene: String?, private val dark: Boolean) {
         val file = File(File(OUT).apply { mkdirs() }, name)
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         println("AlertsOnShots: wrote ${file.absolutePath}")
+        com.plbox.app.ui.ShotsTest.assertRecorded(app, scene)
     }
 
     private fun settle() {

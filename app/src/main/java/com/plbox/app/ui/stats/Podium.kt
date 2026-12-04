@@ -160,7 +160,7 @@ fun ClubPodium(rows: List<ClubRow>, board: ClubBoard, from: String, modifier: Mo
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                ClubCrest(r.club, 48.dp, plate = CrestPlate.Club, clickable = false, sharedFrom = from, contentDescription = null)
+                ClubCrest(r.club, 48.dp, plate = CrestPlate.Club, clickable = false, sharedFrom = from, sharedKey = com.plbox.app.ui.nav.SharedKeys.clubCrest(r.club.id, from), contentDescription = null)
                 AutoName(
                     r.club.shortName,
                     modifier = Modifier.padding(top = 8.dp),

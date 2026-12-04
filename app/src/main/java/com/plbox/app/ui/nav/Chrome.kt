@@ -76,6 +76,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -210,6 +215,7 @@ fun RootScaffold(
     actions: @Composable RowScope.() -> Unit = {},
     banner: (@Composable () -> Unit)? = null,
     scroll: RootScroll = rememberRootScroll(),
+    titleContent: (@Composable () -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val colors = PlTheme.colors
@@ -221,7 +227,7 @@ fun RootScaffold(
         topBar = {
             Column {
                 LargeFlexibleTopAppBar(
-                    title = { Text(title) },
+                    title = { if (titleContent != null) titleContent() else Text(title) },
                     subtitle = subtitle?.let { { Text(it, style = PlTheme.typography.labelLarge, color = colors.onSurfaceVariant) } },
                     actions = actions,
                     scrollBehavior = behavior,
@@ -262,7 +268,13 @@ fun AlertsAction() {
 @Composable
 fun SearchAction() {
     val nav = LocalNavigator.current
-    IconButton(onClick = { nav.openSearch() }, modifier = Modifier.testTag("search")) {
+    // The button grows into the Search field (shared bounds, re-measured, circle → pill) and back (A37).
+    IconButton(
+        onClick = { nav.openSearch() },
+        modifier = Modifier
+            .sharedBounds(SharedKeys.SEARCH, resize = SharedResize.Remeasure, clip = androidx.compose.foundation.shape.CircleShape)
+            .testTag("search"),
+    ) {
         PlIcon(PlIcons.search, "Search")
     }
 }
@@ -447,19 +459,21 @@ fun SectionToolbar(
         fabContainerColor = colors.ink,
         fabContentColor = colors.onInk,
     )
-    val size = PlTheme.motion.defaultSpatialSpec<IntSize>()
+    val labelSpatial = PlTheme.motion.fastSpatialSpec<IntSize>()
+    val labelFade = PlTheme.motion.fastEffectsSpec<Float>()
+    val labelFadeOut = PlTheme.motion.fastEffectsSpec<Float>()
     val buttons: @Composable RowScope.() -> Unit = {
         CompositionLocalProvider(LocalBackdrop provides Backdrop.Colour) {
             Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
                 sections.forEachIndexed { i, s ->
                     val on = i == selected
+                    val pad by animateDpAsState(if (on) 16.dp else 14.dp, PlTheme.motion.fastSpatialSpec(), label = "sectionPad")
                     ToggleButton(
                         checked = on,
                         onCheckedChange = { onSelect(i) },
                         modifier = Modifier
-                            .animateContentSize(size)
                             .height(48.dp)
-                            .then(if (on) Modifier else Modifier.width(48.dp))
+                            .widthIn(min = 48.dp)
                             .testTag("section-${s.key}")
                             .semantics { contentDescription = s.label },
                         shapes = when (i) {
@@ -473,12 +487,19 @@ fun SectionToolbar(
                             checkedContainerColor = colors.volt,
                             checkedContentColor = colors.onVolt,
                         ),
-                        contentPadding = if (on) PaddingValues(horizontal = 16.dp) else PaddingValues(0.dp),
+                        contentPadding = PaddingValues(horizontal = pad),
                     ) {
                         PlIcon(if (on) s.iconSelected else s.icon, null, size = 20.dp, tint = LocalContentColor.current)
-                        if (on) {
-                            Spacer(Modifier.width(8.dp))
-                            Text(s.label, style = PlTheme.typography.labelMedium, maxLines = 1)
+                        // Always composed: the label grows in from the icon (never a clipped first frame).
+                        AnimatedVisibility(
+                            visible = on,
+                            enter = expandHorizontally(labelSpatial, expandFrom = Alignment.Start) + fadeIn(labelFade),
+                            exit = shrinkHorizontally(labelSpatial, shrinkTowards = Alignment.Start) + fadeOut(labelFadeOut),
+                        ) {
+                            Row {
+                                Spacer(Modifier.width(8.dp))
+                                Text(s.label, style = PlTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                 }
@@ -563,8 +584,29 @@ fun DetailScaffold(
     val offset = remember { mutableFloatStateOf(0f) }
     var toolbarExpanded by remember { mutableStateOf(true) }
     val maxCollapse = (headerPx - barPx).coerceAtLeast(0f)
-    val connection = remember(maxCollapse) {
+    val settle = PlTheme.motion.defaultSpatialSpec<Float>()
+    val connection = remember(maxCollapse, settle) {
         object : NestedScrollConnection {
+            /**
+             * After a drag or fling, a half-collapsed header never rests: it goes to the end the fling points at,
+             * or the nearer end (a header part-way implies the page is at its top, so expanding is safe).
+             */
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                val at = -offset.floatValue
+                if (at <= 0.5f || at >= maxCollapse - 0.5f) return Velocity.Zero
+                val v = consumed.y + available.y
+                val end = when {
+                    v < -SETTLE_VELOCITY -> -maxCollapse
+                    v > SETTLE_VELOCITY -> 0f
+                    at > maxCollapse / 2f -> -maxCollapse
+                    else -> 0f
+                }
+                androidx.compose.animation.core.animate(offset.floatValue, end, animationSpec = settle) { value, _ ->
+                    offset.floatValue = value.coerceIn(-maxCollapse, 0f)
+                }
+                return available
+            }
+
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 val dy = available.y
                 if (dy < -1f) toolbarExpanded = false else if (dy > 1f) toolbarExpanded = true
@@ -627,12 +669,17 @@ fun DetailScaffold(
         HorizontalPager(
             state = pager,
             key = { sections.getOrNull(it)?.key ?: it },
-            beyondViewportPageCount = 0,
+            beyondViewportPageCount = 1,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(pagerHeight)
                 .offset { IntOffset(0, (headerPx + offset.floatValue).roundToInt()) },
-        ) { i -> page(sections[i], padding) }
+        ) { i ->
+            // Neighbours are composed ahead (no blank first frame on a swipe); their entrances, reveals and
+            // count-ups wait until the page is settled or being swiped into view.
+            val active by remember(i) { derivedStateOf { pageInView(pager, i) } }
+            CompositionLocalProvider(com.plbox.app.ui.components.LocalPageActive provides active) { page(sections[i], padding) }
+        }
 
         Box(
             Modifier
@@ -668,10 +715,20 @@ fun DetailScaffold(
         )
 
         if (hasToolbar) {
+            val pageSpec = PlTheme.motion.defaultSpatialSpec<Float>()
             SectionToolbar(
                 sections = sections,
-                selected = pager.targetPage.coerceIn(0, sections.lastIndex),
-                onSelect = { scope.launch { pager.animateScrollToPage(it) } },
+                // The pill follows the page (it never runs ahead of a page that hasn't arrived).
+                selected = pager.settledPage.coerceIn(0, sections.lastIndex),
+                onSelect = { target ->
+                    scope.launch {
+                        val from = pager.currentPage
+                        // Two or more pages away: jump next to the target, then glide in, so the pages in between
+                        // never flash past.
+                        if (kotlin.math.abs(target - from) >= 2) pager.scrollToPage(if (target > from) target - 1 else target + 1)
+                        pager.animateScrollToPage(target, animationSpec = pageSpec)
+                    }
+                },
                 expanded = toolbarExpanded,
                 fab = fab,
                 modifier = Modifier
@@ -682,6 +739,16 @@ fun DetailScaffold(
         }
     }
 }
+
+/** True when page [i] is settled or partly in view during a swipe. */
+private fun pageInView(pager: androidx.compose.foundation.pager.PagerState, i: Int): Boolean {
+    if (!pager.isScrollInProgress) return pager.settledPage == i
+    val at = pager.currentPage + pager.currentPageOffsetFraction
+    return kotlin.math.abs(at - i) < 1f
+}
+
+/** Fling speed (px/s) past which a half-collapsed header follows the fling's direction. */
+private const val SETTLE_VELOCITY = 600f
 
 // ---- Compact bars ------------------------------------------------------------------------------
 

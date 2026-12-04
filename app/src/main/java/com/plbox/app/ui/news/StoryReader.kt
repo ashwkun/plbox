@@ -112,6 +112,11 @@ private object Reader {
  * One story in the sheet: loads it ([StoryViewModel]) and shows [StoryReader]. [onLeave] closes the sheet and then
  * runs the navigation it is given (to a club, player, match or the Table).
  */
+
+/** Shared-element origins in the reader: match cards in the body, and the "In this story" chips. */
+internal const val FROM_READER = "reader"
+internal const val FROM_READER_CHIPS = "reader-chips"
+
 @Composable
 internal fun StoryPane(
     request: StoryRequest,
@@ -126,7 +131,7 @@ internal fun StoryPane(
     val load by vm.page.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
     val open: (Story) -> Unit = { s -> (s.pointer() as? StoryLink.Match)?.let { m -> onLeave { nav.openMatch(m.id) } } ?: onOpenStory(s) }
-    StoryReader(request.preview, load, canGoBack, onBack, onLeave, open, onRetry = { vm.page.refresh() }, topInset = topInset)
+    StoryReader(request.preview, load, canGoBack, onBack, onLeave, open, onRetry = { vm.page.refresh() }, topInset = topInset, photoKey = request.photoKey)
 }
 
 /**
@@ -148,6 +153,8 @@ fun StoryReader(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     topInset: Boolean = true,
+    /** The list photo's shared key: the hero takes its flight (A26). */
+    photoKey: Any? = null,
 ) {
     val colors = PlTheme.colors
     val context = LocalContext.current
@@ -176,7 +183,7 @@ fun StoryReader(
                 contentPadding = PaddingValues(bottom = Space.listEnd),
             ) {
                 item("photo", contentType = "photo") {
-                    StoryPhoto(story, canGoBack, onBack, onWatch = { story?.let { web(it.webUrl) } })
+                    StoryPhoto(story, canGoBack, onBack, onWatch = { story?.let { web(it.webUrl) } }, photoKey = photoKey)
                 }
                 if (story != null) {
                     item("head", contentType = "head") { StoryHead(story, Modifier.entrance(0)) }
@@ -207,15 +214,21 @@ private fun placeholder(id: Long, video: Boolean) = Story(
 )
 
 @Composable
-private fun StoryPhoto(story: Story?, canGoBack: Boolean, onBack: () -> Unit, onWatch: () -> Unit) {
+private fun StoryPhoto(story: Story?, canGoBack: Boolean, onBack: () -> Unit, onWatch: () -> Unit, photoKey: Any? = null) {
     val colors = PlTheme.colors
     val shape = RoundedCornerShape(topStart = Radii.card, topEnd = Radii.card)
     val hasPhoto = story?.image != null || story == null || story.title.isEmpty()
     Box(Modifier.fillMaxWidth()) {
         if (hasPhoto) {
             val video = story?.kind == StoryKind.Video
-            Box(Modifier.settle().then(if (video) Modifier.clickable(role = Role.Button, onClickLabel = "Watch", onClick = onWatch) else Modifier)) {
-                NewsImage(story?.image, Modifier.fillMaxWidth(), aspect = 16f / 9f, shape = shape, contentDescription = story?.imageAlt, requestWidth = Reader.PHOTO_PX)
+            // A photo flying in from the list lands as is; otherwise it settles in.
+            Box((if (photoKey == null) Modifier.settle() else Modifier).then(if (video) Modifier.clickable(role = Role.Button, onClickLabel = "Watch", onClick = onWatch) else Modifier)) {
+                NewsImage(
+                    story?.image, Modifier.fillMaxWidth(), aspect = 16f / 9f, shape = shape, contentDescription = story?.imageAlt,
+                    // The list's request width when flying, so both ends draw the same cached bitmap.
+                    requestWidth = if (photoKey != null) NewsSpec.LIST_PX else Reader.PHOTO_PX,
+                    sharedKey = photoKey, handOff = false,
+                )
                 if (video) PlayMedallion(Modifier.align(Alignment.Center), size = 56.dp)
             }
             // Drag handle over the photo.
@@ -352,7 +365,7 @@ private fun Block(
         is StoryBlock.Photo -> b.url?.let { Figure(it, b.caption, modifier) }
         is StoryBlock.Grid -> Grid(b, modifier)
         is StoryBlock.MatchCard -> b.match?.let { m ->
-            ScoreLineRow(m, modifier.then(margin), shape = RoundedCornerShape(Radii.tile), onClick = { onLeave { nav.openMatch(m.id) } })
+            ScoreLineRow(m, modifier.then(margin), shape = RoundedCornerShape(Radii.tile), sharedFrom = FROM_READER, onClick = { onLeave { nav.openMatch(m.id, from = FROM_READER) } })
         }
         is StoryBlock.Article -> b.story?.let { s -> ArticleCard(s, { onOpenStory(s) }, modifier.then(margin)) }
         is StoryBlock.Video -> b.story?.let { s -> VideoCard(s, { web(s.webUrl) }, modifier.then(margin)) }
@@ -489,7 +502,7 @@ private fun InThisStory(page: StoryPage, onLeave: (() -> Unit) -> Unit, modifier
         Text("In this story", style = PlTheme.typography.titleMedium, color = colors.onSurface, modifier = Modifier.semantics { heading() })
         FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             page.matches.forEach { m: Match ->
-                Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) { ScoreBugMini(m, onClick = { onLeave { nav.openMatch(m.id) } }) }
+                Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) { ScoreBugMini(m, onClick = { onLeave { nav.openMatch(m.id, from = FROM_READER_CHIPS) } }, sharedFrom = FROM_READER_CHIPS) }
             }
             clubs.forEach { c ->
                 AssistChip(

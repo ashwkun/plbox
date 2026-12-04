@@ -139,9 +139,11 @@ private fun Modifier.stripes(onFill: Color): Modifier = drawBehind {
 }
 
 /**
- * The lower-third name plate (design.md 4.1): a 34 dp Pill in the scrim colour at 88 % (near-black in both
- * themes, so it never reads as purple on a club panel), a 3 dp [ring] bar inset 6 dp at the leading edge,
- * [text] in labelLarge white (autosize 15 → 11), an optional [value] in scoreS volt and a trailing [glyph].
+ * The lower-third name plate (design.md 4.1): a 34 dp plate in the scrim colour (near-black in both themes, so it
+ * never reads as purple on a club panel) at 96 % with a 1 dp onInk-10 % stroke, so stripes and halos never show
+ * through. The leading edge is square-ish (4 dp) and carries the [ring] bar flush and full height (4 dp wide); the
+ * trailing end is a pill. A ring colour below 3:1 against the plate (navy, black, claret) is replaced by white.
+ * [text] in labelLarge white (autosize 15 → 10), an optional [value] in scoreS volt and a trailing [glyph].
  * Overlap it 24–28 dp onto a cut-out's shoulders.
  */
 @Composable
@@ -153,18 +155,19 @@ fun LowerThirdPlate(
     glyph: (@Composable () -> Unit)? = null,
 ) {
     val colors = PlTheme.colors
-    val pill = RoundedCornerShape(50)
+    val plate = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 17.dp, bottomEnd = 17.dp)
+    val bg = colors.scrim
+    val bar = if (com.plbox.app.ui.theme.ClubColors.contrast(ring, bg) < 3.0) Color.White else ring
     Row(
         modifier
             .height(34.dp)
-            .clip(pill)
-            .background(colors.scrim.copy(alpha = 0.88f))
+            .clip(plate)
+            .background(bg.copy(alpha = 0.96f))
+            .border(1.dp, colors.onInk.copy(alpha = 0.10f), plate)
             .drawBehind {
-                val inset = 6.dp.toPx()
-                val w = 3.dp.toPx()
-                drawRoundRect(ring, topLeft = Offset(inset, inset), size = Size(w, size.height - inset * 2), cornerRadius = CornerRadius(w / 2))
+                drawRect(bar, topLeft = Offset.Zero, size = Size(4.dp.toPx(), size.height))
             }
-            .padding(start = 16.dp, end = 14.dp),
+            .padding(start = 12.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -172,7 +175,7 @@ fun LowerThirdPlate(
             text,
             modifier = Modifier.weight(1f, fill = false),
             style = PlTheme.typography.labelLarge,
-            min = 11.sp,
+            min = 10.sp,
             color = Color.White,
         )
         if (value != null) Text(value, style = PlType.scoreS, color = colors.volt)

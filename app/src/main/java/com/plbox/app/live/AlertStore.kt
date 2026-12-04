@@ -32,6 +32,11 @@ class AlertStore(context: Context) {
     }
 
     companion object {
+        /** Forget every match (a debug replay stepped back in time). */
+        fun clear(context: Context) {
+            context.getSharedPreferences("match_alerts", Context.MODE_PRIVATE).edit().clear().apply()
+        }
+
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     }
 }

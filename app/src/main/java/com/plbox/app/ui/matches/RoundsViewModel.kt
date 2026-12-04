@@ -6,6 +6,7 @@ import com.plbox.app.data.Highlights
 import com.plbox.app.data.Round
 import com.plbox.app.data.RoundPage
 import com.plbox.app.data.Rounds
+import com.plbox.app.data.freshen
 import com.plbox.app.model.AppClock
 import com.plbox.app.model.EventKind
 import com.plbox.app.model.Half
@@ -55,6 +56,10 @@ data class PageLive(
  * fresh (every matchweek with a match on its dates, polled 20 s while live), and the league-wide highlights query.
  */
 class RoundsViewModel(private val app: PlboxApp) : FeedViewModel() {
+    /** Per-round list positions, kept across a visit to a match (A17). */
+    val lists = HashMap<Int, androidx.compose.foundation.lazy.LazyListState>()
+    /** Rounds whose opening scroll and entrance have played. */
+    val opened = HashSet<Int>()
     private val focus = MutableStateFlow<Int?>(null)
     /** The round in focus; null until the season is known (then the default). */
     val focused: StateFlow<Int?> = focus
@@ -100,7 +105,8 @@ class RoundsViewModel(private val app: PlboxApp) : FeedViewModel() {
             .flatten()
             .map { m -> if (!m.tbc && m.state == MatchState.Scheduled && s.placeholders[m.matchweek] == m.kickoff) m.copy(tbc = true) else m }
             .associateBy { it.id }
-        val onPage = (p.matches + p.moved).map { fresh[it.id] ?: it }
+        val onPage = league.freshen((p.matches + p.moved).map { fresh[it.id] ?: it }, force)
+            .map { m -> if (!m.tbc && m.state == MatchState.Scheduled && s.placeholders[m.matchweek] == m.kickoff) m.copy(tbc = true) else m }
         val now = AppClock.now()
         val moments = onPage.filter { it.isLive }.map { m ->
             async { runCatching { moment(m, league.events(m)) }.getOrNull()?.let { m.id to it } }
@@ -108,7 +114,7 @@ class RoundsViewModel(private val app: PlboxApp) : FeedViewModel() {
         val lineups = onPage.filter { it.state == MatchState.Scheduled && Duration.between(now, it.kickoff) < LINEUPS_WINDOW && it.kickoff.isAfter(now.minus(Duration.ofHours(1))) }.map { m ->
             async { runCatching { league.lineups(m) }.getOrNull()?.takeIf { (h, a) -> h != null || a != null }?.let { m.id } }
         }
-        PageLive(n, fresh, moments.awaitAll().filterNotNull().toMap(), lineups.awaitAll().filterNotNull().toSet())
+        PageLive(n, fresh + onPage.associateBy { it.id }, moments.awaitAll().filterNotNull().toMap(), lineups.awaitAll().filterNotNull().toSet())
     }
 
     companion object {
@@ -131,7 +137,7 @@ class RoundsViewModel(private val app: PlboxApp) : FeedViewModel() {
                 e.isGoal -> "Goal"
                 else -> "Red card"
             }
-            val who = e.player?.surname?.takeIf { it.isNotBlank() }
+            val who = com.plbox.app.live.AlertCopy.player(e.player)?.takeIf { it.isNotBlank() }
             return listOfNotNull(what, listOfNotNull(who, e.label).joinToString(" ")).joinToString(" · ")
         }
     }

@@ -51,6 +51,8 @@ object SharedKeys {
     fun player(playerId: String, from: String?) = from?.let { "player:$it:$playerId" }
     /** A news photo → the story sheet photo. */
     fun newsPhoto(id: Long, from: String?) = from?.let { "news:$it:$id" }
+    /** The top-bar search button ↔ the Search screen's field (only one root bar is on screen at a time). */
+    const val SEARCH = "search"
 }
 
 /**

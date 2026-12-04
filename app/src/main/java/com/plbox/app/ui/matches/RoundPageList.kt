@@ -28,8 +28,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.plbox.app.ui.nav.sharedScoreBug
+import com.plbox.app.ui.components.Entrance
+import com.plbox.app.ui.components.rememberEntrance
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
@@ -66,6 +70,9 @@ import java.time.LocalDate
 
 /** Shared-element origin of the Matches rows (see `SharedKeys`). */
 internal const val FROM_MATCHES = "matches"
+/** Origins for the round's "biggest win" tile and its moved-match rows (A7). */
+internal const val FROM_MW_NUMBERS = "matches-numbers"
+internal const val FROM_MOVED = "matches-moved"
 
 /** What "My clubs" shows when the page has none of them: the next one and its round. */
 data class NextForMine(val clubName: String?, val date: LocalDate?, val round: Int?)
@@ -94,14 +101,26 @@ fun RoundPageList(
 ) {
     val settings = LocalSettings.current
     val today = remember(now) { Format.date(now) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // Room added after the last row so the opening group's header can reach the top even when it is the page's
+    // last group (live2: "Today · 1 live" is the last day of the round).
+    var tail by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val opening = remember(view?.number, view != null) { view?.openingGroup(today) ?: 0 }
     // Opening position (content.md 5.1), once per page: scroll so the group's day header is at the top.
     LaunchedEffect(view != null) {
         if (view == null || opened) return@LaunchedEffect
         onOpened()
-        val g = view.openingGroup(today)
+        val g = opening
         if (g > 0 && state.firstVisibleItemIndex == 0) {
             val index = itemIndexOfGroup(view, g)
             state.scrollToItem(index)
+            androidx.compose.runtime.withFrameNanos { }
+            val at = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.offset ?: 0
+            if (at > 0) {
+                tail = at
+                androidx.compose.runtime.withFrameNanos { }
+                state.scrollToItem(index)
+            }
         }
     }
     LazyColumn(Modifier.fillMaxSize().testTag("round-${view?.number ?: 0}"), state = state, contentPadding = contentPadding) {
@@ -110,8 +129,9 @@ fun RoundPageList(
                 ErrorCard(error, onRetry, Modifier.padding(horizontal = Space.screen, vertical = Space.l))
             }
             view == null -> skeleton()
-            else -> page(view, live, highlights, filter, settings, now, today, mineNext, onGoTo, onShowAll)
+            else -> page(view, live, highlights, filter, settings, now, today, mineNext, onGoTo, onShowAll, opening)
         }
+        if (tail > 0) item(key = "tail", contentType = "tail") { Spacer(Modifier.height(with(density) { tail.toDp() })) }
     }
 }
 
@@ -129,7 +149,11 @@ private fun LazyListScope.page(
     mineNext: NextForMine?,
     onGoTo: (Int) -> Unit,
     onShowAll: () -> Unit,
+    opening: Int = 0,
 ) {
+    // The entrance (components/Entrance.kt) starts at the opening group (the one scrolled to the top) and steps
+    // one order per group after it; groups above the opening one are simply there.
+    fun orderFor(g: Int) = (g - opening).coerceAtLeast(0)
     item(key = "summary", contentType = "summary") {
         RoundSummary(view, now, Modifier.animateItem())
     }
@@ -141,11 +165,11 @@ private fun LazyListScope.page(
     }
     view.groups.forEachIndexed { g, group ->
         item(key = "day-${group.date}", contentType = "day") {
-            val reveal = rememberReveal(delayMs = (g * 50).coerceAtMost(200), key = "mw${view.number}-g$g")
-            DayHeader(group, today, Modifier.animateItem().revealed(reveal.value))
+            val reveal = rememberEntrance(orderFor(g), play = g >= opening, step = 40L, key = "mw${view.number}-g$g")
+            DayHeader(group, today, Modifier.animateItem().revealed { reveal })
         }
         itemsIndexed(group.matches, key = { _, m -> m.id }, contentType = { _, _ -> "match" }) { i, m ->
-            val reveal = rememberReveal(delayMs = (g * 50).coerceAtMost(200), key = "mw${view.number}-g$g")
+            val reveal = rememberEntrance(orderFor(g), play = g >= opening, step = 40L, key = "mw${view.number}-g$g")
             val watched = settings.alertsOn(m)
             ScoreLineRow(
                 match = m,
@@ -153,11 +177,12 @@ private fun LazyListScope.page(
                     .animateItem()
                     .padding(horizontal = Space.screen)
                     .padding(top = if (i == 0) 0.dp else Space.groupGap)
-                    .revealed(reveal.value),
+                    .revealed { reveal },
                 shape = groupShape(i, group.matches.size),
                 sharedFrom = FROM_MATCHES,
-                tag = tagFor(m, view.number, live, highlights),
-                subLine = subLineFor(m, now, watched, live?.moments?.get(m.id)),
+                tag = tagFor(m, view.number, live),
+                subLine = subLineFor(m, now, watched, live?.moments?.get(m.id)) ?: if (m.state == MatchState.FullTime && !m.abandoned) "FT" else null,
+                highlights = m.isFinished && m.id in highlights,
             )
         }
     }
@@ -201,22 +226,26 @@ private fun LazyListScope.page(
     }
     if (view.complete && filter == MatchFilter.All) {
         item(key = "table-after", contentType = "footer") {
-            TableAfterLink(view.number, Modifier.animateItem().padding(top = Space.xxl))
+            val last = view.all.filter { it.isFinished }.maxOfOrNull { it.kickoff }
+            TableAfterLink(view.number, last?.let { "Table after ${Format.shortDate(it)}" } ?: "Table after matchweek ${view.number}", Modifier.animateItem().padding(top = Space.xxl))
         }
     }
 }
 
-/** First-load entrance: fade and rise 16 dp, driven by [p] (0 → 1, once). */
-private fun Modifier.revealed(p: Float): Modifier = graphicsLayer {
-    alpha = p
-    translationY = (1f - p) * 16.dp.toPx()
+/** First-load entrance: fade and rise 16 dp, driven by [p] (the shared [Entrance]), read in the layer phase only. */
+private fun Modifier.revealed(p: () -> Entrance): Modifier = graphicsLayer {
+    val e = p()
+    alpha = e.alpha
+    translationY = (1f - e.progress) * 16.dp.toPx()
 }
 
-/** Row tag (content.md 5.1): "MW 29" when filed elsewhere, "XI" once a line-up is out, "Highlights" after FT. */
-private fun tagFor(m: Match, page: Int, live: PageLive?, highlights: Set<String>): String? = when {
+/**
+ * Row tag (content.md 5.1): "MW 29" when filed elsewhere, "XI" once a line-up is out. Highlights are a trailing
+ * play glyph on the row, not a tag.
+ */
+private fun tagFor(m: Match, page: Int, live: PageLive?): String? = when {
     m.matchweek != page -> "MW ${m.matchweek}"
     m.state == MatchState.Scheduled && live?.lineups?.contains(m.id) == true -> "XI"
-    m.isFinished && m.id in highlights -> "Highlights"
     else -> null
 }
 
@@ -325,12 +354,15 @@ private fun NumbersStrip(view: PageView) {
             )
         }
         val big = s.biggestWin
-        NumberTile(Modifier.weight(1f), onClick = big?.let { m -> { nav.openMatch(m.id) } }) {
+        NumberTile(Modifier.weight(1f), onClick = big?.let { m -> { nav.openMatch(m.id, from = FROM_MW_NUMBERS) } }) {
             if (big != null) {
                 Row(Modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    ClubCrest(big.home.club, 20.dp, clickable = false, contentDescription = null)
-                    Text(Format.score(big).orEmpty(), style = PlType.scoreM, color = colors.onSurface, maxLines = 1, softWrap = false)
-                    ClubCrest(big.away.club, 20.dp, clickable = false, contentDescription = null)
+                    ClubCrest(big.home.club, 20.dp, clickable = false, contentDescription = null, sharedKey = com.plbox.app.ui.nav.SharedKeys.matchCrest(big.id, true, FROM_MW_NUMBERS))
+                    Text(
+                        Format.score(big).orEmpty(), style = PlType.scoreM, color = colors.onSurface, maxLines = 1, softWrap = false,
+                        modifier = Modifier.sharedScoreBug(com.plbox.app.ui.nav.SharedKeys.scoreBug(big.id, FROM_MW_NUMBERS)),
+                    )
+                    ClubCrest(big.away.club, 20.dp, clickable = false, contentDescription = null, sharedKey = com.plbox.app.ui.nav.SharedKeys.matchCrest(big.id, false, FROM_MW_NUMBERS))
                 }
                 Text("biggest win", style = PlTheme.typography.labelSmall, color = colors.caption, maxLines = 1)
             } else {
@@ -406,14 +438,14 @@ private fun MovedRow(m: Match, shape: androidx.compose.ui.graphics.Shape, modifi
             .heightIn(min = 56.dp)
             .clip(shape)
             .background(colors.card)
-            .clickable { nav.openMatch(m.id) }
+            .clickable { nav.openMatch(m.id, from = FROM_MOVED) }
             .testTag("match-row")
             .padding(horizontal = Space.l, vertical = Space.s),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
-        ClubCrest(m.home.club, 20.dp, clickable = false, contentDescription = null)
-        ClubCrest(m.away.club, 20.dp, clickable = false, contentDescription = null)
+        ClubCrest(m.home.club, 20.dp, clickable = false, contentDescription = null, sharedKey = com.plbox.app.ui.nav.SharedKeys.matchCrest(m.id, true, FROM_MOVED))
+        ClubCrest(m.away.club, 20.dp, clickable = false, contentDescription = null, sharedKey = com.plbox.app.ui.nav.SharedKeys.matchCrest(m.id, false, FROM_MOVED))
         Column(Modifier.weight(1f).padding(start = Space.xs)) {
             Text("${m.home.club.shortName} v ${m.away.club.shortName}", style = PlTheme.typography.bodyMedium, color = colors.onSurface, maxLines = 1)
             Text(line, style = PlTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1)
@@ -422,9 +454,9 @@ private fun MovedRow(m: Match, shape: androidx.compose.ui.graphics.Shape, modifi
     }
 }
 
-/** Past pages: "Table after matchweek 13" → the time machine (design.md 3.2). */
+/** Past pages: "Table after Thu 3 Dec" (the round's last match day) → the time machine (design.md 3.2). */
 @Composable
-private fun TableAfterLink(n: Int, modifier: Modifier = Modifier) {
+private fun TableAfterLink(n: Int, label: String, modifier: Modifier = Modifier) {
     val colors = PlTheme.colors
     val nav = LocalNavigator.current
     Row(
@@ -441,7 +473,7 @@ private fun TableAfterLink(n: Int, modifier: Modifier = Modifier) {
     ) {
         PlIcon(PlIcons.history, null, size = 20.dp, tint = colors.onSurfaceVariant)
         Spacer(Modifier.width(Space.m))
-        Text("Table after matchweek $n", style = PlTheme.typography.labelLarge, color = colors.onSurface, modifier = Modifier.weight(1f))
+        Text(label, style = PlTheme.typography.labelLarge, color = colors.onSurface, modifier = Modifier.weight(1f))
         PlIcon(PlIcons.chevronRight, null, size = 20.dp, tint = colors.onSurfaceVariant)
     }
 }

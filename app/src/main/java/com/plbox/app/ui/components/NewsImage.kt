@@ -52,12 +52,41 @@ fun NewsImage(
     contentDescription: String? = null,
     requestWidth: Int? = null,
     sharedKey: Any? = null,
+    /**
+     * True for a list photo: while the story sheet shows its story ([LocalPhotoInSheet]) the photo leaves its card
+     * and flies into the reader's hero (and back on close). False for the reader's own hero.
+     */
+    handOff: Boolean = true,
 ) {
+    val inSheet = LocalPhotoInSheet.current
+    if (sharedKey != null && handOff && com.plbox.app.ui.nav.LocalSharedTransitionScope.current != null) {
+        // The card keeps its size; only the photo goes.
+        androidx.compose.foundation.layout.Box(modifier.aspectRatio(aspect)) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !inSheet(sharedKey),
+                enter = androidx.compose.animation.fadeIn(PlTheme.motion.fastEffectsSpec()),
+                exit = androidx.compose.animation.fadeOut(PlTheme.motion.fastEffectsSpec()),
+            ) {
+                NewsPhoto(url, Modifier.fillMaxSize().sharedElement(sharedKey, animatedScope = this, clip = shape), aspect, shape, contentDescription, requestWidth)
+            }
+        }
+        return
+    }
+    NewsPhoto(url, modifier.sharedElement(sharedKey, clip = shape), aspect, shape, contentDescription, requestWidth)
+}
+
+/**
+ * Whether the story sheet is showing the photo with this shared key (the shell provides it from its story sheet),
+ * so the list's copy hands over to the reader's hero.
+ */
+val LocalPhotoInSheet = androidx.compose.runtime.compositionLocalOf<(Any) -> Boolean> { { false } }
+
+@Composable
+private fun NewsPhoto(url: String?, modifier: Modifier, aspect: Float, shape: Shape, contentDescription: String?, requestWidth: Int?) {
     val colors = PlTheme.colors
     var failed by remember(url) { mutableStateOf(false) }
     BoxWithConstraints(
         modifier
-            .sharedElement(sharedKey, clip = shape)
             .aspectRatio(aspect)
             .clip(shape)
             .background(if (url == null || failed) colors.ink else colors.well),
@@ -82,13 +111,25 @@ fun NewsImage(
     }
 }
 
-/** The photo scrim (1.1): ink 0 → 88 % bottom-up over the lower 60 %. Draw it over a [NewsImage] before text. */
+/** Ink #160A33 in both themes: the photo scrim is part of the photo, not of the theme. */
+val PhotoScrimInk = androidx.compose.ui.graphics.Color(0xFF160A33)
+
+/**
+ * The photo scrim (1.1, A9): ink #160A33 from 0 at 40 % of the height to 88 % at the bottom, at least 75 % over the
+ * whole title band (the lower 40 %, where titles must sit). Draw it over a [NewsImage] before text; only photo
+ * articles carry titles over their picture (video stills have their own lettering: their titles go below).
+ */
 @Composable
 fun PhotoScrim(modifier: Modifier = Modifier) {
-    val ink = PlTheme.colors.scrim
+    val ink = PhotoScrimInk
     androidx.compose.foundation.layout.Box(
         modifier.background(
-            Brush.verticalGradient(0f to ink.copy(alpha = 0f), 0.4f to ink.copy(alpha = 0f), 1f to ink.copy(alpha = 0.88f)),
+            Brush.verticalGradient(
+                0f to ink.copy(alpha = 0f),
+                0.4f to ink.copy(alpha = 0f),
+                0.58f to ink.copy(alpha = 0.75f),
+                1f to ink.copy(alpha = 0.88f),
+            ),
         ),
     )
 }

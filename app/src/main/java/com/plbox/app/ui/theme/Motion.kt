@@ -54,15 +54,45 @@ object PlMotion {
 }
 
 /**
+ * The system animator duration scale (A23), live: the shell provides [rememberMotionScale]'s value, which a
+ * ContentObserver keeps current while the app runs. Delays and timers (staggers, reveals) multiply by it; 0 means
+ * reduced motion. Null outside the shell: [motionScale] then reads the setting once.
+ */
+val LocalMotionScale = androidx.compose.runtime.compositionLocalOf<Float?> { null }
+
+private fun readMotionScale(context: android.content.Context): Float =
+    runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }.getOrDefault(1f)
+
+/** The animator duration scale, updated by a ContentObserver while composed. Provide it as [LocalMotionScale]. */
+@Composable
+fun rememberMotionScale(): androidx.compose.runtime.State<Float> {
+    val context = LocalContext.current
+    val state = remember(context) { androidx.compose.runtime.mutableFloatStateOf(readMotionScale(context)) }
+    androidx.compose.runtime.DisposableEffect(context) {
+        val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                state.floatValue = readMotionScale(context)
+            }
+        }
+        runCatching {
+            context.contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer)
+        }
+        onDispose { runCatching { context.contentResolver.unregisterContentObserver(observer) } }
+    }
+    return state
+}
+
+/** The current animator duration scale ([LocalMotionScale], or the setting read once outside the shell). */
+@Composable
+fun motionScale(): Float {
+    LocalMotionScale.current?.let { return it }
+    val context = LocalContext.current
+    return remember(context) { readMotionScale(context) }
+}
+
+/**
  * True when the system animator duration scale is 0 ("Remove animations"). Then: no rotation,
  * pulse or celebration; wavy indicators draw flat; transitions become cuts.
  */
 @Composable
-fun rememberReducedMotion(): Boolean {
-    val context = LocalContext.current
-    return remember(context) {
-        runCatching {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        }.getOrDefault(false)
-    }
-}
+fun rememberReducedMotion(): Boolean = motionScale() == 0f

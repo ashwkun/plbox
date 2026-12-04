@@ -219,14 +219,14 @@ class Fpl internal constructor(
         @Volatile private var shared: Fpl? = null
 
         /**
-         * The process-wide client for [http] (its cache outlives screens and replay scenes; FPL is never replayed).
+         * The process-wide client for [http] (its cache outlives screens and replay scenes, which all share one FPL snapshot).
          * A new HTTP client (a new Application in tests) gets a new instance.
          */
         fun get(http: OkHttpClient): Fpl = shared?.takeIf { it.http === http }
             ?: synchronized(this) { shared?.takeIf { it.http === http } ?: Fpl(http).also { shared = it } }
 
         private val transfer = Regex("has joined|loan|permanently|left the club", RegexOption.IGNORE_CASE)
-        fun isTransfer(news: String): Boolean = transfer.containsMatchIn(news)
+        fun isTransfer(news: String): Boolean = transfer.containsMatchIn(news) || isDeparture(news)
 
         internal fun parseBoot(dto: BootDto, now: Instant): Boot {
             val players = dto.elements.mapNotNull { e ->

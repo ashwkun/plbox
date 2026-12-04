@@ -18,6 +18,17 @@ import com.plbox.app.data.Prefs
 import com.plbox.app.data.Replay
 import com.plbox.app.data.pl.PlApi
 import com.plbox.app.live.ScheduleWorker
+import android.os.SystemClock
+import android.util.Log
+import com.plbox.app.live.AlertStore
+import com.plbox.app.model.AppClock
+import com.plbox.app.ui.Reload
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -44,11 +55,49 @@ class PlboxApp : Application(), SingletonImageLoader.Factory {
 
     private fun newLeague() = League(PlApi(http), store = if (replay.scene == null) disk else null)
 
-    /** Play a recorded scene (debug), or go back to live data with null. */
+    /**
+     * Play a recorded scene (debug), or go back to live data with null. In order: pin [AppClock] to the scene
+     * ([Replay.play]), replace the League (empty caches), forget alert state if this scene is earlier than the
+     * previous one or than live data (else the engine would see goals vanish: "Goal ruled out"), then reload every
+     * live screen ([Reload]). Logs `plbox: scene ready: <scene>` once those reloads and their network calls have
+     * settled (ci/capture.sh waits for it).
+     */
     fun replay(scene: String?): Boolean {
+        // The previous scene's moment (live: now). Replaying the same scene again is not a step back.
+        val was = replay.recordedAt ?: AppClock.now()
         if (!replay.play(scene)) return false
         _league = newLeague()
+        if (replay.recordedAt?.isBefore(was) == true) forgetAlerts()
+        Reload.all()
+        announceReady(scene ?: "off")
         return true
+    }
+
+    /** A replay stepped back in time: alert memory, fixture marks and posted notifications belong to the future. */
+    private fun forgetAlerts() {
+        AlertStore.clear(this)
+        getSharedPreferences("fixture_marks", MODE_PRIVATE).edit().clear().apply()
+        runCatching { getSystemService(NotificationManager::class.java).cancelAll() }
+    }
+
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Volatile private var ready: Job? = null
+
+    private fun announceReady(scene: String) {
+        ready?.cancel()
+        ready = background.launch {
+            delay(300)
+            val deadline = SystemClock.uptimeMillis() + 30_000
+            var quietSince = SystemClock.uptimeMillis()
+            while (SystemClock.uptimeMillis() < deadline) {
+                val d = http.dispatcher
+                val now = SystemClock.uptimeMillis()
+                if (Reload.busy || d.runningCallsCount() + d.queuedCallsCount() > 0) quietSince = now
+                else if (now - quietSince >= 800) break
+                delay(100)
+            }
+            Log.i("plbox", "scene ready: $scene")
+        }
     }
     val prefs: Prefs by lazy { Prefs(this) }
 

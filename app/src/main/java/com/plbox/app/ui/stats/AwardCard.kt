@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -87,18 +88,21 @@ fun AwardCard(awards: MonthAwards, from: String, modifier: Modifier = Modifier, 
     ) {
         val fill = Color(palette.field)
         val stripH = if (manager != null) AwardCardSpec.strip else 0.dp
-        // The cut-out sits on the strip (or the bottom edge), bottom-right, on its Arch halo.
+        // The cut-out (size L, full opacity: no placeholder crossfade) stands bottom-flush on the field's lower edge
+        // (the manager strip, or the card's bottom), right-aligned, on its Arch halo (A36).
         PlayerCutout(
             playerId = p.id,
-            size = if (manager != null) CutoutSize.L else CutoutSize.XL,
+            size = CutoutSize.L,
             name = p.name,
             shirt = p.shirt,
             clickable = false,
             sharedFrom = from,
             clubId = p.clubId,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = stripH),
+            crossfadeMs = 0,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = stripH),
         )
-        Column(Modifier.fillMaxSize().padding(start = 16.dp, top = 14.dp, end = 112.dp, bottom = stripH + 12.dp)) {
+        // The text column takes at most 60 % of the card, so it never runs under the cut-out.
+        Column(Modifier.fillMaxHeight().fillMaxWidth(0.6f).padding(start = 16.dp, top = 14.dp, bottom = stripH + 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(28.dp).background(PlTheme.colors.volt, PlTheme.shapes.award), contentAlignment = Alignment.Center) {
                     PlIcon(PlIcons.trophy, null, size = 16.dp, tint = PlTheme.colors.onVolt)

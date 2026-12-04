@@ -56,12 +56,16 @@ import kotlin.math.max
 @Composable
 fun rememberReveal(delayMs: Int = 0, key: Any? = Unit): State<Float> {
     val reduced = rememberReducedMotion()
+    val scale = com.plbox.app.ui.theme.motionScale()
     var done by rememberSaveable(key) { mutableStateOf(reduced) }
     val p = remember(key) { Animatable(if (done) 1f else 0f) }
     val spec = PlTheme.motion.defaultSpatialSpec<Float>()
+    // Off-screen pager pages wait until they are in view (LocalPageActive).
+    val active = androidx.compose.runtime.rememberUpdatedState(LocalPageActive.current)
     LaunchedEffect(key) {
         if (done) return@LaunchedEffect
-        if (delayMs > 0) delay(delayMs.toLong())
+        awaitActive(active)
+        if (delayMs > 0) delay((delayMs * scale).toLong())
         p.animateTo(1f, spec)
         done = true
     }
@@ -75,10 +79,14 @@ fun rememberReveal(delayMs: Int = 0, key: Any? = Unit): State<Float> {
 @Composable
 fun StatBar(fraction: Float, color: Color, modifier: Modifier = Modifier, height: Dp = 4.dp, track: Color = Color.Transparent, index: Int = 0) {
     val reveal = rememberReveal(index * PlMotion.STAT_BAR_STAGGER_MS)
+    // After the first reveal, a new value glides to its length (defaultSpatial) instead of jumping.
+    val target = fraction.coerceIn(0f, 1f)
+    val glide = androidx.compose.animation.core.animateFloatAsState(target, PlTheme.motion.defaultSpatialSpec(), label = "statBar")
     Canvas(modifier.fillMaxWidth().height(height).clearAndSetSemantics { }) {
         val r = CornerRadius(size.height / 2)
         if (track != Color.Transparent) drawRoundRect(track, cornerRadius = r)
-        val w = size.width * fraction.coerceIn(0f, 1f) * reveal.value
+        val f = if (reveal.value < 1f) target * reveal.value else glide.value.coerceIn(0f, 1f)
+        val w = size.width * f
         if (w > 0f) drawRoundRect(color, size = Size(max(w, size.height), size.height), cornerRadius = r)
     }
 }
@@ -169,8 +177,12 @@ fun CountUpNumber(
     val reduced = rememberReducedMotion()
     var counted by rememberSaveable { mutableStateOf(reduced) }
     val shown = remember { Animatable(if (counted) value.toFloat() else 0f) }
+    // MotionScheme effects spec (no overshoot: a count never passes its value); waits for its page to be in view.
+    val spec = PlTheme.motion.slowEffectsSpec<Float>()
+    val active = androidx.compose.runtime.rememberUpdatedState(LocalPageActive.current)
     LaunchedEffect(value) {
-        if (reduced) shown.snapTo(value.toFloat()) else shown.animateTo(value.toFloat(), tween(PlMotion.COUNT_UP_MS, easing = FastOutSlowInEasing))
+        if (!counted) awaitActive(active)
+        if (reduced) shown.snapTo(value.toFloat()) else shown.animateTo(value.toFloat(), spec)
         counted = true
     }
     val final = format(value)

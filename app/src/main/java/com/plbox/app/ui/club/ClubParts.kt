@@ -112,7 +112,8 @@ fun Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = PlTheme.
 /** One supporting line on a card (bodyMedium); [strong] for the line that carries the answer. */
 @Composable
 fun CardLine(text: String, modifier: Modifier = Modifier, strong: Boolean = false, color: Color = if (strong) PlTheme.colors.onSurface else PlTheme.colors.onSurfaceVariant) {
-    Text(
+    // A TableImpact line ("Up to 8th ▲3 · 19 pts") colours its arrow win/loss (A31); other lines have none.
+    com.plbox.app.ui.components.TableImpactText(
         text,
         style = if (strong) PlTheme.typography.titleSmall else PlTheme.typography.bodyMedium,
         color = color,

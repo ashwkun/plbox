@@ -50,6 +50,7 @@ import com.plbox.app.model.Zone
 import com.plbox.app.ui.Format
 import com.plbox.app.ui.components.BellToggle
 import com.plbox.app.ui.components.ClubCrest
+import com.plbox.app.ui.components.TableRowCompact
 import com.plbox.app.ui.components.FormPills
 import com.plbox.app.ui.components.LiveDot
 import com.plbox.app.ui.components.RollingNumber
@@ -110,102 +111,50 @@ fun TableRowItem(
             .background(bg)
             .drawBehind { edge?.let { drawRect(it, Offset.Zero, Size(3.dp.toPx(), size.height)) } },
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(60.dp)
+        // The shared compact row (A18) at 60 dp, the zone bar and leader badge switched on; this Column draws the
+        // tint and edge bar so they run under the expanded part too.
+        TableRowCompact(
+            position = line.label,
+            club = line.club,
+            movement = line.movement,
+            played = line.record.played,
+            goalDifference = line.record.goalDifference,
+            points = line.record.points,
+            height = 60.dp,
+            form = if (line.playing == null && split == Split.Overall) line.form else emptyList(),
+            followed = followed,
+            decorate = false,
+            leader = showLeader,
+            zone = zoneColor,
+            crestKey = SharedKeys.clubCrest(line.club.id, FROM_TABLE),
+            crestFrom = FROM_TABLE,
+            crestClickable = true,
+            nameTrailing = if (line.playing != null) ({ LiveDot(Modifier.padding(start = 6.dp), size = 6.dp) }) else null,
+            under = when {
+                line.playing != null -> ({ PlayingChip(line.playing, line.club.id) })
+                split != Split.Overall -> ({
+                    Text(
+                        "${line.record.won}-${line.record.drawn}-${line.record.lost}",
+                        style = PlTheme.typography.labelMedium,
+                        color = colors.caption,
+                    )
+                })
+                else -> null
+            },
+            modifier = Modifier
                 .clickable(onClickLabel = if (expanded) "Collapse" else "Expand", onClick = onToggle)
                 .semantics(mergeDescendants = true) {
                     contentDescription = description
                     stateDescription = if (expanded) "Expanded" else "Collapsed"
                 }
                 .testTag("table-row"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.size(4.dp, 28.dp).clip(RoundedCornerShape(2.dp)).background(zoneColor))
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
-                if (showLeader) {
-                    Box(Modifier.requiredSize(28.dp).background(colors.volt, PlTheme.shapes.numberOne), contentAlignment = Alignment.Center) {
-                        Text(line.label, style = PlType.scoreXS, color = colors.onVolt)
-                    }
-                } else {
-                    Text(line.label, style = PlType.scoreXS, color = colors.onSurface, maxLines = 1, softWrap = false)
-                }
-            }
-            Movement(line.movement, Modifier.width(16.dp))
-            Spacer(Modifier.width(8.dp))
-            ClubCrest(line.club, 24.dp, sharedFrom = FROM_TABLE, sharedKey = SharedKeys.clubCrest(line.club.id, FROM_TABLE))
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AutoName(
-                        line.club.shortName,
-                        Modifier.weight(1f, fill = false),
-                        style = PlTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.onSurface,
-                    )
-                    if (line.playing != null) LiveDot(Modifier.padding(start = 6.dp), size = 6.dp)
-                }
-                when {
-                    line.playing != null -> PlayingChip(line.playing, line.club.id)
-                    split != Split.Overall -> Text(
-                        "${line.record.won}-${line.record.drawn}-${line.record.lost}",
-                        style = PlTheme.typography.labelMedium,
-                        color = colors.caption,
-                    )
-                    line.form.isNotEmpty() -> FormPills(line.form, size = 16.dp)
-                }
-            }
-            Text("${line.record.played}", style = PlType.scoreXS, color = colors.caption, textAlign = TextAlign.End, modifier = Modifier.width(24.dp))
-            Text(
-                Format.signed(line.record.goalDifference),
-                style = PlType.scoreXS,
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.End,
-                modifier = Modifier.width(36.dp),
-            )
-            Box(Modifier.width(36.dp), contentAlignment = Alignment.CenterEnd) {
-                RollingNumber(line.record.points, PlType.scoreM, color = colors.onSurface)
-            }
-            Spacer(Modifier.width(12.dp))
-        }
+        )
         AnimatedVisibility(
             visible = expanded,
             enter = expandVertically(PlTheme.motion.defaultSpatialSpec()) + fadeIn(PlTheme.motion.defaultEffectsSpec()),
             exit = shrinkVertically(PlTheme.motion.fastSpatialSpec()) + fadeOut(PlTheme.motion.fastEffectsSpec()),
         ) {
             Expanded(line)
-        }
-    }
-}
-
-/** ▲ / ▼ in win / loss colour with the places moved under it, or a draw-colour dot for no change. */
-@Composable
-private fun Movement(movement: Int?, modifier: Modifier = Modifier) {
-    val colors = PlTheme.colors
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        when {
-            movement == null -> Unit
-            movement == 0 -> Canvas(Modifier.size(4.dp)) { drawCircle(colors.draw) }
-            else -> {
-                val up = movement > 0
-                val c = if (up) colors.win else colors.loss
-                Canvas(Modifier.size(8.dp, 6.dp)) {
-                    val p = Path().apply {
-                        if (up) {
-                            moveTo(size.width / 2, 0f); lineTo(size.width, size.height); lineTo(0f, size.height)
-                        } else {
-                            moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width / 2, size.height)
-                        }
-                        close()
-                    }
-                    drawPath(p, c)
-                }
-                Text("${kotlin.math.abs(movement)}", style = PlType.score2XS, color = c)
-            }
         }
     }
 }

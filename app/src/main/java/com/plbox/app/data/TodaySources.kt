@@ -117,6 +117,7 @@ class TodaySources internal constructor(private val http: OkHttpClient, clock: (
                     name = e.webName, status = e.status, chance = e.chance, news = e.news.trim(),
                     newsAdded = e.newsAdded?.let { runCatching { Instant.parse(it) }.getOrNull() },
                     goals = e.goals, yellows = e.yellows, reds = e.reds, minutes = e.minutes,
+                    first = e.firstName, second = e.secondName,
                 )
             }
             return FplBoot(players, dto.events.firstOrNull { it.current }?.id)
@@ -188,6 +189,9 @@ data class FplPlayer(
     val yellows: Int,
     val reds: Int,
     val minutes: Int,
+    /** FPL `first_name` / `second_name` ("Micky", "van de Ven"), for the name when PL's is unknown. */
+    val first: String = "",
+    val second: String = "",
 )
 
 data class FplBoot(val players: List<FplPlayer>, val currentEvent: Int?) {
@@ -226,6 +230,8 @@ data class FplElementDto(
     val team: Int = 0,
     @SerialName("team_code") val teamCode: Int? = null,
     @SerialName("web_name") val webName: String = "",
+    @SerialName("first_name") val firstName: String = "",
+    @SerialName("second_name") val secondName: String = "",
     val status: String = "a",
     @SerialName("chance_of_playing_next_round") @Serializable(FlexInt::class) val chance: Int? = null,
     val news: String = "",

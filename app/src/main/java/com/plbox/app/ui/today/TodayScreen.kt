@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,7 +95,7 @@ fun TodayScreen() {
     // Stories open in the shell's native reader (News' StorySheet); the local sheet is the fallback outside it.
     var story by remember { mutableStateOf<NewsItem?>(null) }
     val stories = LocalStories.current
-    val openNews = rememberNewsOpener()
+    val openNews = com.plbox.app.ui.news.rememberNewsOpenerFrom()
     // The entrance plays once, on the first frame with content; later list changes animate per item.
     var entered by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(ui != null) {
@@ -124,10 +123,10 @@ fun TodayScreen() {
         },
         banner = if (state.stale && ui != null) ({ StaleBanner(state.updatedAt) }) else null,
     ) { padding ->
-        PullToRefreshBox(
-            isRefreshing = state.refreshing,
+        com.plbox.app.ui.components.PlPullToRefresh(
+            refreshing = state.refreshing,
             onRefresh = { vm.refresh() },
-            modifier = Modifier.fillMaxSize(),
+            topInset = padding.calculateTopPadding(),
         ) {
             LazyColumn(Modifier.fillMaxSize().testTag("today-list"), state = scroll.list, contentPadding = rootPadding(padding)) {
                 when {
@@ -136,7 +135,7 @@ fun TodayScreen() {
                         TodayListCallbacks(
                             comingOpen = comingOpen,
                             onComingToggle = { comingOpen = !comingOpen },
-                            onStory = { item, _ -> if (stories != null) openNews(item) else story = item },
+                            onStory = { item, from -> if (stories != null) openNews(item, from) else story = item },
                             entrance = !entered,
                         ),
                     )

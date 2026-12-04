@@ -3,6 +3,7 @@ package com.plbox.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.plbox.app.PlboxApp
+import com.plbox.app.data.freshen
 import com.plbox.app.data.officialMatchweek
 import com.plbox.app.data.teams
 import com.plbox.app.model.AppClock
@@ -19,7 +20,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
 
@@ -33,6 +36,14 @@ fun pollFor(matches: List<Match>, now: Instant = AppClock.now()): Duration = whe
 /** A screen's view-model: start polling on resume, stop on pause. */
 abstract class FeedViewModel : ViewModel() {
     protected abstract val feeds: List<Feed<*>>
+
+    init {
+        // A replay scene starting or stopping (debug) reloads every live screen; the epoch never moves otherwise.
+        viewModelScope.launch { Reload.epoch.drop(1).collect { reload() } }
+    }
+
+    /** Reload every feed now (forced), without the pull-to-refresh indicator. */
+    fun reload() = feeds.forEach { it.reload() }
     /** Load each feed once, without polling (called on first composition by `feedViewModel`). */
     fun prime() = feeds.forEach { it.prime() }
     fun resume() = feeds.forEach { it.start() }
@@ -197,7 +208,7 @@ class ShellViewModel(private val app: PlboxApp) : FeedViewModel() {
             val n = runCatching { league.officialMatchweek(force) }.getOrElse {
                 league.currentMatchweek(league.season.all())
             }
-            ShellData(n, league.overlay(league.season.week(n, force)))
+            ShellData(n, league.freshen(league.season.week(n, force), force))
         }
     }
     override val feeds = listOf(shell)
