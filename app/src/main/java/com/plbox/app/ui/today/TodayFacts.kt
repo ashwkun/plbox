@@ -89,16 +89,38 @@ internal object TodayFacts {
     // ---- Scorers ---------------------------------------------------------------------------------
 
     /** "Marmoush 23', 67' (pen)" for one side's goals; "(og)" for own goals credited to this side. */
-    fun scorers(events: List<MatchEvent>, clubId: String): String? {
+    fun scorers(events: List<MatchEvent>, clubId: String): String? =
+        scorerEntries(events, clubId).joinToString(", ").ifEmpty { null }
+
+    /** One entry per scorer and goal kind, in order of first goal: "Marmoush 23', 67'", "Bassey 45+2' (og)". */
+    fun scorerEntries(events: List<MatchEvent>, clubId: String): List<String> {
         val goals = events.filter { it.isGoal && it.clubId == clubId }.sortedWith(compareBy({ it.half }, { it.minute }))
-        if (goals.isEmpty()) return null
         return goals.groupBy { it.playerId to it.kind }.entries
             .sortedBy { e -> e.value.minOf { it.half.ordinal * 1000 + it.minute } }
-            .joinToString(", ") { (key, gs) ->
+            .map { (key, gs) ->
                 val name = gs.first().player?.brief ?: "Goal"
                 val mins = gs.joinToString(", ") { it.label }
                 name + " " + mins + when (key.second) { EventKind.PenaltyGoal -> " (pen)"; EventKind.OwnGoal -> " (og)"; else -> "" }
             }
+    }
+
+    /**
+     * The longest prefix of [entries] that fits, as one line (A10): goals comma-joined, a red after " · ", and
+     * " +n" for the rest, so a name is never cut. [fits] measures a candidate line.
+     */
+    fun fitEntries(entries: List<String>, fits: (String) -> Boolean): String {
+        fun line(k: Int): String = buildString {
+            entries.take(k).forEachIndexed { i, e ->
+                if (i > 0) append(if (e.startsWith("Red:")) " · " else ", ")
+                append(e)
+            }
+            if (k < entries.size) append(if (k == 0) "+" else " +").append(entries.size - k)
+        }
+        for (k in entries.size downTo 1) {
+            val l = line(k)
+            if (fits(l)) return l
+        }
+        return entries.firstOrNull()?.let { if (entries.size == 1) it else line(1) } ?: ""
     }
 
     /** "Red: Bassey 58'" lines for one side. */
@@ -212,11 +234,31 @@ internal object TodayFacts {
      */
     fun nowLine(m: Match, events: List<MatchEvent>, commentary: List<Commentary>, periods: List<MatchPeriod>, now: Instant, lateClose: Boolean): String? {
         val moment = latestMoment(m, events, periods)
-        if (moment != null && Duration.between(moment.at, now) < Duration.ofMinutes(2) && !moment.at.isAfter(now.plusSeconds(60))) return moment.text
+        if (moment != null && fresh(moment, now)) return moment.text
+        val c = nowEntry(m, events, commentary, periods, now, lateClose) ?: return null
+        val s = shortForm(c, m, lateClose) ?: return null
+        return minute(c.time)?.let { "$it · $s" } ?: s
+    }
+
+    private fun fresh(moment: Moment, now: Instant) =
+        Duration.between(moment.at, now) < Duration.ofMinutes(2) && !moment.at.isAfter(now.plusSeconds(60))
+
+    /** The commentary entry the Now line shows, or null when it shows the latest goal or red card (or nothing). */
+    fun nowEntry(m: Match, events: List<MatchEvent>, commentary: List<Commentary>, periods: List<MatchPeriod>, now: Instant, lateClose: Boolean): Commentary? {
+        val moment = latestMoment(m, events, periods)
+        if (moment != null && fresh(moment, now)) return null
         val after = moment?.at ?: Instant.MIN
         return commentary.filter { it.at != null && it.at.isAfter(after) && !it.at.isAfter(now) }
             .sortedByDescending { it.at }
-            .firstNotNullOfOrNull { c -> shortForm(c, m, lateClose)?.let { s -> minute(c.time)?.let { "$it · $s" } ?: s } }
+            .firstOrNull { shortForm(it, m, lateClose) != null }
+    }
+
+    /** A commentary stamp as half and feed minute: "71'" → (Second, 71); "45'+2'" → (First, 47); "90'+3'" → (Second, 93). */
+    fun minuteOf(time: String?): Pair<com.plbox.app.model.Half, Int>? {
+        val r = Regex("""(\d+)'?\s*(?:\+\s*(\d+))?""").find(time ?: return null) ?: return null
+        val base = r.groupValues[1].toInt()
+        val extra = r.groupValues[2].toIntOrNull() ?: 0
+        return (if (base <= 45) com.plbox.app.model.Half.First else com.plbox.app.model.Half.Second) to base + extra
     }
 
     // ---- Team news, BanWatch (A.1, A.2) ----------------------------------------------------------------
@@ -320,26 +362,34 @@ internal object TodayFacts {
 
     data class XiChanges(val ins: List<String>, val outs: List<Pair<String, String>>, val count: Int?)
 
-    /** In = this XI − LastXI; Out = LastXI − this XI with a reason (bench, injured, suspended, doubtful, not in squad). */
-    fun xiChanges(xi: Lineup, last: Lineup?, fpl: FplBoot?): XiChanges {
+    /**
+     * In = this XI − LastXI; Out = LastXI − this XI with a reason (bench, injured, suspended, doubtful, not in
+     * squad). Names as the Line-ups tab prints them ([PersonName.surname]: "Mateus Fernandes"). Outs lead with the
+     * headline absences (A19): [headline] (the club's top scorer, the last XI's captain) first, then not in squad /
+     * injured / suspended / doubtful, then bench, in LastXI order within each group.
+     */
+    fun xiChanges(xi: Lineup, last: Lineup?, fpl: FplBoot?, headline: Set<String> = emptySet()): XiChanges {
         if (last == null) return XiChanges(emptyList(), emptyList(), null)
         val now = xi.starters.map { it.ref.id }.toSet()
         val before = last.starters.map { it.ref.id }.toSet()
         val bench = xi.bench.map { it.ref.id }.toSet()
-        val ins = xi.starters.filter { it.ref.id !in before }.map { it.ref.name.brief }
+        val ins = xi.starters.filter { it.ref.id !in before }.map { it.ref.name.surname }
+        val captain = last.starters.firstOrNull { it.captain }?.ref?.id
+        val lead = headline + listOfNotNull(captain)
         val outs = last.starters.filter { it.ref.id !in now }.map { p ->
             val reason = when {
                 p.ref.id in bench -> "bench"
                 else -> when (fpl?.byPl?.get(p.ref.id)?.status) { "i" -> "injured"; "s" -> "suspended"; "d" -> "doubtful"; else -> "not in squad" }
             }
-            p.ref.name.brief to reason
-        }
+            Triple(p.ref.id, p.ref.name.surname, reason)
+        }.sortedBy { (id, _, reason) -> if (id in lead) 0 else if (reason != "bench") 1 else 2 }
+            .map { (_, name, reason) -> name to reason }
         return XiChanges(ins, outs, ins.size)
     }
 
     /** "Kinsky; Porro, van Hecke, van de Ven (c), Udogie; …", GK first, each line right to left as the feed lists it. */
     fun xiText(xi: Lineup): String = xi.lines.joinToString("; ") { line ->
-        line.reversed().joinToString(", ") { it.ref.name.brief + if (it.captain) " (c)" else "" }
+        line.reversed().joinToString(", ") { it.ref.name.surname + if (it.captain) " (c)" else "" }
     }
 
     // ---- Top performer (A.2) ----------------------------------------------------------------------------

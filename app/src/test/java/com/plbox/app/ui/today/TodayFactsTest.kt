@@ -195,4 +195,16 @@ class TodayFactsTest {
         assertEquals(listOf("Van de Ven is one booking from a ban"), TodayFacts.banWarnings(n, names))
     }
 
+
+    @Test fun `a results scorer line overflows as +n and never cuts a name (A10)`() {
+        val e = listOf("Colwill 90+4'", "Estêvão 90+6'", "Palmer 12'", "Red: Caicedo 70'")
+        assertEquals("Colwill 90+4', Estêvão 90+6', Palmer 12' · Red: Caicedo 70'", TodayFacts.fitEntries(e) { true })
+        // Whatever fits (here 31 characters), the rest counted.
+        assertEquals("Colwill 90+4', Estêvão 90+6' +2", TodayFacts.fitEntries(e) { it.length <= 31 })
+        assertEquals("Colwill 90+4' +3", TodayFacts.fitEntries(e) { it.length <= 20 })
+        // Nothing fits: the first entry stays whole, with the count.
+        assertEquals("Colwill 90+4' +3", TodayFacts.fitEntries(e) { false })
+        assertEquals("Colwill 90+4'", TodayFacts.fitEntries(e.take(1)) { false })
+        assertEquals("", TodayFacts.fitEntries(emptyList()) { true })
+    }
 }

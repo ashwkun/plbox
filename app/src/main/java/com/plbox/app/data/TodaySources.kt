@@ -158,7 +158,10 @@ class TodaySources internal constructor(private val http: OkHttpClient, clock: (
                     leadMedia = dto.leadMedia, references = dto.references,
                 ),
             ) ?: return null
-            return TaggedItem(item, dto.tags.mapNotNull { it.label }, hasBody = bodyText(dto.body).isNotEmpty(), link = dto.hotlinkUrl)
+            return TaggedItem(
+                item, dto.tags.mapNotNull { it.label }, hasBody = bodyText(dto.body).isNotEmpty(), link = dto.hotlinkUrl,
+                updated = dto.lastModified?.let(Instant::ofEpochMilli),
+            )
         }
 
         private val markup = Regex("(?is)<(script|style)[^>]*>.*?</\\1>|<[^>]+>")
@@ -170,7 +173,7 @@ class TodaySources internal constructor(private val http: OkHttpClient, clock: (
 }
 
 /** A CONTENT item with what A.3 classifies on. */
-data class TaggedItem(val item: NewsItem, val tags: List<String>, val hasBody: Boolean, val link: String?) {
+data class TaggedItem(val item: NewsItem, val tags: List<String>, val hasBody: Boolean, val link: String?, val updated: Instant? = null) {
     fun tagged(t: String) = tags.any { it.equals(t, ignoreCase = true) }
 }
 
@@ -288,4 +291,6 @@ data class TaggedDto(
     val references: List<com.plbox.app.data.pl.ReferenceDto> = emptyList(),
     val tags: List<TaggedTagDto> = emptyList(),
     val body: String? = null,
+    /** Epoch millis of the last edit (A7: a report shell is filled after full time). */
+    val lastModified: Long? = null,
 )

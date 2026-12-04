@@ -128,6 +128,23 @@ class ClubColorsTest {
         }
     }
 
+    /** A9: StatRow draws both sides in full data colour, so every data-pair colour is a 3:1 chart mark on its card. */
+    @Test fun `every data pair colour reaches 3 to 1 on its card in both themes`() {
+        for (x in Clubs.current) for (y in Clubs.current) {
+            if (x.id == y.id) continue
+            for ((surface, dark, fallback) in listOf(
+                Triple(lightCard, false, LightPlColors.onSurfaceVariant),
+                Triple(darkCard, true, DarkPlColors.onSurfaceVariant),
+            )) {
+                val (p, q) = ClubColors.dataPair(x.palette, y.palette, surface, dark, fallback)
+                for (c in listOf(p, q)) {
+                    val k = ClubColors.contrast(c, surface)
+                    assertTrue("${x.abbr} v ${y.abbr} ${if (dark) "dark" else "light"} ${hex(c)} $k", k >= 2.995)
+                }
+            }
+        }
+    }
+
     @Test fun `every data pair is distinct or on the fallback`() {
         for (x in Clubs.current) for (y in Clubs.current) {
             if (x.id == y.id) continue

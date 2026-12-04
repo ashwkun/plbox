@@ -1,6 +1,10 @@
 package com.plbox.app.ui.today
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
@@ -58,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.plbox.app.R
 import com.plbox.app.model.Club
+import com.plbox.app.model.Clubs
 import com.plbox.app.model.MatchState
 import com.plbox.app.model.PersonName
 import com.plbox.app.ui.components.AnimatedScore
@@ -76,6 +81,8 @@ import com.plbox.app.ui.components.LiveChip
 import com.plbox.app.ui.components.LiveProgress
 import com.plbox.app.ui.components.LocalPanelFill
 import com.plbox.app.ui.components.LowerThirdPlate
+import com.plbox.app.ui.components.MatchStateChip
+import com.plbox.app.ui.components.PlayerAvatar
 import com.plbox.app.ui.components.PlIcon
 import com.plbox.app.ui.components.PlayerCutout
 import com.plbox.app.ui.components.RedCardMark
@@ -107,23 +114,32 @@ internal const val FROM_HERO = "today-hero"
  */
 @Composable
 internal fun FocusCard(card: FocusCardUi, modifier: Modifier = Modifier) {
-    when (card.form) {
-        CardForm.LiveCompact -> LiveCompactCard(card, modifier)
-        CardForm.Full -> FullCard(card, modifier)
-        CardForm.Strip -> {
-            var expanded by rememberSaveable(card.match.id) { mutableStateOf(false) }
-            val enter = PlTheme.motion.defaultEffectsSpec<Float>()
-            val exit = PlTheme.motion.fastEffectsSpec<Float>()
-            val size = PlTheme.motion.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>()
-            AnimatedContent(
-                targetState = expanded,
-                modifier = modifier,
-                transitionSpec = {
-                    (fadeIn(enter) togetherWith fadeOut(exit)).using(SizeTransform(clip = true) { _, _ -> size })
-                },
-                label = "strip",
-            ) { open ->
-                if (open) FullCard(card, Modifier) else CompactStrip(card) { expanded = true }
+    // The form switches at KO and FT (full ↔ strip ↔ live compact) cross-fade while the size glides (A14).
+    val effects = PlTheme.motion.defaultEffectsSpec<Float>()
+    val fast = PlTheme.motion.fastEffectsSpec<Float>()
+    val size = PlTheme.motion.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>()
+    AnimatedContent(
+        targetState = card,
+        contentKey = { it.form },
+        // ci/capture.sh's open-match clip taps this (A30).
+        modifier = modifier.testTag("focus-card"),
+        transitionSpec = { (fadeIn(effects) togetherWith fadeOut(fast)).using(SizeTransform(clip = false) { _, _ -> size }) },
+        label = "form",
+    ) { c ->
+        when (c.form) {
+            CardForm.LiveCompact -> LiveCompactCard(c, Modifier)
+            CardForm.Full -> FullCard(c, Modifier)
+            CardForm.Strip -> {
+                var expanded by rememberSaveable(c.match.id) { mutableStateOf(false) }
+                AnimatedContent(
+                    targetState = expanded,
+                    transitionSpec = {
+                        (fadeIn(effects) togetherWith fadeOut(fast)).using(SizeTransform(clip = true) { _, _ -> size })
+                    },
+                    label = "strip",
+                ) { open ->
+                    if (open) FullCard(c, Modifier) else CompactStrip(c) { expanded = true }
+                }
             }
         }
     }
@@ -157,14 +173,25 @@ private fun FullCard(card: FocusCardUi, modifier: Modifier) {
             .animateContentSize(PlTheme.motion.defaultSpatialSpec()),
     ) {
         Strip(card)
-        // S7/S8 line 1 (§3.4): the highlights tile sits directly under the strip, above the panels, on ink.
-        card.highlights?.let { h ->
-            Spacer(Modifier.height(4.dp))
-            HighlightsTile(
-                h.image, highlightsSubtitle(m), onClick = { runCatching { uri.openUri(h.url) } },
-                onInk = true, shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.testTag("highlights-tile"),
-            )
+        // S7/S8 line 1 (§3.4): the highlights tile sits directly under the strip, above the panels, on ink. It
+        // expands in when it is published (A14), never pops.
+        var lastHighlights by remember { mutableStateOf(card.highlights) }
+        if (card.highlights != null) lastHighlights = card.highlights
+        AnimatedVisibility(
+            visible = card.highlights != null,
+            enter = expandVertically(PlTheme.motion.defaultSpatialSpec()) + fadeIn(PlTheme.motion.defaultEffectsSpec()),
+            exit = shrinkVertically(PlTheme.motion.fastSpatialSpec()) + fadeOut(PlTheme.motion.fastEffectsSpec()),
+        ) {
+            lastHighlights?.let { h ->
+                Column {
+                    Spacer(Modifier.height(4.dp))
+                    HighlightsTile(
+                        h.image, highlightsSubtitle(m), onClick = { runCatching { uri.openUri(h.url) } },
+                        onInk = true, shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.testTag("highlights-tile"),
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(4.dp))
         PanelPair(card, bottom = if (hasLines) 8.dp else 32.dp)
@@ -182,17 +209,25 @@ private fun Strip(card: FocusCardUi) {
     val colors = PlTheme.colors
     val m = card.match
     val live = card.phase == Phase.S4 || card.phase == Phase.S6
+    // The track shows from KO to FT, HT included (flat, filled to 45/90: only the squiggle stops), so the card
+    // keeps its height through the break (A14).
+    val tracked = live || card.phase == Phase.S5
     val settings = LocalSettings.current
     val actions = LocalAppActions.current
     val effects = PlTheme.motion.defaultEffectsSpec<Float>()
     val fast = PlTheme.motion.fastEffectsSpec<Float>()
     InkPanel(Modifier.fillMaxWidth(), shape = RoundedCornerShape(32.dp, 32.dp, 8.dp, 8.dp)) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(top = 12.dp, bottom = if (live) 8.dp else 12.dp)) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(top = 12.dp, bottom = if (tracked) 8.dp else 12.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                // The lead swaps kick-off time ↔ score at kick-off (and back on a refresh) with a cross-fade.
+                // The lead swaps kick-off time ↔ score at kick-off (and back on a refresh) with the status chip's
+                // transition (A15): fade + small scale-in over a fast fade-out, the size following unclipped.
+                val leadSpatial = PlTheme.motion.fastSpatialSpec<Float>()
                 AnimatedContent(
                     targetState = card.lead,
-                    transitionSpec = { fadeIn(effects) togetherWith fadeOut(fast) },
+                    transitionSpec = {
+                        (fadeIn(effects) + androidx.compose.animation.scaleIn(leadSpatial, initialScale = 0.85f)) togetherWith
+                            fadeOut(fast) using SizeTransform(clip = false)
+                    },
                     label = "lead",
                 ) { lead ->
                     when (lead) {
@@ -228,9 +263,15 @@ private fun Strip(card: FocusCardUi) {
                     BellToggle(settings.alertsOn(m), onToggle = { actions.setMatchAlerts(m, it) }, size = 48.dp)
                 }
             }
-            if (live) {
-                Spacer(Modifier.height(8.dp))
-                LiveProgress(m, Modifier.fillMaxWidth().height(12.dp))
+            AnimatedVisibility(
+                visible = tracked && m.isLive,
+                enter = expandVertically(PlTheme.motion.defaultSpatialSpec()) + fadeIn(PlTheme.motion.defaultEffectsSpec()),
+                exit = shrinkVertically(PlTheme.motion.fastSpatialSpec()) + fadeOut(PlTheme.motion.fastEffectsSpec()),
+            ) {
+                Column {
+                    Spacer(Modifier.height(8.dp))
+                    LiveProgress(m, Modifier.fillMaxWidth().height(12.dp))
+                }
             }
         }
     }
@@ -239,17 +280,25 @@ private fun Strip(card: FocusCardUi) {
 @Composable
 private fun StatusLine(card: FocusCardUi) {
     val colors = PlTheme.colors
-    val m = card.match
-    when {
-        card.phase == Phase.S4 || card.phase == Phase.S6 -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LiveChip(m.clockLabel, stopped = card.stopped)
-            card.added?.let { Text(it, style = PlType.scoreXS, color = colors.volt) }
-        }
-        card.phase == Phase.S5 -> StatusChip("Half-time")
-        card.phase == Phase.S7 -> StatusChip("Full time")
-        card.phase == Phase.Postponed || card.phase == Phase.Abandoned || card.phase == Phase.NotPlayed ->
-            card.status?.let { StatusChip(it) }
-        card.status != null -> Crossfade(card.status, animationSpec = PlTheme.motion.defaultEffectsSpec(), label = "status") { s ->
+    // One chip keyed by the match's phase (A15): the countdown → live chip at KO, → Half-time, → live, → Full time
+    // all cross-fade and scale in; the live minute rolls inside its chip.
+    MatchStateChip(
+        card.match,
+        long = true,
+        live = { card.added?.let { Text(it, style = PlType.scoreXS, color = colors.volt) } },
+        pre = {
+            if (card.phase == Phase.NotPlayed) card.status?.let { StatusChip(it) } else StatusText(card)
+        },
+        finished = if (card.phase == Phase.S8) ({ StatusText(card) }) else null,
+        off = card.status,
+    )
+}
+
+@Composable
+private fun StatusText(card: FocusCardUi) {
+    val colors = PlTheme.colors
+    card.status?.let {
+        Crossfade(it, animationSpec = PlTheme.motion.defaultEffectsSpec(), label = "status") { s ->
             Text(s, style = PlTheme.typography.titleSmall, color = colors.onInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -260,11 +309,21 @@ private fun StatusLine(card: FocusCardUi) {
 /** S1/S2 (and S3 before our XI): compact panels — crest plate, name, position, about 120 dp, no pills. */
 private fun FocusCardUi.compactPanels(): Boolean = phase == Phase.S1 || phase == Phase.S2 || phase == Phase.S3
 
+/** The key-player zone's cut-out (design.md 3.1 YourClubHero: cut-out L on a 106 dp Arch halo). */
+private val HERO_CUTOUT = CutoutSize.L
 private val CUTOUT_INSET = 12.dp
 private val CUTOUT_HEADROOM = 16.dp
+/** The crest and name rows may reach this far into the cut-out's slot (head height, clear of the player). */
 private val CUTOUT_TEXT_OVERLAP = 12.dp
-/** How far the name plate may reach past the cut-out towards the panel's outer side. */
-private val PLATE_REACH = 0.dp
+/** The Arch halo is 1.2 × the slot wide, so it stands this far out of the slot on each side. */
+private val HALO_OVERHANG = HERO_CUTOUT.width * 0.1f
+/**
+ * Every row below the name (scorer line, table line, captions) stops 4 dp short of the cut-out slot and its halo
+ * (A4): this much inner padding on top of the text column, which itself reaches [CUTOUT_TEXT_OVERLAP] into the slot.
+ */
+private val BELOW_NAME_INSET = CUTOUT_TEXT_OVERLAP + HALO_OVERHANG + 4.dp
+/** The plate (and the art box) stop this far from the panel's inner edge. */
+private val PLATE_EDGE = 4.dp
 
 /**
  * The two club panels (4 dp seam), equal heights (§3.4, A5). Each panel is a text column (crest, name, line,
@@ -281,7 +340,12 @@ private fun PanelPair(card: FocusCardUi, bottom: Dp) {
     val hShape = RoundedCornerShape(8.dp, 8.dp, 8.dp, bottom)
     val aShape = RoundedCornerShape(8.dp, 8.dp, bottom, 8.dp)
     val compact = card.compactPanels()
-    val size = if (compact) CutoutSize.L else CutoutSize.XL
+    // Compact panels (S1–S3) and the no-club pre-match hero carry no cut-out: a 188 dp panel can't hold a cut-out,
+    // its halo and a name side by side, so the panels are text only and the key player is a fact line (A2).
+    val art = !compact && !(card.clubId == null && card.phase.preMatch)
+    val hp = home.player.takeIf { art }
+    val ap = away.player.takeIf { art }
+    val size = HERO_CUTOUT
     val m = card.match
     // One goal moment per card: crests celebrate a goal seen live, never a refresh catching up.
     val moment = rememberGoalMoment(m, armed = m.isLive)
@@ -289,10 +353,10 @@ private fun PanelPair(card: FocusCardUi, bottom: Dp) {
         contents = listOf(
             { ClubPanel(home.club.palette, shape = hShape, fill = hFill) {} },
             { ClubPanel(away.club.palette, shape = aShape, fill = aFill) {} },
-            { OnPanel(home.club, hFill) { PanelTop(card, home, start = true, celebrate = moment.homeGoals, beside = home.player != null) } },
-            { OnPanel(away.club, aFill) { PanelTop(card, away, start = false, celebrate = moment.awayGoals, beside = away.player != null) } },
-            { if (home.player != null) OnPanel(home.club, hFill) { KeyPlayerArt(home.player, home.club, size, start = true, clip = hShape) } },
-            { if (away.player != null) OnPanel(away.club, aFill) { KeyPlayerArt(away.player, away.club, size, start = false, clip = aShape) } },
+            { OnPanel(home.club, hFill) { PanelTop(card, home, start = true, celebrate = moment.homeGoals, beside = hp != null) } },
+            { OnPanel(away.club, aFill) { PanelTop(card, away, start = false, celebrate = moment.awayGoals, beside = ap != null) } },
+            { if (hp != null) OnPanel(home.club, hFill) { KeyPlayerArt(hp, home.club, size, start = true) } },
+            { if (ap != null) OnPanel(away.club, aFill) { KeyPlayerArt(ap, away.club, size, start = false) } },
         ),
         modifier = Modifier.fillMaxWidth(),
     ) { parts, constraints ->
@@ -310,18 +374,18 @@ private fun PanelPair(card: FocusCardUi, bottom: Dp) {
         val art = Constraints(maxWidth = w)
         val zh = zH.firstOrNull()?.measure(art)
         val za = zA.firstOrNull()?.measure(art)
-        val headroom = if (compact) 8.dp else CUTOUT_HEADROOM
-        val artH = if (zh != null || za != null) size.height.roundToPx() + headroom.roundToPx() else 0
+        val artH = if (zh != null || za != null) size.height.roundToPx() + CUTOUT_HEADROOM.roundToPx() else 0
         val height = maxOf(th?.height ?: 0, ta?.height ?: 0, artH)
         val bh = bgH.first().measure(Constraints.fixed(w, height))
         val ba = bgA.first().measure(Constraints.fixed(w, height))
         layout(constraints.maxWidth, height) {
             bh.place(0, 0)
             ba.place(w + gap, 0)
-            // Art first, text over it: the text column never overlaps the cut-out, but the plate may reach under.
-            zh?.place(w - inset - zh.width, height - zh.height)
-            // (the art box is wider than the cut-out on its outer side, so the plate can reach past the shoulders)
-            za?.place(w + gap + inset, height - za.height)
+            // Art first, text over it. The art box runs from the cut-out slot's outer edge to 4 dp from the panel's
+            // inner edge (the plate's span, A4); the cut-out sits in the slot, 12 dp in from the inner edge.
+            val edge = PLATE_EDGE.roundToPx()
+            zh?.place(w - edge - zh.width, height - zh.height)
+            za?.place(w + gap + edge, height - za.height)
             th?.place(0, 0)
             ta?.place(w + gap + (w - (ta.width)), 0)
         }
@@ -347,8 +411,11 @@ private fun PanelTop(card: FocusCardUi, panel: PanelUi, start: Boolean, celebrat
     val align = if (start) Alignment.Start else Alignment.End
     val textAlign = if (start) TextAlign.Start else TextAlign.End
     val compact = card.compactPanels()
-    // Beside a cut-out the column has no inner padding: its width already stops short of the player.
+    // Beside a cut-out the column has no inner padding: the crest and name may reach CUTOUT_TEXT_OVERLAP into the
+    // cut-out's slot (head height, clear of the player). Every row below the name stops 4 dp short of the slot
+    // (A4), so no glyph lands on the halo or the shoulders.
     val inner = if (beside) 0.dp else 16.dp
+    val below = if (beside) Modifier.padding(start = if (start) 0.dp else BELOW_NAME_INSET, end = if (start) BELOW_NAME_INSET else 0.dp) else Modifier
     Column(
         Modifier
             .fillMaxWidth()
@@ -371,35 +438,38 @@ private fun PanelTop(card: FocusCardUi, panel: PanelUi, start: Boolean, celebrat
             if (start && panel.reds > 0 && card.lead == Lead.Score) RedCardMark(panel.reds)
         }
         panel.line?.let {
-            Crossfade(it, animationSpec = PlTheme.motion.defaultEffectsSpec(), label = "panelLine") { line ->
+            Crossfade(it, below, animationSpec = PlTheme.motion.defaultEffectsSpec(), label = "panelLine") { line ->
                 TableImpactText(
-                    line, style = PlTheme.typography.labelMedium, color = on.copy(alpha = 0.85f), maxLines = if (compact) 1 else 3, textAlign = textAlign,
+                    line, style = PlTheme.typography.labelMedium, color = on.copy(alpha = 0.85f), maxLines = if (compact) 2 else 3, textAlign = textAlign,
                 )
             }
         }
         if (panel.form.isNotEmpty() && !card.compactPanels()) {
             Spacer(Modifier.height(8.dp))
-            FormPills(panel.form, size = 16.dp)
+            FormPills(panel.form, size = 16.dp, modifier = below)
         }
-        // The key player's caption ("Top performer · FPL bonus 1 (provisional)", "Doubtful 75%") belongs to the
-        // text column, aligned with the panel's side, so it never floats over the cut-out.
-        panel.player?.caption?.let {
+        // The key player's caption (E1's "Top rated · 7.5 · 365Scores", S0's "Doubtful 75%") belongs to the text
+        // column, aligned with the panel's side, so it never floats over the cut-out. The FPL performer's reason is
+        // a fact line (A4), never here.
+        panel.player?.caption?.takeIf { beside }?.let {
             Spacer(Modifier.height(6.dp))
             Text(
-                it, style = PlTheme.typography.labelSmall.copy(letterSpacing = 0.sp), color = on.copy(alpha = 0.85f), maxLines = 4,
-                overflow = TextOverflow.Ellipsis, textAlign = textAlign,
+                it, style = PlTheme.typography.labelSmall.copy(letterSpacing = 0.sp), color = on.copy(alpha = 0.85f), maxLines = 3,
+                textAlign = textAlign, modifier = below,
             )
         }
     }
 }
 
 /**
- * The key player's cut-out on its Arch halo, bottom-flush in the panel's inner corner, with the LowerThirdPlate
- * over the shoulders anchored to the panel's outer side. The cut-out cross-fades and rises when the player changes
- * (a new scorer).
+ * The key player's cut-out on its Arch halo, bottom-flush in the panel's inner corner (12 dp in), with the
+ * LowerThirdPlate over the shoulders spanning from the cut-out slot's outer edge to 4 dp from the panel's inner edge
+ * (96 dp for the L cut-out, A4). The plate carries the surname (and a pre-match goal count, which drops to a second plate
+ * line before the name could be cut); minutes stay on the panel's line 2. The cut-out cross-fades and rises when
+ * the player changes (a new scorer).
  */
 @Composable
-private fun KeyPlayerArt(p: KeyPlayer, club: Club, size: CutoutSize, start: Boolean, clip: androidx.compose.ui.graphics.Shape) {
+private fun KeyPlayerArt(p: KeyPlayer, club: Club, size: CutoutSize, start: Boolean) {
     val spatial = PlTheme.motion.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
     val effects = PlTheme.motion.defaultEffectsSpec<Float>()
     val fast = PlTheme.motion.fastEffectsSpec<Float>()
@@ -409,18 +479,14 @@ private fun KeyPlayerArt(p: KeyPlayer, club: Club, size: CutoutSize, start: Bool
         transitionSpec = { (fadeIn(effects) + slideInVertically(spatial) { it / 4 }) togetherWith fadeOut(fast) },
         label = "keyPlayer",
     ) { player ->
-        Box(Modifier.width(size.width + PLATE_REACH).height(size.height)) {
+        Box(Modifier.width(size.width + CUTOUT_INSET - PLATE_EDGE).height(size.height)) {
             PlayerCutout(
-                player.id, size, Modifier.align(if (start) Alignment.BottomEnd else Alignment.BottomStart),
+                player.id, size, Modifier.align(if (start) Alignment.BottomStart else Alignment.BottomEnd),
                 name = PersonName("", player.surname, player.surname), shirt = player.shirt, sharedFrom = FROM_HERO, clubId = club.id,
             )
             LowerThirdPlate(
                 player.surname, ring = Color(club.palette.ring),
-                // Over the shoulders, kept clear of the text column (which reaches a little into the slot).
-                modifier = Modifier
-                    .align(if (start) Alignment.BottomEnd else Alignment.BottomStart)
-                    .padding(bottom = 8.dp)
-                    .widthIn(max = size.width - CUTOUT_TEXT_OVERLAP),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).fillMaxWidth(),
                 value = player.value,
             )
         }
@@ -429,18 +495,67 @@ private fun KeyPlayerArt(p: KeyPlayer, club: Club, size: CutoutSize, start: Bool
 
 // ---- Lines ----------------------------------------------------------------------------------------------
 
+/** A fact line's identity (A14): its kind and its occurrence within that kind, never its text. */
+private data class LineKey(val kind: LineKind, val n: Int)
+
+/** One line in the retained list: its latest content and its own enter/exit state. */
+private class RetainedLine(val key: LineKey, var line: FactLine, val state: MutableTransitionState<Boolean>)
+
+private class LineHolder { var list: List<RetainedLine> = emptyList(); var first = true }
+
+/**
+ * Merges the card's new lines into the retained list: kept keys take their new content in place (a text change
+ * cross-fades inside its Fact), new keys enter where they are, removed keys stay at their old place until their
+ * exit has played, and lines whose exit has finished are dropped.
+ */
+private fun mergeLines(old: List<RetainedLine>, lines: List<FactLine>, first: Boolean): List<RetainedLine> {
+    val counts = HashMap<LineKind, Int>()
+    val keyed = lines.map { l -> LineKey(l.kind, counts.merge(l.kind, 1, Int::plus)!! - 1) to l }
+    val byKey = old.associateBy { it.key }
+    val fresh = keyed.map { (k, l) ->
+        byKey[k]?.also { it.line = l; it.state.targetState = true }
+            ?: RetainedLine(k, l, MutableTransitionState(first).apply { targetState = true })
+    }
+    val live = keyed.map { it.first }.toSet()
+    val out = ArrayList<RetainedLine>()
+    var i = 0
+    for (o in old) {
+        if (o.key in live) {
+            while (i < fresh.size) { val f = fresh[i++]; out += f; if (f.key == o.key) break }
+        } else if (o.state.targetState || o.state.currentState || !o.state.isIdle) {
+            o.state.targetState = false
+            out += o
+        }
+    }
+    while (i < fresh.size) out += fresh[i++]
+    return out
+}
+
 @Composable
 private fun LinesBlock(card: FocusCardUi) {
     val colors = PlTheme.colors
+    val holder = remember { LineHolder() }
+    val list = remember(card.lines) {
+        mergeLines(holder.list, card.lines, holder.first).also { holder.list = it; holder.first = false }
+    }
+    val enter = expandVertically(PlTheme.motion.defaultSpatialSpec()) + fadeIn(PlTheme.motion.defaultEffectsSpec())
+    val exit = shrinkVertically(PlTheme.motion.fastSpatialSpec()) + fadeOut(PlTheme.motion.fastEffectsSpec())
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp, 8.dp, 32.dp, 32.dp))
             .background(colors.card)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            // Each line carries its own 10 dp gap below it, so a line that grows in or shrinks out takes its gap
+            // with it (no jump when it starts or ends).
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
     ) {
-        card.lines.forEach { line -> androidx.compose.runtime.key(line.kind, line.text) { Fact(line, card) } }
+        list.forEach { r ->
+            androidx.compose.runtime.key(r.key) {
+                AnimatedVisibility(r.state, enter = enter, exit = exit) {
+                    Box(Modifier.padding(bottom = 10.dp)) { Fact(r.line, card) }
+                }
+            }
+        }
     }
 }
 
@@ -451,13 +566,16 @@ private fun LineKind.icon(): Int? = when (this) {
     LineKind.LineupsDue -> R.drawable.ic_schedule
     LineKind.Referee -> R.drawable.ic_sports
     LineKind.Next -> R.drawable.ic_today
-    LineKind.Last -> R.drawable.ic_history
+    // A18: "Last met" keeps the history clock; "Last · D 1–1 v Brentford" is a match, so the ball.
+    LineKind.LastMet -> R.drawable.ic_history
+    LineKind.Last -> R.drawable.ic_sports_soccer
     LineKind.Momentum, LineKind.Stats -> R.drawable.ic_bar_chart
     LineKind.Injury, LineKind.Info -> R.drawable.ic_info
     LineKind.Performer -> R.drawable.ic_emoji_events
     LineKind.Xi, LineKind.NotStarting, LineKind.Opponent -> R.drawable.ic_groups
     LineKind.Why -> R.drawable.ic_newspaper
-    LineKind.Form -> R.drawable.ic_history
+    // The form rows carry no icon (indented under the others); the key player's face is his icon.
+    LineKind.Form, LineKind.KeyPlayer -> null
     LineKind.Ban, LineKind.Eyebrow -> null
 }
 
@@ -465,6 +583,10 @@ private fun LineKind.icon(): Int? = when (this) {
 @Composable
 private fun Fact(line: FactLine, card: FocusCardUi) {
     val colors = PlTheme.colors
+    if (line.kind == LineKind.KeyPlayer && line.faces.isNotEmpty()) {
+        KeyPlayerFact(line)
+        return
+    }
     Row(verticalAlignment = Alignment.Top) {
         Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
             val icon = line.kind.icon()
@@ -476,20 +598,8 @@ private fun Fact(line: FactLine, card: FocusCardUi) {
         Spacer(Modifier.width(12.dp))
         val forms = line.forms
         if (line.kind == LineKind.Form && forms != null) {
-            // "Form · Spurs ▢▢▢▢▢ · Fulham ▢▢▢▢▢": both sides' last five, oldest first, home first.
-            FlowRow(
-                Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                listOf(card.home.club to forms.first, card.away.club to forms.second).filter { it.second.isNotEmpty() }.forEach { (club, form) ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(club.shortName, style = PlTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1)
-                        FormPills(form, size = 16.dp)
-                    }
-                }
-            }
+            // Both sides' last five, oldest first, home first: two rows whose pills share one x (A18).
+            FormRows(listOf(card.home.club to forms.first, card.away.club to forms.second).filter { it.second.isNotEmpty() }, Modifier.weight(1f))
             return@Row
         }
         val win = colors.win
@@ -501,8 +611,9 @@ private fun Fact(line: FactLine, card: FocusCardUi) {
                 if (hit == null) { append(rest); break }
                 append(rest.substring(0, hit.first))
                 withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = colors.onSurface)) { append(hit.second) }
-                // A small "new" marker after a changed starter (content.md §3.4 S3), never the link colour.
-                withStyle(SpanStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, color = colors.caption, baselineShift = androidx.compose.ui.text.style.BaselineShift(0.3f))) { append(" new") }
+                // A "new" marker after a changed starter (content.md §3.4 S3), tied to the name by a no-break space so
+                // it never wraps alone (A19); labelSmall size, Medium, onSurfaceVariant, on the baseline.
+                withStyle(SpanStyle(fontSize = PlTheme.typography.labelSmall.fontSize, fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant)) { append("\u00A0new") }
                 rest = rest.substring(hit.first + hit.second.length)
             }
         }
@@ -512,6 +623,77 @@ private fun Fact(line: FactLine, card: FocusCardUi) {
                 style = if (line.strong) PlTheme.typography.titleSmall else PlTheme.typography.bodyMedium,
                 color = if (line.strong) colors.onSurface else colors.onSurfaceVariant,
             )
+        }
+    }
+}
+
+/**
+ * The two form rows in one layout (A18): the name column is as wide as the wider short name + 8 dp, so both rows'
+ * pills start at one x.
+ */
+@Composable
+private fun FormRows(rows: List<Pair<Club, List<com.plbox.app.model.Result>>>, modifier: Modifier = Modifier) {
+    val colors = PlTheme.colors
+    Layout(
+        contents = listOf(
+            { rows.forEach { (club, _) -> Text(club.shortName, style = PlTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1) } },
+            { rows.forEach { (_, form) -> FormPills(form, size = 16.dp) } },
+        ),
+        modifier = modifier,
+    ) { (names, pills), constraints ->
+        val gap = 8.dp.roundToPx()
+        val rowGap = 6.dp.roundToPx()
+        val np = names.map { it.measure(Constraints(maxWidth = constraints.maxWidth / 2)) }
+        val col = (np.maxOfOrNull { it.width } ?: 0) + gap
+        val pp = pills.map { it.measure(Constraints(maxWidth = (constraints.maxWidth - col).coerceAtLeast(0))) }
+        val heights = np.indices.map { maxOf(np[it].height, pp.getOrNull(it)?.height ?: 0) }
+        val h = heights.sum() + rowGap * (heights.size - 1).coerceAtLeast(0)
+        layout(constraints.maxWidth, h) {
+            var y = 0
+            np.indices.forEach { i ->
+                np[i].place(0, y + (heights[i] - np[i].height) / 2)
+                pp.getOrNull(i)?.let { it.place(col, y + (heights[i] - it.height) / 2) }
+                y += heights[i] + rowGap
+            }
+        }
+    }
+}
+
+/**
+ * The key-player line (A2): a followed club's top scorer with his 28 dp face in the icon column ("Top scorer ·
+ * Maddison · 3 goals · doubtful 75%"), or the no-club hero's "Top scorers · [face] Schade 4 · [face] Haaland 11"
+ * with two 24 dp faces, home first.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KeyPlayerFact(line: FactLine) {
+    val colors = PlTheme.colors
+    val style = PlTheme.typography.bodyMedium
+    if (line.faces.size == 1) {
+        val f = line.faces.first()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PlayerAvatar(f.playerId, 28.dp, f.clubId?.let { Clubs.get(it).palette }, shirt = f.shirt, clickable = false, contentDescription = null, clubId = f.clubId)
+            Spacer(Modifier.width(4.dp))
+            Text(line.text, style = style, color = colors.onSurfaceVariant)
+        }
+        return
+    }
+    Row(verticalAlignment = Alignment.Top) {
+        Spacer(Modifier.width(32.dp))
+        FlowRow(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(line.text.substringBefore(" · "), style = style, color = colors.onSurfaceVariant)
+            line.faces.forEach { f ->
+                Text("·", style = style, color = colors.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PlayerAvatar(f.playerId, 24.dp, f.clubId?.let { Clubs.get(it).palette }, shirt = f.shirt, clickable = false, contentDescription = null, clubId = f.clubId)
+                    Text(f.label, style = style, color = colors.onSurfaceVariant, maxLines = 1)
+                }
+            }
         }
     }
 }
@@ -567,7 +749,7 @@ private fun LiveCompactCard(card: FocusCardUi, modifier: Modifier) {
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (m.state == MatchState.HalfTime) StatusChip("HT") else LiveChip(m.clockLabel, stopped = card.stopped)
+                MatchStateChip(m)
                 card.lines.firstOrNull { it.kind == LineKind.AsItStands }?.let {
                     TableImpactText(it.text, style = PlTheme.typography.labelMedium, color = colors.volt, maxLines = 1)
                 }

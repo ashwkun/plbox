@@ -62,6 +62,10 @@ object NewsSpec {
     val rowHeight = 108.dp
     /** A row without a photo: title and meta only. */
     val textRowHeight = 76.dp
+    /** A row whose item has no photo: the compact row with a small fallback tile (A7). */
+    val compactRowHeight = 88.dp
+    val fallbackW = 96.dp
+    val fallbackH = 64.dp
     val thumbW = 112.dp
     val thumbH = 84.dp
     val tileW = 280.dp
@@ -96,10 +100,10 @@ private fun Story.spoken(): String = buildString {
 }
 
 /**
- * NewsHero (design.md 3.9, A9). A photo article: the 16:10 photo, radius 28, under the PhotoScrim, with the title in
- * titleLarge white (2 lines, inside the lower 40 %) 16 dp from the bottom, then the date and up to two
- * referenced-club crests. A video: its 16:9 still with a small play medallion and no text on it (stills carry
- * baked-in lettering), the title in titleSmall below on the card, then the meta line.
+ * NewsHero (design.md 3.9, A9, A6). No text ever sits on an editorial photo (stills and photos carry baked-in
+ * lettering): the photo runs full-bleed at 16:9 at the top of the radius-28 card, then a caption block (padding 20):
+ * the title in headlineSmall (3 lines), and a meta row of up to two club crests and the date (labelMedium
+ * onSurfaceVariant; a video adds its duration). A video's still carries only the play medallion, its own small scrim.
  */
 @Composable
 fun NewsHero(story: Story, onOpen: (Story) -> Unit, modifier: Modifier = Modifier) {
@@ -107,38 +111,28 @@ fun NewsHero(story: Story, onOpen: (Story) -> Unit, modifier: Modifier = Modifie
     val shape = RoundedCornerShape(Radii.card)
     val interaction = remember { MutableInteractionSource() }
     val clubs = remember(story) { story.clubIds.filter { it in currentClubIds }.take(2).map { Clubs.get(it) } }
-    val base = modifier
-        .fillMaxWidth()
-        .pressScale(interaction, 0.98f)
-        .clip(shape)
-        .clickable(interaction, ripple(), role = Role.Button, onClickLabel = "Read") { onOpen(story) }
-        .semantics(mergeDescendants = true) { contentDescription = story.spoken() }
-        .testTag("news-row")
-    if (story.kind == StoryKind.Video) {
-        Column(base.background(colors.card)) {
-            Box {
-                NewsImage(story.image, Modifier.fillMaxWidth(), aspect = 16f / 9f, requestWidth = NewsSpec.LIST_PX, sharedKey = com.plbox.app.ui.nav.SharedKeys.newsPhoto(story.id, FROM_NEWS))
-                PlayMedallion(Modifier.align(Alignment.Center), size = 44.dp)
-            }
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(story.title, style = PlTheme.typography.titleSmall, color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    clubs.forEach { ClubCrest(it, 16.dp, clickable = false, contentDescription = null) }
-                    Text(Format.ago(story.published), style = PlTheme.typography.labelSmall, color = colors.caption)
-                    story.durationSeconds?.let { Text("· ${duration(it)}", style = PlTheme.typography.labelSmall, color = colors.caption) }
-                }
-            }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .pressScale(interaction, 0.98f)
+            .clip(shape)
+            .background(colors.card)
+            .clickable(interaction, ripple(), role = Role.Button, onClickLabel = "Read") { onOpen(story) }
+            .semantics(mergeDescendants = true) { contentDescription = story.spoken() }
+            .testTag("news-row"),
+    ) {
+        Box {
+            NewsImage(story.image, Modifier.fillMaxWidth(), aspect = 16f / 9f, requestWidth = NewsSpec.LIST_PX, sharedKey = com.plbox.app.ui.nav.SharedKeys.newsPhoto(story.id, FROM_NEWS))
+            if (story.kind == StoryKind.Video) PlayMedallion(Modifier.align(Alignment.Center), size = 44.dp)
         }
-        return
-    }
-    Box(base) {
-        NewsImage(story.image, Modifier.fillMaxWidth(), aspect = NewsSpec.HERO_ASPECT, shape = shape, requestWidth = NewsSpec.LIST_PX, sharedKey = com.plbox.app.ui.nav.SharedKeys.newsPhoto(story.id, FROM_NEWS))
-        PhotoScrim(Modifier.matchParentSize())
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
-            Text(story.title, style = PlTheme.typography.titleLarge, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                clubs.forEach { ClubCrest(it, 20.dp, plate = CrestPlate.Club, clickable = false, contentDescription = null) }
-                Text(Format.ago(story.published), style = PlTheme.typography.labelMedium, color = colors.onInkVariant)
+        Column(Modifier.padding(20.dp)) {
+            Text(story.title, style = PlTheme.typography.headlineSmall, color = colors.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                clubs.forEach { ClubCrest(it, 20.dp, clickable = false, contentDescription = null) }
+                Text(Format.ago(story.published), style = PlTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                story.durationSeconds?.takeIf { story.kind == StoryKind.Video }?.let {
+                    Text("· ${duration(it)}", style = PlTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                }
             }
         }
     }
@@ -150,13 +144,15 @@ fun NewsHero(story: Story, onOpen: (Story) -> Unit, modifier: Modifier = Modifie
  * only when there is no photo. Videos get the play medallion on the thumbnail.
  */
 @Composable
-fun NewsRow(story: Story, shape: Shape, onOpen: (Story) -> Unit, modifier: Modifier = Modifier, matches: Map<String, Match>? = null) {
+fun NewsRow(item: Story, shape: Shape, onOpen: (Story) -> Unit, modifier: Modifier = Modifier, matches: Map<String, Match>? = null) {
     val colors = PlTheme.colors
     val nav = LocalNavigator.current
+    // A match report or highlights item reads as its match presents it (A7).
+    val story = remember(item, matches) { com.plbox.app.data.NewsPresent.story(item, matches) }
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = if (story.image != null) NewsSpec.rowHeight else NewsSpec.textRowHeight)
+            .heightIn(min = if (story.image != null) NewsSpec.rowHeight else NewsSpec.compactRowHeight)
             .clip(shape)
             .background(colors.card)
             .clickable(role = Role.Button, onClickLabel = "Read") { onOpen(story) }
@@ -179,9 +175,18 @@ fun NewsRow(story: Story, shape: Shape, onOpen: (Story) -> Unit, modifier: Modif
                     shape = RoundedCornerShape(Radii.thumbnail),
                     requestWidth = NewsSpec.THUMB_PX,
                     sharedKey = com.plbox.app.ui.nav.SharedKeys.newsPhoto(story.id, FROM_NEWS),
+                    // Video stills carry baked-in lettering: letterbox, never crop to 4:3 (A7).
+                    fit = story.kind == StoryKind.Video,
                 )
                 if (story.kind == StoryKind.Video) PlayMedallion(Modifier.align(Alignment.Center), size = 36.dp)
             }
+        } else {
+            Spacer(Modifier.width(12.dp))
+            com.plbox.app.ui.components.NewsArtFallback(
+                story.matchIds, story.clubIds, { id -> matches?.get(id) },
+                Modifier.size(NewsSpec.fallbackW, NewsSpec.fallbackH), aspect = NewsSpec.fallbackW / NewsSpec.fallbackH,
+                shape = RoundedCornerShape(Radii.thumbnail),
+            )
         }
     }
 }
@@ -191,9 +196,10 @@ fun NewsRow(story: Story, shape: Shape, onOpen: (Story) -> Unit, modifier: Modif
  * bodyMedium onSurfaceVariant (2 lines) and the meta line, padding 16.
  */
 @Composable
-fun NewsCard(story: Story, onOpen: (Story) -> Unit, modifier: Modifier = Modifier, matches: Map<String, Match>? = null) {
+fun NewsCard(item: Story, onOpen: (Story) -> Unit, modifier: Modifier = Modifier, matches: Map<String, Match>? = null) {
     val colors = PlTheme.colors
     val nav = LocalNavigator.current
+    val story = remember(item, matches) { com.plbox.app.data.NewsPresent.story(item, matches) }
     val shape = RoundedCornerShape(Radii.card)
     val interaction = remember { MutableInteractionSource() }
     Column(
@@ -207,13 +213,17 @@ fun NewsCard(story: Story, onOpen: (Story) -> Unit, modifier: Modifier = Modifie
             .testTag("news-row"),
     ) {
         Box {
-            NewsImage(
-                story.image,
-                Modifier.fillMaxWidth(),
-                aspect = 16f / 9f,
-                shape = RoundedCornerShape(topStart = Radii.card, topEnd = Radii.card),
-                requestWidth = NewsSpec.LIST_PX,
-            )
+            if (story.image == null) {
+                com.plbox.app.ui.components.NewsArtFallback(story.matchIds, story.clubIds, { id -> matches?.get(id) }, Modifier.fillMaxWidth())
+            } else {
+                NewsImage(
+                    story.image,
+                    Modifier.fillMaxWidth(),
+                    aspect = 16f / 9f,
+                    shape = RoundedCornerShape(topStart = Radii.card, topEnd = Radii.card),
+                    requestWidth = NewsSpec.LIST_PX,
+                )
+            }
             if (story.kind == StoryKind.Video) PlayMedallion(Modifier.align(Alignment.Center))
         }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

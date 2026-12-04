@@ -1,12 +1,7 @@
 package com.plbox.app.ui.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -38,33 +33,40 @@ import com.plbox.app.ui.theme.rememberReducedMotion
 
 /**
  * The live dot (design.md 1.7): an 8 dp dot with a ring that scales 1 → 1.8 and fades 1 → 0 over 1600 ms,
- * looping only while composed. The phase is read in the draw phase, so a screen of live dots never recomposes.
- * Static with reduced motion. Use it alone (6–8 dp) as a badge, or in [LiveChip].
+ * looping only while composed (A12: the shell's loop runs only while a dot uses it, and not at all with reduced
+ * motion). The phase is read in the draw phase, so a screen of live dots never recomposes. Static with reduced
+ * motion. Use it alone (6–8 dp) as a badge, or in [LiveChip].
  */
 @Composable
 fun LiveDot(modifier: Modifier = Modifier, size: Dp = 8.dp, color: Color = PlTheme.colors.live, pulse: Boolean = true) {
     val animate = pulse && !rememberReducedMotion()
+    if (animate) PulsingDot(modifier, size, color) else StaticDot(modifier, size, color)
+}
+
+@Composable
+private fun StaticDot(modifier: Modifier, size: Dp, color: Color) {
+    Canvas(modifier.size(size).clearAndSetSemantics { contentDescription = "Live" }) {
+        drawCircle(color, radius = this.size.minDimension / 2f)
+    }
+}
+
+@Composable
+private fun PulsingDot(modifier: Modifier, size: Dp, color: Color) {
     // One phase for every dot on screen (the shell's), so three live matches pulse together.
-    val shared = LocalLiveDotPhase.current
-    val phase: State<Float>? = if (animate) shared ?: rememberLiveDotPhase() else null
+    val phase = (LocalLiveDotPhase.current ?: rememberLocalLoop(PlMotion.LIVE_DOT_LOOP_MS)).use()
     Canvas(modifier.size(size).clearAndSetSemantics { contentDescription = "Live" }) {
         val r = this.size.minDimension / 2f
-        if (phase != null) {
-            val p = phase.value
-            drawCircle(color.copy(alpha = color.alpha * (1f - p)), radius = r * (1f + (PlMotion.LIVE_DOT_RING_SCALE - 1f) * p))
-        }
+        val p = phase.value
+        drawCircle(color.copy(alpha = color.alpha * (1f - p)), radius = r * (1f + (PlMotion.LIVE_DOT_RING_SCALE - 1f) * p))
         drawCircle(color, radius = r)
     }
 }
 
-/** The shared live-dot phase (A23): provided once by the shell; null elsewhere (each dot then runs its own). */
-val LocalLiveDotPhase = androidx.compose.runtime.staticCompositionLocalOf<State<Float>?> { null }
+/** The shared live-dot loop (A12): provided once by the shell; null elsewhere (each dot then runs its own). */
+val LocalLiveDotPhase = androidx.compose.runtime.staticCompositionLocalOf<LoopPhase?> { null }
 
-/** A live-dot ring phase 0 → 1 over [PlMotion.LIVE_DOT_LOOP_MS], looping. */
-@Composable
-fun rememberLiveDotPhase(): State<Float> =
-    rememberInfiniteTransition(label = "live-dot")
-        .animateFloat(0f, 1f, infiniteRepeatable(tween(PlMotion.LIVE_DOT_LOOP_MS, easing = LinearEasing), RepeatMode.Restart), label = "ring")
+/** The shell's live-dot loop (0 → 1 over [PlMotion.LIVE_DOT_LOOP_MS]); drive it with [RunLoop]. */
+fun liveDotLoop(): LoopPhase = LoopPhase(PlMotion.LIVE_DOT_LOOP_MS)
 
 /**
  * The live chip: a live-fill Pill with a pulsing onLive dot and the minute ("67'", "45+2'") in scoreXS onLive.
@@ -104,6 +106,67 @@ fun LiveChip(minute: String?, modifier: Modifier = Modifier, stopped: Boolean = 
 }
 
 private val MINUTE = Regex("""(\d+)(?:\+(\d+))?'""")
+
+/** The phase class a match's status chip is keyed by ([MatchStateChip], A15). */
+enum class ChipPhase { Pre, Live, HalfTime, FullTime, Postponed, Abandoned, Suspended }
+
+val Match.chipPhase: ChipPhase get() = when {
+    abandoned -> ChipPhase.Abandoned
+    state == MatchState.Postponed -> ChipPhase.Postponed
+    state == MatchState.HalfTime -> ChipPhase.HalfTime
+    state == MatchState.FullTime -> ChipPhase.FullTime
+    state == MatchState.Live && suspended -> ChipPhase.Suspended
+    state == MatchState.Live -> ChipPhase.Live
+    else -> ChipPhase.Pre
+}
+
+/**
+ * The one status chip for a match (A15): an AnimatedContent keyed by its phase class (Pre, Live, HT, FT,
+ * Postponed, Abandoned, Suspended), so KO, HT, the restart and FT cross-fade with a small scale-in
+ * ((fadeIn defaultEffects + scaleIn fastSpatial from 0.85) togetherWith fadeOut fastEffects), never hard-cut. The
+ * Live branch is [LiveChip], whose minute rolls digit by digit inside the one chip (no cross-fade per minute), with
+ * an optional [live] trailer (added time "+4"). [pre] draws the Pre state (a kick-off time or countdown, so the
+ * time-to-chip swap at KO is the same transition); [finished] replaces the FT chip (Today's S8 day line). [long]
+ * spells "Half-time" / "Full time"; [off] overrides the Postponed / Abandoned words.
+ */
+@Composable
+fun MatchStateChip(
+    match: Match,
+    modifier: Modifier = Modifier,
+    long: Boolean = false,
+    live: (@Composable () -> Unit)? = null,
+    pre: (@Composable () -> Unit)? = null,
+    finished: (@Composable () -> Unit)? = null,
+    off: String? = null,
+) {
+    val effects = PlTheme.motion.defaultEffectsSpec<Float>()
+    val spatial = PlTheme.motion.fastSpatialSpec<Float>()
+    val fast = PlTheme.motion.fastEffectsSpec<Float>()
+    androidx.compose.animation.AnimatedContent(
+        targetState = match,
+        contentKey = { it.chipPhase },
+        modifier = modifier,
+        contentAlignment = Alignment.CenterStart,
+        transitionSpec = {
+            ((androidx.compose.animation.fadeIn(effects) + androidx.compose.animation.scaleIn(spatial, initialScale = 0.85f)) togetherWith
+                androidx.compose.animation.fadeOut(fast)) using androidx.compose.animation.SizeTransform(clip = false)
+        },
+        label = "matchState",
+    ) { m ->
+        when (m.chipPhase) {
+            ChipPhase.Pre -> pre?.invoke()
+            ChipPhase.Live -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LiveChip(m.clockLabel)
+                live?.invoke()
+            }
+            ChipPhase.Suspended -> LiveChip(m.clockLabel, stopped = true)
+            ChipPhase.HalfTime -> StatusChip(if (long) "Half-time" else "HT")
+            ChipPhase.FullTime -> if (finished != null) finished() else StatusChip(if (long) "Full time" else "FT")
+            ChipPhase.Postponed -> StatusChip(off ?: "Postponed")
+            ChipPhase.Abandoned -> StatusChip(off ?: "Abandoned")
+        }
+    }
+}
 
 /**
  * A neutral status Pill ("FT", "HT", "Postponed", "Sat 5 Dec"): chip fill on neutral surfaces, inkRaised

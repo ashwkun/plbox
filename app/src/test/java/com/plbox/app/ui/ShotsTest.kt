@@ -22,6 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -89,7 +93,8 @@ import java.util.concurrent.atomic.AtomicInteger
  *   `today`, `matches`, `matches:<mw>`, `table`, `table:<after mw>`, `stats`, `stats:<board>`, `news`, `search`,
  *   `alerts`, `gallery`, `match:<id>`, `match:<id>:<section>`, `club:<id>`, `club:<id>:<section>`, `player:<id>`.
  * - `plbox.scenes` — `live` (real network, real clock; the default) and/or replay scenes from
- *   `app/src/debug/assets/replay/` (`pre-early`, `pre`, `live1`, `ht`, `live2`, `ft`, `goal-before`, `goal-after`).
+ *   `app/src/debug/assets/replay/` (`pre-early`, `pre`, `live1`, `ht`, `live2`, `ft`, `goal-before`, `goal-after`,
+ *   `next-morning`: the `ft` payloads at 07:00 the next day, S8).
  *   A replay pins `AppClock` to the recording and answers from the scene folder, then from the frozen
  *   `replay/common` snapshot. A call neither recorded fails the shot (listed after the PNG is written).
  * - `plbox.record` — a folder (normally `app/src/debug/assets/replay/common`): instead of failing, fetch the
@@ -104,7 +109,9 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * Files are named `<screen>[-<scene>][-dark].png` with `:` in the screen turned into `-`, e.g. `today.png`,
  * `today-pre-dark.png`, `match-2645324-pre.png`, `match-2645324-stats-live1.png`. The canvas is 412 dp wide at
- * xhdpi and tall enough for a whole scrolling screen; the bottom bar sits at the bottom of it.
+ * xhdpi and tall enough for most scrolling screens; the bottom bar sits at the bottom of it. When the screen's
+ * main vertical scroller still has content below the canvas, it is then scrolled to its end and a second PNG,
+ * `<name>-end.png` (`match-2645324-ft-end.png`), shows the last items (A30).
  *
  * The shot is taken once nothing is loading: no OkHttp call running and no Coil request in flight, for
  * [QUIET_MS] in a row (at most [TIMEOUT_MS] overall). Coil gets a software-bitmap loader with the SVG decoder,
@@ -227,7 +234,48 @@ class ShotsTest(private val shot: Shot) {
         val dir = File(OUT).apply { mkdirs() }
         File(dir, shot.file).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         println("ShotsTest: wrote ${File(dir, shot.file).absolutePath}")
+        captureEnd(dir)
         assertRecorded(app, shot.scene)
+    }
+
+    /**
+     * A30: if the screen still has content below the canvas, scrolls to its end and writes `<name>-end.png`. Each
+     * step scrolls the largest on-screen vertical scroller that can still move by its own height, so an outer
+     * collapsing header and the list inside it both reach their end (the Match centre); a scroller that stops
+     * moving is left alone. Nothing is written for a screen that fits.
+     */
+    private fun captureEnd(dir: File) {
+        val scrollable = SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
+            SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy)
+        val width = compose.onRoot().fetchSemanticsNode().size.width
+        val stuck = HashSet<Int>()
+        fun movable() = compose.onAllNodes(scrollable, useUnmergedTree = true).fetchSemanticsNodes()
+            .filter { n ->
+                val r = n.config[SemanticsProperties.VerticalScrollAxisRange]
+                val b = n.boundsInRoot
+                n.id !in stuck && r.value() < r.maxValue() && b.height > 0f && b.left >= 0f && b.left < width
+            }
+            .sortedByDescending { it.size.width.toLong() * it.size.height }
+        if (movable().isEmpty()) return
+        repeat(MAX_END_STEPS) {
+            val main = movable().firstOrNull() ?: return@repeat
+            val id = main.id
+            val node = compose.onNode(SemanticsMatcher("node $id") { it.id == id }, useUnmergedTree = true)
+            val before = main.config[SemanticsProperties.VerticalScrollAxisRange].value()
+            node.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, main.size.height.toFloat()) }
+            compose.waitForIdle()
+            val after = runCatching { node.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value() }.getOrNull()
+            if (after == null || after == before) stuck += id
+        }
+        settle()
+        compose.onRoot().captureToImage()
+        Thread.sleep(CROSSFADE_WAIT_MS)
+        applyInsets()
+        compose.waitForIdle()
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val file = File(dir, shot.file.removeSuffix(".png") + "-end.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        println("ShotsTest: wrote ${file.absolutePath}")
     }
 
     /**
@@ -277,6 +325,8 @@ class ShotsTest(private val shot: Shot) {
         private const val STEP_MS = 100L
         private const val TIMEOUT_MS = 90_000L
         private const val CROSSFADE_WAIT_MS = 400L
+        /** At most this many viewport scrolls to reach the end of a long screen (A30). */
+        private const val MAX_END_STEPS = 40
         private const val GALLERY_DP = 13_200
         private const val DEFAULT_SCREENS = "today,matches,table,stats,news,alerts,gallery"
         private const val NONE = "none"

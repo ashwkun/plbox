@@ -55,9 +55,10 @@ enum class CutoutSize(val width: Dp, val height: Dp) {
  *
  * - An Arch halo (`lerp(panel fill, white, 0.14)`, 1.2 × the slot width, bottom-anchored) sits behind it when
  *   [halo] is true; it reads the fill from [LocalPanelFill].
- * - While loading: the shirt number in scoreL at 40 % of `LocalContentColor` (onField), centred.
+ * - While loading: a faint [PlayerFace] silhouette (onField 15 %), never a number.
  * - When the cut-out fails (403 for some squad players): IMG_40 in a 48 dp Circle at the bottom centre, then the
- *   shirt number (or initials) at full strength.
+ *   neutral [PlayerFace] silhouette at onField 30 % on the halo (A23: never the shirt number or initials; callers
+ *   already print the number).
  * - Tapping opens the Player page (tagged `player-row`) unless [clickable] is false, passing [clubId], [shirt]
  *   and [name] as hints so the header draws on its first frame.
  * - [sharedFrom]: the origin (see `SharedKeys`); the cut-out then flies to the Player header (shared bounds,
@@ -110,8 +111,8 @@ fun PlayerCutout(
         contentAlignment = Alignment.BottomCenter,
     ) {
         when {
-            mainState.failed -> CutoutFallback(playerId, size, shirt, name, on)
-            !mainState.ok -> ShirtNumber(shirt, name, on.copy(alpha = 0.4f), PlType.scoreL, Modifier.align(Alignment.Center))
+            mainState.failed -> CutoutFallback(playerId, size, on)
+            !mainState.ok -> PlayerFace(Modifier.size(size.width * 0.8f, size.height * 0.8f), on.copy(alpha = 0.15f))
         }
         Image(
             painter = main,
@@ -124,12 +125,12 @@ fun PlayerCutout(
 }
 
 @Composable
-private fun CutoutFallback(playerId: String?, size: CutoutSize, shirt: Int?, name: PersonName?, on: Color) {
+private fun CutoutFallback(playerId: String?, size: CutoutSize, on: Color) {
     val thumb = rememberImage(playerId?.let(Images::playerThumb), ImageSpecs.THUMB_PX, ImageSpecs.THUMB_PX)
     val state by thumb.loadState()
     Box(Modifier.size(size.width, size.height), contentAlignment = Alignment.BottomCenter) {
         if (state.failed || playerId == null) {
-            ShirtNumber(shirt, name, on, PlType.scoreL, Modifier.align(Alignment.Center))
+            PlayerFace(Modifier.size(size.width * 0.8f, size.height * 0.8f), on.copy(alpha = 0.3f))
         } else {
             val d = minOf(48.dp, size.width)
             Image(
@@ -142,10 +143,21 @@ private fun CutoutFallback(playerId: String?, size: CutoutSize, shirt: Int?, nam
     }
 }
 
+/**
+ * The one missing-photo face (A23): a neutral head-and-shoulders silhouette, bottom-flush in its box, in [color].
+ * Cut-outs draw it at onField 30 % on their halo, avatars at onSurfaceVariant on the well. It never carries a shirt
+ * number or initials: the callers (squad cards, the line-ups bench, search) print the number themselves.
+ */
 @Composable
-private fun ShirtNumber(shirt: Int?, name: PersonName?, color: Color, style: androidx.compose.ui.text.TextStyle, modifier: Modifier = Modifier) {
-    val text = shirt?.toString() ?: name?.let(Format::initials) ?: return
-    Text(text, style = style, color = color, modifier = modifier)
+fun PlayerFace(modifier: Modifier = Modifier, color: Color = PlTheme.colors.onSurfaceVariant) {
+    Image(
+        painter = androidx.compose.ui.res.painterResource(com.plbox.app.R.drawable.ic_player_silhouette),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        alignment = Alignment.BottomCenter,
+        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(color),
+        modifier = modifier,
+    )
 }
 
 /** Avatar sizes (design.md 1.6). */
@@ -159,8 +171,8 @@ object AvatarSize {
 
 /**
  * A Circle head crop of the cut-out on the club [palette]'s field (design.md 1.6): the image is drawn
- * 1.7 D wide and 2.16 D tall, top-aligned and centred, so it downsamples and stays sharp. Fallbacks: IMG_40,
- * then the shirt number (scoreXS onField), then initials. D ∈ {24, 28, 32, 40, 48}.
+ * 1.7 D wide and 2.16 D tall, top-aligned and centred, so it downsamples and stays sharp. Fallbacks: IMG_40, then
+ * the neutral [PlayerFace] silhouette in onSurfaceVariant on the well (never a number). D ∈ {24, 28, 32, 40, 48}.
  *
  * Tapping opens the Player page (tagged `player-row`) with [clubId], [shirt] and [name] as hints. With
  * [sharedFrom] the avatar grows into the Player header cut-out (shared bounds, clipped to the circle in flight).
@@ -207,13 +219,14 @@ fun PlayerAvatar(
             val thumb = rememberImage(playerId?.let(Images::playerThumb), ImageSpecs.THUMB_PX, ImageSpecs.THUMB_PX)
             val thumbState by thumb.loadState()
             if (thumbState.failed || playerId == null) {
-                val style = PlType.scoreXS.copy(fontSize = if (size < 32.dp) 12.sp else 15.sp)
-                ShirtNumber(shirt, name, onField, style)
+                Box(Modifier.size(size).background(PlTheme.colors.well), contentAlignment = Alignment.BottomCenter) {
+                    PlayerFace(Modifier.size(size * 0.82f), PlTheme.colors.onSurfaceVariant)
+                }
             } else {
                 Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.size(size))
             }
         } else {
-            if (!mainState.ok) ShirtNumber(shirt, name, onField.copy(alpha = 0.4f), PlType.scoreXS.copy(fontSize = if (size < 32.dp) 12.sp else 15.sp))
+            if (!mainState.ok) PlayerFace(Modifier.size(size * 0.82f).align(Alignment.BottomCenter), onField.copy(alpha = 0.3f))
             Image(
                 painter = main,
                 contentDescription = null,

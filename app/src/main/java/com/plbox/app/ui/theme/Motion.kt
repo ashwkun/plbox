@@ -39,9 +39,6 @@ object PlMotion {
     /** Stat bars fill from the centre, staggered per row, once per screen visit. */
     const val STAT_BAR_STAGGER_MS = 30
 
-    /** Stat tiles count up from 0 on first reveal. */
-    const val COUNT_UP_MS = 500
-
     /** Podium panels rise this far (dp) and fade in the order 2nd, 1st, 3rd. */
     const val PODIUM_RISE_DP = 24
     const val PODIUM_STAGGER_MS = 60
@@ -51,6 +48,59 @@ object PlMotion {
 
     /** Compact bar fades in once this fraction of an immersive header has scrolled away. */
     const val COMPACT_BAR_AT = 0.7f
+
+    /** Tab ↔ tab fade-through: the old root fades out over this, then the new one fades and scales in. */
+    const val FADE_THROUGH_OUT = 90
+    const val FADE_THROUGH_IN = 210
+
+    /**
+     * Pop and predictive back (A3): the leaving page holds alpha 1 while it shrinks to a 90 % card, then fades over
+     * [POP_FADE_MS] once about 75 % of the defaultSpatial spring has run ([POP_FADE_DELAY_MS]).
+     */
+    const val POP_FADE_DELAY_MS = 330
+    const val POP_FADE_MS = 120
+
+    /** Push: the covered page starts fading this long after the new page begins (it recedes first). */
+    const val PUSH_EXIT_FADE_DELAY_MS = 90
+
+    /** The scrim over the page underneath a pushed detail; it clears as the page comes forward on pop. */
+    const val UNDER_SCRIM_ALPHA = 0.32f
+
+    /** One entrance clock (A13): each order starts this long after the previous one, at most [ENTRANCE_STEPS]. */
+    const val ENTRANCE_STEP_MS = 32
+    const val ENTRANCE_STEPS = 6
+    /** Entrance offset (dp) each block rises from. */
+    const val ENTRANCE_RISE_DP = 16
+}
+
+/**
+ * [this] spec started [delayMs] late: the value holds its initial value for the delay. Lets a motion-scheme spring
+ * (which has no delay of its own) run a beat after another one, e.g. the push's covered-page fade.
+ */
+fun <T> androidx.compose.animation.core.FiniteAnimationSpec<T>.delayed(delayMs: Int): androidx.compose.animation.core.FiniteAnimationSpec<T> {
+    if (delayMs <= 0) return this
+    val inner = this
+    return object : androidx.compose.animation.core.FiniteAnimationSpec<T> {
+        override fun <V : androidx.compose.animation.core.AnimationVector> vectorize(
+            converter: androidx.compose.animation.core.TwoWayConverter<T, V>,
+        ): androidx.compose.animation.core.VectorizedFiniteAnimationSpec<V> = DelayedVectorSpec(inner.vectorize(converter), delayMs * 1_000_000L)
+    }
+}
+
+private class DelayedVectorSpec<V : androidx.compose.animation.core.AnimationVector>(
+    private val inner: androidx.compose.animation.core.VectorizedFiniteAnimationSpec<V>,
+    private val delayNanos: Long,
+) : androidx.compose.animation.core.VectorizedFiniteAnimationSpec<V> {
+    override fun getValueFromNanos(playTimeNanos: Long, initialValue: V, targetValue: V, initialVelocity: V): V =
+        if (playTimeNanos < delayNanos) initialValue
+        else inner.getValueFromNanos(playTimeNanos - delayNanos, initialValue, targetValue, initialVelocity)
+
+    override fun getVelocityFromNanos(playTimeNanos: Long, initialValue: V, targetValue: V, initialVelocity: V): V =
+        if (playTimeNanos < delayNanos) initialVelocity
+        else inner.getVelocityFromNanos(playTimeNanos - delayNanos, initialValue, targetValue, initialVelocity)
+
+    override fun getDurationNanos(initialValue: V, targetValue: V, initialVelocity: V): Long =
+        delayNanos + inner.getDurationNanos(initialValue, targetValue, initialVelocity)
 }
 
 /**

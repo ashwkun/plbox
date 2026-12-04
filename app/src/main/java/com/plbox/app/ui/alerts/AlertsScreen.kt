@@ -160,8 +160,10 @@ fun AlertsScreen() {
 
     // First-load entrance: on for the first moments of a visit only, so rows scrolled into view later never replay.
     var entering by rememberSaveable { mutableStateOf(!reduced) }
+    val scale = com.plbox.app.ui.theme.motionScale()
     LaunchedEffect(Unit) {
-        delay(ENTRANCE_WINDOW_MS)
+        // A coroutine delay is not stretched by the animator scale; scale it so the window matches the motion (A28).
+        delay((ENTRANCE_WINDOW_MS * scale).toLong())
         entering = false
     }
 

@@ -46,13 +46,27 @@ shot() {
 scroll() { adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 450; sleep 2; }
 swipe_left() { adb shell input swipe $((W*5/6)) $((H/2)) $((W/6)) $((H/2)) 250; }
 
-# Tap the first node whose resource-id (Compose testTag) or text matches. Returns 1 if none.
+# Dump the UI, retrying: uiautomator can refuse while a live screen animates ("could not get idle state").
+dump_retry() {
+  for _ in 1 2 3 4 5; do
+    adb shell rm -f /sdcard/ui.xml > /dev/null 2>&1
+    dump "$1" && grep -q '<node' "$1" 2> /dev/null && return 0
+    sleep 1
+  done
+  return 1
+}
+# Whether a node with this resource-id (Compose testTag) is on screen now.
+on_screen() { dump_retry /tmp/on.xml && grep -q "resource-id=\"[^\"]*$1\"" /tmp/on.xml; }
+
+# Tap the first node whose resource-id (Compose testTag) or text matches. Returns 1 if none. An optional second
+# argument is where to tap down the node, as a fraction of its height (default 0.5, the centre).
 tap() {
-  dump /tmp/tap.xml || return 1
+  dump_retry /tmp/tap.xml || { echo "tap: no UI dump"; return 1; }
   local xy
-  xy=$(python3 - "$1" <<'EOF'
+  xy=$(python3 - "$1" "${2:-0.5}" <<'EOF'
 import re, sys
 want = sys.argv[1]
+at = float(sys.argv[2])
 xml = open('/tmp/tap.xml', encoding='utf-8', errors='ignore').read()
 for node in re.finditer(r'<node [^>]*>', xml):
     n = node.group(0)
@@ -62,7 +76,7 @@ for node in re.finditer(r'<node [^>]*>', xml):
     if want in (rid, text, desc) or rid.endswith('/' + want):
         x1, y1, x2, y2 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n).groups())
         if x2 > x1 and y2 > y1:
-            print((x1 + x2) // 2, (y1 + y2) // 2)
+            print((x1 + x2) // 2, int(y1 + (y2 - y1) * at))
             break
 EOF
 )
@@ -124,7 +138,19 @@ adb shell cmd uimode night no
 sleep 2
 
 # ---- 3. Motion ----------------------------------------------------------------------------------
-open_and_back() { tap match-row && sleep 4 && adb shell input keyevent KEYCODE_BACK && sleep 3; }
+# Today's focus card (testTag focus-card) opens the match centre (testTag match-screen), then back.
+# The tap lands in the card's score strip (its top tenth), clear of the panels' own crest and player targets.
+open_and_back() { tap focus-card 0.1 && sleep 4 && adb shell input keyevent KEYCODE_BACK && sleep 3; }
+# A dry run before recording (A30): the clip is only recorded once the tap is known to open the match centre,
+# so a miss fails loudly instead of recording seconds of an unchanged Today.
+open_match_ready() {
+  tap focus-card 0.1 || return 1
+  for _ in 1 2 3 4 5 6; do
+    sleep 1
+    on_screen match-screen && { adb shell input keyevent KEYCODE_BACK; sleep 3; return 0; }
+  done
+  return 1
+}
 tabs_tour() { for t in nav-matches nav-table nav-stats nav-news nav-today; do tap $t; sleep 2; done; }
 match_tabs() { link "plbox://match/2645324"; sleep 4; for i in 1 2 3; do swipe_left; sleep 2; done; }
 goal_change() {
@@ -137,7 +163,11 @@ goal_change() {
 table_tour() { scroll; tap table-row; sleep 2; tap club-row; sleep 3; adb shell input keyevent KEYCODE_BACK; sleep 2; }
 replay live2
 link "plbox://tab/today"; sleep 5
-clip open-match 12 open_and_back
+if open_match_ready; then
+  clip open-match 12 open_and_back
+else
+  echo "open-match: tapping the focus card did not open the match centre; clip not recorded" | tee "$OUT/clip-open-match.FAILED"
+fi
 clip tabs 14 tabs_tour
 clip match-tabs 14 match_tabs
 adb shell input keyevent KEYCODE_BACK

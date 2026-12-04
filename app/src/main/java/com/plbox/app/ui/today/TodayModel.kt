@@ -59,7 +59,11 @@ data class PanelUi(
     val reds: Int = 0,
 )
 
-enum class LineKind { Form, Now, Stakes, TeamNews, TheirNews, LineupsDue, Referee, Ban, Next, Last, Impact, AsItStands, Momentum, Injury, Performer, Stats, Xi, NotStarting, Opponent, Info, Why, Eyebrow }
+enum class LineKind { Form, Now, Stakes, TeamNews, TheirNews, LineupsDue, Referee, Ban, Next, Last, LastMet, Impact, AsItStands, Momentum, Injury, Performer, Stats, Xi, NotStarting, Opponent, Info, Why, Eyebrow, KeyPlayer }
+
+/** A player's face on a fact line (A2 key-player line): the avatar, and the words that follow it. */
+@Immutable
+data class Face(val playerId: String, val clubId: String?, val shirt: Int?, val label: String)
 
 @Immutable
 data class FactLine(
@@ -70,6 +74,8 @@ data class FactLine(
     val strong: Boolean = false,
     /** [LineKind.Form]: home and away form, oldest first ("Form · W L W W D Spurs · Fulham …"). */
     val forms: Pair<List<Result>, List<Result>>? = null,
+    /** [LineKind.KeyPlayer]: one face (a followed club's top scorer) or one per side (the no-club hero). */
+    val faces: List<Face> = emptyList(),
 )
 
 @Immutable
@@ -127,8 +133,9 @@ data class MatchRowUi(
     val match: Match,
     val tag: String? = null,
     val subLine: String? = null,
-    val homeScorers: String? = null,
-    val awayScorers: String? = null,
+    /** One entry per scorer ("Marmoush 23', 67'"), then reds ("Red: Bassey 58'"); the row fits them as '+n' (A10). */
+    val homeScorers: List<String> = emptyList(),
+    val awayScorers: List<String> = emptyList(),
     val highlights: String? = null,
     val belled: Boolean = false,
 )
@@ -198,7 +205,14 @@ data class ComingSection(
 // ---- N / M: reading ---------------------------------------------------------------------------------------
 
 @Immutable
-data class NewsSection(val title: String, val items: List<NewsItem>, val more: Boolean, override val key: String) : TodaySection
+data class NewsSection(
+    val title: String,
+    val items: List<NewsItem>,
+    val more: Boolean,
+    override val key: String,
+    /** The matches its items are about, for the no-photo fallback tile (A7). */
+    val matches: Map<String, Match> = emptyMap(),
+) : TodaySection
 
 // ---- W: squad watch ------------------------------------------------------------------------------------------
 

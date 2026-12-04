@@ -213,7 +213,7 @@ private fun LazyListScope.summaryBlocks(
     if (s.reading.isNotEmpty()) {
         block("reading", stagger) {
             SectionHeader("Report and reaction")
-            ReadingList(s.reading)
+            ReadingList(s.reading, m)
             ReactionVideos(com.plbox.app.ui.media.LocalMatchMedia.current?.reactions.orEmpty())
         }
     }
@@ -269,7 +269,7 @@ private fun LazyListScope.afterWhistleBlocks(
     if (s.reading.isNotEmpty()) {
         block("reading", stagger) {
             SectionHeader("Report and reaction")
-            ReadingList(s.reading)
+            ReadingList(s.reading, m)
             ReactionVideos(com.plbox.app.ui.media.LocalMatchMedia.current?.reactions.orEmpty())
         }
     }

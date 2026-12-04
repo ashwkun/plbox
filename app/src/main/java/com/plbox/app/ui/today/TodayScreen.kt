@@ -98,9 +98,11 @@ fun TodayScreen() {
     val openNews = com.plbox.app.ui.news.rememberNewsOpenerFrom()
     // The entrance plays once, on the first frame with content; later list changes animate per item.
     var entered by rememberSaveable { mutableStateOf(false) }
+    // The entrance window, stretched by the animator duration scale like the animations it waits for (A27).
+    val motion = com.plbox.app.ui.theme.motionScale()
     LaunchedEffect(ui != null) {
         if (ui != null && !entered) {
-            delay(900)
+            delay((ENTRANCE_WINDOW_MS * motion).toLong())
             entered = true
         }
     }
@@ -111,9 +113,10 @@ fun TodayScreen() {
         subtitle = ui?.subtitle ?: todaySubtitle(shell.value?.matchweek, shell.value?.liveCount ?: 0),
         actions = {
             if (main != null) {
-                IconButton(onClick = { nav.openClub(main.id, from = FROM_BAR) }, modifier = Modifier.testTag("club-row")) {
+                IconButton(onClick = { nav.openClub(main.id, from = FROM_BAR) }, modifier = Modifier.size(48.dp).testTag("club-row")) {
+                    // design.md 1.6 / quality bar 8: bare on the light surface; the light Circle plate only on dark (A24).
                     ClubCrest(
-                        main, 31.dp, plate = CrestPlate.Club, reservePlate = true, clickable = false,
+                        main, 28.dp, plate = if (PlTheme.colors.isDark) CrestPlate.Circle else CrestPlate.None, clickable = false,
                         sharedKey = SharedKeys.clubCrest(main.id, FROM_BAR),
                         contentDescription = "Open ${main.shortName}",
                     )
@@ -149,7 +152,12 @@ fun TodayScreen() {
                             ErrorCard(state.error ?: "Couldn't load Today", { vm.refresh() }, Modifier.padding(Space.screen))
                         }
                     }
-                    else -> item(key = "skeleton") { TodaySkeleton() }
+                    // The skeleton fades out under the incoming cards (A27) instead of vanishing in one frame.
+                    else -> item(key = "skeleton") {
+                        TodaySkeleton(
+                            Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = PlTheme.motion.defaultEffectsSpec()),
+                        )
+                    }
                 }
             }
         }
@@ -159,6 +167,7 @@ fun TodayScreen() {
 
 /** Shared-element origins on Today (see SharedKeys): the top-bar crest and the matchweek list. */
 internal const val FROM_BAR = "today-bar"
+private const val ENTRANCE_WINDOW_MS = 900L
 internal const val FROM_WEEK = "today-week"
 
 /** content.md 3.1 default, used until the view-model's own subtitle arrives. */
@@ -170,11 +179,11 @@ internal fun todaySubtitle(matchweek: Int?, live: Int): String =
 
 /** First load (design.md 3.1 States): the hero skeleton (ink strip and two tinted panels), then section rows. */
 @Composable
-private fun TodaySkeleton() {
+private fun TodaySkeleton(modifier: Modifier = Modifier) {
     val colors = PlTheme.colors
     val main = LocalSettings.current.main?.let { Clubs.get(it) }
     val tint = main?.let { Color(it.palette.field).copy(alpha = 0.18f) } ?: colors.well
-    Column(Modifier.fillMaxWidth().padding(horizontal = Space.screen).padding(top = Space.s)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = Space.screen).padding(top = Space.s)) {
         Skeleton(Modifier.fillMaxWidth().height(72.dp), RoundedCornerShape(32.dp, 32.dp, 8.dp, 8.dp))
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

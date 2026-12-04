@@ -12,6 +12,8 @@ import com.plbox.app.model.Club
 import com.plbox.app.ui.Feed
 import com.plbox.app.ui.FeedViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,7 +31,14 @@ import kotlinx.coroutines.flow.stateIn
 class SearchViewModel(app: PlboxApp, initialQuery: String = "") : FeedViewModel() {
 
     val clubs: Feed<List<Club>> = Feed(viewModelScope) { force -> app.league.teams(force).sortedBy { it.name } }
-    val index: Feed<SearchIndex> = Feed(viewModelScope) { force -> app.league.searchIndex(force) }
+    val index: Feed<SearchIndex> = Feed(viewModelScope) { force ->
+        // FPL minutes rank players within a tier (A26); without FPL the index still works, alphabetically.
+        coroutineScope {
+            val minutes = async { runCatching { com.plbox.app.data.Fpl.get(app.http).boot(force)?.players?.mapValues { it.value.minutes } }.getOrNull() }
+            val idx = app.league.searchIndex(force)
+            minutes.await()?.let(idx::withMinutes) ?: idx
+        }
+    }
 
     private val store = RecentSearches(app)
     private val _recent = MutableStateFlow(store.read())

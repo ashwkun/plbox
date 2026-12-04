@@ -730,13 +730,18 @@ internal fun HighlightsTile(item: ContentItem, match: Match, modifier: Modifier 
     }
 }
 
-/** Report and reaction: up to 3 rows, thumbnail, title, kind and time. */
+/**
+ * Report and reaction: up to 3 rows, thumbnail, title, kind and time. The match report reads as its match
+ * ("Match report · Spurs 1–1 Fulham") and is never dated before the whistle, as on every other surface
+ * ([com.plbox.app.data.NewsPresent], A7); a row without a photo gets the match's fallback art.
+ */
 @Composable
-internal fun ReadingList(items: List<ContentItem>) {
+internal fun ReadingList(items: List<ContentItem>, match: Match? = null) {
     val colors = PlTheme.colors
     val open = rememberNewsOpener()
+    val presented = remember(items, match) { items.map { presented(it, match) } }
     Column(Modifier.padding(horizontal = Space.screen), verticalArrangement = Arrangement.spacedBy(Space.groupGap)) {
-        items.forEachIndexed { i, it ->
+        presented.forEachIndexed { i, it ->
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -748,7 +753,14 @@ internal fun ReadingList(items: List<ContentItem>) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                NewsImage(it.image, Modifier.width(112.dp), aspect = 16f / 9f, shape = RoundedCornerShape(Radii.thumbnail), contentDescription = null, requestWidth = 336)
+                if (it.image != null || match == null) {
+                    NewsImage(it.image, Modifier.width(112.dp), aspect = 16f / 9f, shape = RoundedCornerShape(Radii.thumbnail), contentDescription = null, requestWidth = 336)
+                } else {
+                    com.plbox.app.ui.components.NewsArtFallback(
+                        listOf(match.id), emptyList(), { id -> match.takeIf { m -> m.id == id } },
+                        Modifier.width(112.dp), aspect = 16f / 9f, shape = RoundedCornerShape(Radii.thumbnail),
+                    )
+                }
                 Column(Modifier.weight(1f)) {
                     Text(it.title, style = PlTheme.typography.titleSmall, color = colors.onSurface, maxLines = 3)
                     Spacer(Modifier.height(4.dp))
@@ -761,6 +773,16 @@ internal fun ReadingList(items: List<ContentItem>) {
             }
         }
     }
+}
+
+/** [item] as its finished [match] presents it: the report's own title and the whistle as its earliest date (A7). */
+private fun presented(item: ContentItem, match: Match?): ContentItem {
+    if (match == null || !match.isFinished || item.cls != ContentClass.Report) return item
+    val kind = com.plbox.app.data.NewsPresent.MatchKind.Report
+    return item.copy(
+        title = com.plbox.app.data.NewsPresent.title(kind, match),
+        published = com.plbox.app.data.NewsPresent.published(item.published, null, match, null),
+    )
 }
 
 // ---- Match info (4.6 block 9) ---------------------------------------------------------------------------

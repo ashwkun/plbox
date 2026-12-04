@@ -104,4 +104,28 @@ class ReplayTest {
         app.replay("pre-early")
         assertNull(app.league.detail("2645324").homeLineup)
     }
+
+    @Test fun `next-morning is the ft payloads with the clock at 07 00 (A30)`() = runBlocking {
+        assertTrue(app.replay("next-morning"))
+        assertTrue(Duration.between(AppClock.now(), Instant.parse("2026-12-04T07:00:00Z")).abs() < Duration.ofMinutes(1))
+        app.replay.strict = true
+        try {
+            // Served from its base scene, ft: the match is over.
+            val detail = app.league.detail("2645324")
+            assertEquals(MatchState.FullTime, detail.match.state)
+            assertTrue(app.replay.misses.toString(), app.replay.misses.isEmpty())
+        } finally {
+            app.replay.strict = false
+        }
+    }
+
+    @Test fun `before kick-off the head-to-head is the preview's, without tonight's draw (A30)`() = runBlocking {
+        for (scene in listOf("pre-early", "pre")) {
+            assertTrue(app.replay(scene))
+            val h2h = app.league.headToHead("6", "54")
+            assertEquals(scene, 8, h2h.draws)
+        }
+        assertTrue(app.replay("ft"))
+        assertEquals(9, app.league.headToHead("6", "54").draws)
+    }
 }

@@ -28,11 +28,11 @@ import com.plbox.app.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** The local entrance's numbers (design.md motion): 16 dp rise, 40 ms apart, the first 8 only. */
+/** The entrance numbers, shared with [rememberEntrance] (A13): 16 dp rise, 32 ms apart, 6 steps at most. */
 object PageEntrance {
-    val RISE: Dp = 16.dp
-    const val STEP_MS = 40L
-    const val MAX = 8
+    val RISE: Dp = ENTRANCE_RISE
+    const val STEP_MS = ENTRANCE_STEP_MS
+    const val MAX = MAX_ORDER
 }
 
 /**
@@ -54,12 +54,11 @@ val LocalEntranceWindow = compositionLocalOf<EntranceWindow?> { null }
 @Composable
 fun rememberEntranceWindow(): EntranceWindow {
     val w = remember { EntranceWindow() }
-    val settled = rememberPageSettled()
     val active = rememberUpdatedState(LocalPageActive.current)
     LaunchedEffect(w) {
-        snapshotFlow { settled.value }.first { it }
+        // The window opens with the page's first frame in view (the entrance clock no longer waits for the push).
         awaitActive(active)
-        w.closesAt = withFrameMillis { it } + EntranceWindow.WINDOW_MS
+        w.closesAt = android.os.SystemClock.uptimeMillis() + entranceDelayMs(MAX_ORDER) + EntranceWindow.WINDOW_MS
     }
     return w
 }
@@ -75,42 +74,15 @@ fun rememberPageSettled(): State<Boolean> {
 }
 
 /**
- * A screen's local first-load entrance: fade (defaultEffects) and a 16 dp rise (defaultSpatial), [order] × 40 ms
- * after the page settles and is in view in its pager ([LocalPageActive]), for the first 8; later orders simply show.
- * The steps follow the animator duration scale. A saveable played flag, so returning to the
- * page or scrolling back never replays it. Static with reduced motion. Drawn in the layer phase: no relayout.
+ * A screen's first-load entrance: now a thin delegate to the one entrance clock ([rememberEntrance], A13) — it
+ * starts on the page's first frame (no wait for the push to settle), 32 ms per [order], capped at 6 steps, once per
+ * page per session, and only while the page is in view in its pager ([LocalPageActive]). A block that arrives after
+ * the page's entrance window has closed (it replaces a skeleton) only fades in, with no rise or step.
  */
 @Composable
 fun Modifier.pageEntrance(order: Int): Modifier {
-    val reduced = rememberReducedMotion()
-    var played by rememberSaveable { mutableStateOf(reduced || order >= PageEntrance.MAX) }
-    if (played && order >= PageEntrance.MAX) return this
-    val alpha = remember { Animatable(if (played) 1f else 0f) }
-    val rise = remember { Animatable(if (played) 1f else 0f) }
-    val settled = rememberPageSettled()
-    val effects = PlTheme.motion.defaultEffectsSpec<Float>()
-    val spatial = PlTheme.motion.defaultSpatialSpec<Float>()
-    val dy = with(LocalDensity.current) { PageEntrance.RISE.toPx() }
     val window = LocalEntranceWindow.current
-    val active = rememberUpdatedState(LocalPageActive.current)
-    val scale = motionScale()
-    LaunchedEffect(Unit) {
-        if (played) return@LaunchedEffect
-        snapshotFlow { settled.value }.first { it }
-        awaitActive(active)
-        if (window != null && withFrameMillis { it } > window.closesAt) {
-            // Arrived after a skeleton: a plain crossfade in its place, no rise and no step.
-            rise.snapTo(1f)
-            alpha.animateTo(1f, effects)
-        } else {
-            frameDelay((order * PageEntrance.STEP_MS * scale).toLong())
-            launch { alpha.animateTo(1f, effects) }
-            rise.animateTo(1f, spatial)
-        }
-        played = true
-    }
-    return graphicsLayer {
-        this.alpha = alpha.value.coerceIn(0f, 1f)
-        translationY = (1f - rise.value) * dy
-    }
+    val late = remember { window != null && window.closesAt != Long.MAX_VALUE && android.os.SystemClock.uptimeMillis() > window.closesAt }
+    val e = rememberEntrance(if (late) 0 else order)
+    return if (late) graphicsLayer { alpha = e.alpha } else revealed(e)
 }

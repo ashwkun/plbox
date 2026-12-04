@@ -49,6 +49,7 @@ import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
@@ -451,6 +452,7 @@ fun SectionToolbar(
     modifier: Modifier = Modifier,
     expanded: Boolean = true,
     fab: (@Composable () -> Unit)? = null,
+    newKeys: Set<String> = emptySet(),
 ) {
     val colors = PlTheme.colors
     val toolbarColors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(
@@ -468,6 +470,14 @@ fun SectionToolbar(
                 sections.forEachIndexed { i, s ->
                     val on = i == selected
                     val pad by animateDpAsState(if (on) 16.dp else 14.dp, PlTheme.motion.fastSpatialSpec(), label = "sectionPad")
+                    // Unselected items are icon-only: a long press shows the section's name (A16 f).
+                    androidx.compose.material3.TooltipBox(
+                        positionProvider = androidx.compose.material3.TooltipDefaults.rememberTooltipPositionProvider(
+                            androidx.compose.material3.TooltipAnchorPosition.Above,
+                        ),
+                        tooltip = { PlainTooltip { Text(s.label) } },
+                        state = androidx.compose.material3.rememberTooltipState(),
+                    ) {
                     ToggleButton(
                         checked = on,
                         onCheckedChange = { onSelect(i) },
@@ -489,7 +499,25 @@ fun SectionToolbar(
                         ),
                         contentPadding = PaddingValues(horizontal = pad),
                     ) {
-                        PlIcon(if (on) s.iconSelected else s.icon, null, size = 20.dp, tint = LocalContentColor.current)
+                        Box {
+                            PlIcon(if (on) s.iconSelected else s.icon, null, size = 20.dp, tint = LocalContentColor.current)
+                            // A tab that appeared on an open screen (Principle 8, content.md 4.2): a 6 dp volt dot
+                            // with a 1.5 dp ring in the toolbar's ink at the icon's top-end, until it is visited.
+                            if (!on && s.key in newKeys) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 3.dp, y = (-3).dp)
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.ink)
+                                        .padding(1.5.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.volt)
+                                        .testTag("section-new-${s.key}"),
+                                )
+                            }
+                        }
                         // Always composed: the label grows in from the icon (never a clipped first frame).
                         AnimatedVisibility(
                             visible = on,
@@ -501,6 +529,7 @@ fun SectionToolbar(
                                 Text(s.label, style = PlTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                             }
                         }
+                    }
                     }
                 }
             }
@@ -574,6 +603,8 @@ fun DetailScaffold(
     headerLuminanceLight: Boolean = true,
     fab: (@Composable () -> Unit)? = null,
     onSectionChange: ((String) -> Unit)? = null,
+    /** Section keys that appeared while the screen was open: their toolbar items carry a "new" dot (A16 e). */
+    newKeys: Set<String> = emptySet(),
     page: @Composable (section: DetailSection, contentPadding: PaddingValues) -> Unit,
 ) {
     val colors = PlTheme.colors
@@ -635,10 +666,13 @@ fun DetailScaffold(
     val pager = rememberPagerState(initialPage = keys.indexOf(currentKey).coerceAtLeast(0)) { sections.size }
     val scope = rememberCoroutineScope()
     val onChange by rememberUpdatedState(onSectionChange)
+    // A tapped section moves the pill on the next frame (A16 a); cleared once the pager settles there.
+    var pending by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(keys) {
         val want = keys.indexOf(currentKey).takeIf { it >= 0 } ?: 0
         if (pager.currentPage != want) pager.scrollToPage(want)
         snapshotFlow { pager.settledPage }.collect { p ->
+            if (pending == p) pending = null
             val k = keys.getOrNull(p) ?: return@collect
             if (k != currentKey) {
                 currentKey = k
@@ -714,27 +748,40 @@ fun DetailScaffold(
             modifier = Modifier.padding(top = statusTop + 8.dp, start = 8.dp),
         )
 
-        if (hasToolbar) {
-            val pageSpec = PlTheme.motion.defaultSpatialSpec<Float>()
+        // The toolbar belongs to its page (A16 d): it enters with the destination's own enter transition and is drawn
+        // in the page's layer, never in the shared-element overlay over the screen being left.
+        val navScope = LocalNavAnimatedScope.current
+        val spatial = PlTheme.motion.defaultSpatialSpec<IntOffset>()
+        val effects = PlTheme.motion.defaultEffectsSpec<Float>()
+        val withPage = if (navScope != null) with(navScope) {
+            Modifier.animateEnterExit(
+                enter = slideInVertically(spatial) { it / 2 } + fadeIn(effects),
+                exit = fadeOut(PlTheme.motion.fastEffectsSpec()),
+            )
+        } else Modifier
+        // A critically damped page spring (A16 c): no overshoot, so the next page's edge never flashes.
+        val pageSpec = androidx.compose.animation.core.spring<Float>(dampingRatio = 1f, stiffness = 380f)
+        AnimatedVisibility(
+            visible = hasToolbar,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp)
+                .then(withPage),
+            enter = slideInVertically(spatial) { it / 2 } + fadeIn(effects),
+            exit = slideOutVertically(spatial) { it / 2 } + fadeOut(PlTheme.motion.fastEffectsSpec()),
+        ) {
             SectionToolbar(
                 sections = sections,
-                // The pill follows the page (it never runs ahead of a page that hasn't arrived).
-                selected = pager.settledPage.coerceIn(0, sections.lastIndex),
+                // The pill answers a tap on the next frame and follows a swipe's target page (A16 a).
+                selected = (pending ?: if (pager.isScrollInProgress) pager.targetPage else pager.currentPage).coerceIn(0, sections.lastIndex),
                 onSelect = { target ->
-                    scope.launch {
-                        val from = pager.currentPage
-                        // Two or more pages away: jump next to the target, then glide in, so the pages in between
-                        // never flash past.
-                        if (kotlin.math.abs(target - from) >= 2) pager.scrollToPage(if (target > from) target - 1 else target + 1)
-                        pager.animateScrollToPage(target, animationSpec = pageSpec)
-                    }
+                    pending = target
+                    // Any distance scrolls through at the same spring (A16 b): no hard cut on a jump of 2 or more.
+                    scope.launch { pager.animateScrollToPage(target, animationSpec = pageSpec) }
                 },
                 expanded = toolbarExpanded,
                 fab = fab,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp)
-                    .aboveSharedElements(),
+                newKeys = newKeys,
             )
         }
     }

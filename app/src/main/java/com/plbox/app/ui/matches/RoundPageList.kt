@@ -31,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import com.plbox.app.ui.components.plAnimateItem
 import com.plbox.app.ui.nav.sharedScoreBug
 import com.plbox.app.ui.components.Entrance
 import com.plbox.app.ui.components.rememberEntrance
@@ -101,27 +103,18 @@ fun RoundPageList(
 ) {
     val settings = LocalSettings.current
     val today = remember(now) { Format.date(now) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    // Room added after the last row so the opening group's header can reach the top even when it is the page's
-    // last group (live2: "Today · 1 live" is the last day of the round).
-    var tail by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val opening = remember(view?.number, view != null) { view?.openingGroup(today) ?: 0 }
-    // Opening position (content.md 5.1), once per page: scroll so the group's day header is at the top.
-    LaunchedEffect(view != null) {
-        if (view == null || opened) return@LaunchedEffect
-        onOpened()
-        val g = opening
-        if (g > 0 && state.firstVisibleItemIndex == 0) {
-            val index = itemIndexOfGroup(view, g)
-            state.scrollToItem(index)
-            androidx.compose.runtime.withFrameNanos { }
-            val at = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.offset ?: 0
-            if (at > 0) {
-                tail = at
-                androidx.compose.runtime.withFrameNanos { }
-                state.scrollToItem(index)
-            }
+    // Opening position (content.md 5.1, A27), once per page and before its first layout: the list is asked for the
+    // opening group's day header in composition (requestScrollToItem), so the first frame is already there and
+    // nothing jumps. The tail spacer below is sized in the same measure from the heights of the items from that
+    // header to the end, so the header reaches the top even when it is the page's last group (live2).
+    val heights = remember(view?.number) { HashMap<Any, Int>() }
+    val tailKeys = remember(view, opening, filter) { view?.let { tailKeys(it, opening, filter) }.orEmpty() }
+    if (view != null && !opened) {
+        if (opening > 0 && androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 }) {
+            state.requestScrollToItem(itemIndexOfGroup(view, opening))
         }
+        androidx.compose.runtime.SideEffect { onOpened() }
     }
     LazyColumn(Modifier.fillMaxSize().testTag("round-${view?.number ?: 0}"), state = state, contentPadding = contentPadding) {
         when {
@@ -129,10 +122,36 @@ fun RoundPageList(
                 ErrorCard(error, onRetry, Modifier.padding(horizontal = Space.screen, vertical = Space.l))
             }
             view == null -> skeleton()
-            else -> page(view, live, highlights, filter, settings, now, today, mineNext, onGoTo, onShowAll, opening)
+            else -> page(view, live, highlights, filter, settings, now, today, mineNext, onGoTo, onShowAll, opening, heights)
         }
-        if (tail > 0) item(key = "tail", contentType = "tail") { Spacer(Modifier.height(with(density) { tail.toDp() })) }
+        if (view != null && opening > 0) item(key = "tail", contentType = "tail") {
+            // Measured after every item from the opening header down (they precede it in the same pass).
+            Spacer(
+                Modifier
+                    .layout { m, c ->
+                        val p = m.measure(c)
+                        val content = tailKeys.sumOf { heights[it] ?: 0 }
+                        val h = (p.height - content).coerceAtLeast(0)
+                        layout(p.width, h) {}
+                    }
+                    .fillParentMaxHeight(),
+            )
+        }
     }
+}
+
+/** The keys of the items from group [g]'s header to the end of the page (the opening tail, A27). */
+private fun tailKeys(view: PageView, g: Int, filter: MatchFilter): List<Any> = buildList {
+    view.groups.drop(g).forEach { group -> add("day-${group.date}"); group.matches.forEach { add(it.id) } }
+    if (view.moved.isNotEmpty() && filter == MatchFilter.All) { add("moved-header"); view.moved.forEach { add("moved-${it.id}") } }
+    if (view.complete && filter == MatchFilter.All) add("table-after")
+}
+
+/** Records an item's measured height under its [key] for the opening tail (A27). */
+private fun Modifier.track(heights: MutableMap<Any, Int>, key: Any): Modifier = layout { m, c ->
+    val p = m.measure(c)
+    heights[key] = p.height
+    layout(p.width, p.height) { p.place(0, 0) }
 }
 
 /** LazyColumn index of group [g]'s header (the summary item comes first). */
@@ -150,31 +169,32 @@ private fun LazyListScope.page(
     onGoTo: (Int) -> Unit,
     onShowAll: () -> Unit,
     opening: Int = 0,
+    heights: MutableMap<Any, Int> = HashMap(),
 ) {
     // The entrance (components/Entrance.kt) starts at the opening group (the one scrolled to the top) and steps
     // one order per group after it; groups above the opening one are simply there.
     fun orderFor(g: Int) = (g - opening).coerceAtLeast(0)
     item(key = "summary", contentType = "summary") {
-        RoundSummary(view, now, Modifier.animateItem())
+        RoundSummary(view, now, plAnimateItem())
     }
     if (view.all.isEmpty()) {
         item(key = "nothing") {
-            EmptyState(PlIcons.schedule, "No Premier League match this round", Modifier.animateItem())
+            EmptyState(PlIcons.schedule, "No Premier League match this round", plAnimateItem())
         }
         return
     }
     view.groups.forEachIndexed { g, group ->
         item(key = "day-${group.date}", contentType = "day") {
             val reveal = rememberEntrance(orderFor(g), play = g >= opening, step = 40L, key = "mw${view.number}-g$g")
-            DayHeader(group, today, Modifier.animateItem().revealed { reveal })
+            DayHeader(group, today, plAnimateItem().track(heights, "day-${group.date}").revealed { reveal })
         }
         itemsIndexed(group.matches, key = { _, m -> m.id }, contentType = { _, _ -> "match" }) { i, m ->
             val reveal = rememberEntrance(orderFor(g), play = g >= opening, step = 40L, key = "mw${view.number}-g$g")
             val watched = settings.alertsOn(m)
             ScoreLineRow(
                 match = m,
-                modifier = Modifier
-                    .animateItem()
+                modifier = plAnimateItem()
+                    .track(heights, m.id)
                     .padding(horizontal = Space.screen)
                     .padding(top = if (i == 0) 0.dp else Space.groupGap)
                     .revealed { reveal },
@@ -184,6 +204,7 @@ private fun LazyListScope.page(
                 subLine = withTv(subLineFor(m, now, watched, live?.moments?.get(m.id)), m, LocalMatchesTv.current)
                     ?: if (m.state == MatchState.FullTime && !m.abandoned) "FT" else null,
                 highlights = m.isFinished && m.id in highlights,
+                bell = true,
             )
         }
     }
@@ -197,7 +218,7 @@ private fun LazyListScope.page(
                     EmptyState(
                         PlIcons.schedule,
                         "$who in matchweek ${view.number}$next",
-                        Modifier.animateItem(),
+                        plAnimateItem(),
                         actionLabel = mineNext?.round?.takeIf { it != view.number }?.let { "Go to matchweek $it" },
                         onAction = mineNext?.round?.let { r -> { onGoTo(r) } },
                     )
@@ -205,7 +226,7 @@ private fun LazyListScope.page(
                 else -> EmptyState(
                     PlIcons.schedule,
                     "No match live in matchweek ${view.number} right now",
-                    Modifier.animateItem(),
+                    plAnimateItem(),
                     actionLabel = "Show all",
                     onAction = onShowAll,
                 )
@@ -218,17 +239,17 @@ private fun LazyListScope.page(
                 "Moved from matchweek ${view.number}",
                 style = PlTheme.typography.titleSmall,
                 color = PlTheme.colors.onSurface,
-                modifier = Modifier.animateItem().padding(start = Space.screen, end = Space.screen, top = Space.xxl, bottom = Space.s).semantics { heading() },
+                modifier = plAnimateItem().track(heights, "moved-header").padding(start = Space.screen, end = Space.screen, top = Space.xxl, bottom = Space.s).semantics { heading() },
             )
         }
         itemsIndexed(view.moved, key = { _, m -> "moved-${m.id}" }) { i, m ->
-            MovedRow(m, groupShape(i, view.moved.size), Modifier.animateItem().padding(horizontal = Space.screen).padding(top = if (i == 0) 0.dp else Space.groupGap))
+            MovedRow(m, groupShape(i, view.moved.size), plAnimateItem().track(heights, "moved-${m.id}").padding(horizontal = Space.screen).padding(top = if (i == 0) 0.dp else Space.groupGap))
         }
     }
     if (view.complete && filter == MatchFilter.All) {
         item(key = "table-after", contentType = "footer") {
             val last = view.all.filter { it.isFinished }.maxOfOrNull { it.kickoff }
-            TableAfterLink(view.number, last?.let { "Table after ${Format.shortDate(it)}" } ?: "Table after matchweek ${view.number}", Modifier.animateItem().padding(top = Space.xxl))
+            TableAfterLink(view.number, last?.let { "Table after ${Format.shortDate(it)}" } ?: "Table after matchweek ${view.number}", plAnimateItem().track(heights, "table-after").padding(top = Space.xxl))
         }
     }
 }
@@ -290,8 +311,9 @@ private fun DayHeader(group: DayGroup, today: LocalDate, modifier: Modifier = Mo
 }
 
 /**
- * Matchweek in numbers (design.md 3.2): the status line ("4 played · 2 live · 4 to come", "Complete") over three
- * tiles once a match is finished — goals, biggest win, red cards — or, before the first kick-off, one tile
+ * Matchweek in numbers (design.md 3.2): the status line ("4 played · 2 live · 4 to come", "Complete") over up to three
+ * tiles once a match is finished — goals ("2.2 a game", or "in 9 played" while one is live, A21), biggest win, red
+ * cards (left out at 0) — or, before the first kick-off, one tile
  * "Starts Sat 5 Dec, 12:30".
  */
 @Composable
@@ -347,8 +369,9 @@ private fun NumbersStrip(view: PageView) {
                     modifier = Modifier.alignByBaseline(),
                 )
             }
+            // The total counts finished matches only, so while one is live or at HT it says so (A21).
             Text(
-                "${"%.1f".format(java.util.Locale.UK, s.goalsPerGame)} a game",
+                if (s.live > 0) "in ${s.played} played" else "${"%.1f".format(java.util.Locale.UK, s.goalsPerGame)} a game",
                 style = PlTheme.typography.labelSmall,
                 color = colors.caption,
                 maxLines = 1,
@@ -371,9 +394,12 @@ private fun NumbersStrip(view: PageView) {
                 Text("no winner yet", style = PlTheme.typography.labelSmall, color = colors.caption, maxLines = 1)
             }
         }
-        NumberTile(Modifier.weight(1f)) {
-            CountUpNumber(s.redCards.toDouble(), PlType.scoreL, color = colors.onSurface)
-            Text(if (s.redCards == 1) "red card" else "red cards", style = PlTheme.typography.labelSmall, color = colors.caption, maxLines = 1)
+        // No zero stats (Principle 5, A21): a count tile with nothing to count is left out and the others fill the row.
+        if (s.redCards > 0) {
+            NumberTile(Modifier.weight(1f)) {
+                CountUpNumber(s.redCards.toDouble(), PlType.scoreL, color = colors.onSurface)
+                Text(if (s.redCards == 1) "red card" else "red cards", style = PlTheme.typography.labelSmall, color = colors.caption, maxLines = 1)
+            }
         }
     }
 }

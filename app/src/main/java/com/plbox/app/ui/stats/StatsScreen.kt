@@ -35,6 +35,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +67,7 @@ import com.plbox.app.ui.components.EmptyState
 import com.plbox.app.ui.components.ErrorCard
 import com.plbox.app.ui.components.SectionHeader
 import com.plbox.app.ui.components.StaleBanner
+import com.plbox.app.ui.components.plAnimateItem
 import com.plbox.app.ui.feedViewModel
 import com.plbox.app.ui.nav.AlertsAction
 import com.plbox.app.ui.nav.OnReselect
@@ -140,6 +142,10 @@ fun StatsScreen(board: String?) {
     val waiting = playerBoard != null && current == null && base?.failed != true && held != null
     val dim by androidx.compose.animation.core.animateFloatAsState(if (waiting) 0.6f else 1f, PlTheme.motion.fastEffectsSpec(), label = "boardDim")
 
+    // The podium rises once, on the tab's first entry (A13): the flag lives above the board's AnimatedContent and
+    // the lazy item, so a board switch, a Players | Clubs switch or a return to the tab never replays it.
+    val podiumRisen = rememberSaveable { mutableStateOf(false) }
+
     val scroll = rememberRootScroll()
     OnReselect(Tab.Stats) { scroll.toTop() }
     val subtitle = mw.value?.let { "$seasonLabel · after matchweek $it" } ?: seasonLabel
@@ -184,14 +190,14 @@ fun StatsScreen(board: String?) {
                         playerBoardSection(
                             selected.board, base, more, limit,
                             onMore = { limit = StatsViewModel.MORE }, onRetry = { baseFeed?.refresh() },
-                            held = held.takeIf { waiting }, dim = { dim },
+                            held = held.takeIf { waiting }, dim = { dim }, risen = podiumRisen,
                         )
                     }
                     is Board.Clubs -> {
                         item("chips", contentType = "chips") {
                             BoardChips(ClubBoard.entries, selected.board, { it.chip }, { it.key }) { select(Board.Clubs(it)) }
                         }
-                        clubBoardSection(selected.board, clubs, onRetry = { vm.clubs.refresh() })
+                        clubBoardSection(selected.board, clubs, onRetry = { vm.clubs.refresh() }, risen = podiumRisen)
                     }
                 }
             }
@@ -284,6 +290,7 @@ private fun LazyListScope.playerBoardSection(
     onRetry: () -> Unit,
     held: Pair<PlayerBoard, List<Leader>>? = null,
     dim: () -> Float = { 1f },
+    risen: MutableState<Boolean>,
 ) {
     val fresh = more?.value ?: base?.value
     // While a switched-to board loads, the previous one stays (dimmed) in its place.
@@ -294,7 +301,7 @@ private fun LazyListScope.playerBoardSection(
         data == null && base?.failed == true -> item("board-error", contentType = "error") {
             ErrorCard(base.error ?: "Couldn't load the leaderboard", onRetry, Modifier.padding(horizontal = Space.screen))
         }
-        data == null -> boardSkeleton(club = false)
+        data == null -> boardSkeleton(club = false, risen)
         else -> {
             val rows = BoardMath.visible(data)
             if (rows.isEmpty()) {
@@ -304,7 +311,7 @@ private fun LazyListScope.playerBoardSection(
             val ranks = rows.map { it.rank }
             val podium = BoardMath.hasPodium(rows)
             if (podium) {
-                podiumItem("podium", PodiumTop(board.key, rows.take(3)), faded) { top -> PlayerPodium(top.rows, board, From.PODIUM, Modifier.padding(top = Space.xs), ranks) }
+                podiumItem("podium", PodiumTop(board.key, rows.take(3)), risen, faded) { top, play -> PlayerPodium(top.rows, board, From.PODIUM, Modifier.padding(top = Space.xs), ranks, play) }
             }
             val list = if (podium) rows.drop(3) else rows
             val top = rows.first().value
@@ -320,7 +327,7 @@ private fun LazyListScope.playerBoardSection(
                     shape = groupShape(i, count),
                     index = i,
                     from = From.BOARD,
-                    modifier = Modifier.animateItem().then(faded).padding(horizontal = Space.screen).padding(bottom = Space.groupGap),
+                    modifier = plAnimateItem().then(faded).padding(horizontal = Space.screen).padding(bottom = Space.groupGap),
                 )
             }
             if (hasMore) item("more", contentType = "more") {
@@ -329,7 +336,7 @@ private fun LazyListScope.playerBoardSection(
                     loading = more != null && more.value == null && more.loading,
                     shape = groupShape(count - 1, count),
                     onClick = onMore,
-                    modifier = Modifier.padding(horizontal = Space.screen).animateItem(),
+                    modifier = plAnimateItem().padding(horizontal = Space.screen),
                 )
             }
             if (more?.failed == true) item("more-error", contentType = "error") {
@@ -339,13 +346,13 @@ private fun LazyListScope.playerBoardSection(
     }
 }
 
-private fun LazyListScope.clubBoardSection(board: ClubBoard, clubs: Load<List<ClubLeader>>, onRetry: () -> Unit) {
+private fun LazyListScope.clubBoardSection(board: ClubBoard, clubs: Load<List<ClubLeader>>, onRetry: () -> Unit, risen: MutableState<Boolean>) {
     val data = clubs.value
     when {
         data == null && clubs.failed -> item("board-error", contentType = "error") {
             ErrorCard(clubs.error ?: "Couldn't load the club stats", onRetry, Modifier.padding(horizontal = Space.screen))
         }
-        data == null -> boardSkeleton(club = true)
+        data == null -> boardSkeleton(club = true, risen)
         else -> {
             val rows = BoardMath.clubRows(data, board)
             val anyValue = rows.any { it.value > 0.0 }
@@ -354,7 +361,7 @@ private fun LazyListScope.clubBoardSection(board: ClubBoard, clubs: Load<List<Cl
                 return
             }
             val ranks = rows.map { it.rank }
-            podiumItem("club-podium", PodiumTop(board.key, rows.take(3))) { top -> ClubPodium(top.rows, board, From.CLUB_PODIUM, Modifier.padding(top = Space.xs), ranks) }
+            podiumItem("club-podium", PodiumTop(board.key, rows.take(3)), risen) { top, play -> ClubPodium(top.rows, board, From.CLUB_PODIUM, Modifier.padding(top = Space.xs), ranks, play) }
             val list = rows.drop(3)
             val best = rows.first().value
             item("rows-gap", contentType = "gap") { Box(Modifier.height(Space.m)) }
@@ -367,7 +374,7 @@ private fun LazyListScope.clubBoardSection(board: ClubBoard, clubs: Load<List<Cl
                     shape = groupShape(i, list.size),
                     index = i,
                     from = From.CLUBS,
-                    modifier = Modifier.padding(horizontal = Space.screen).padding(bottom = Space.groupGap).animateItem(),
+                    modifier = plAnimateItem().padding(horizontal = Space.screen).padding(bottom = Space.groupGap),
                 )
             }
             BoardMath.leagueAverage(data, board)?.let { avg ->
@@ -376,14 +383,14 @@ private fun LazyListScope.clubBoardSection(board: ClubBoard, clubs: Load<List<Cl
                         "League average ${board.format(avg)}",
                         style = PlTheme.typography.labelSmall,
                         color = PlTheme.colors.caption,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.screen + Space.l, vertical = Space.s).animateItem(),
+                        modifier = plAnimateItem().fillMaxWidth().padding(horizontal = Space.screen + Space.l, vertical = Space.s),
                     )
                 }
             }
             if (board.finishing) {
                 val finishing = BoardMath.finishing(data)
                 if (finishing.isNotEmpty()) item("finishing", contentType = "finishing") {
-                    FinishingCard(finishing, Modifier.padding(top = Space.xxl).animateItem())
+                    FinishingCard(finishing, plAnimateItem().padding(top = Space.xxl))
                 }
             }
         }
@@ -395,12 +402,12 @@ private fun LazyListScope.clubBoardSection(board: ClubBoard, clubs: Load<List<Cl
  * shares the real podium's item key, so data crossfades into place (BoardPodium) with no layout shift; the rows fade
  * out as the real rows fade in.
  */
-private fun LazyListScope.boardSkeleton(club: Boolean) {
-    podiumItem<Unit>(if (club) "club-podium" else "podium", null) { }
+private fun LazyListScope.boardSkeleton(club: Boolean, risen: MutableState<Boolean>) {
+    podiumItem<Unit>(if (club) "club-podium" else "podium", null, risen) { _, _ -> }
     item("rows-gap", contentType = "gap") { Box(Modifier.height(Space.m)) }
     val n = 6
     items(n, key = { "skeleton-$it" }, contentType = { "skeleton" }) { i ->
-        LeaderRowSkeleton(groupShape(i, n), club, Modifier.animateItem().padding(horizontal = Space.screen).padding(bottom = Space.groupGap))
+        LeaderRowSkeleton(groupShape(i, n), club, plAnimateItem().padding(horizontal = Space.screen).padding(bottom = Space.groupGap))
     }
 }
 
@@ -408,17 +415,31 @@ private fun LazyListScope.boardSkeleton(club: Boolean) {
  * The podium item, from one place so the skeleton and the board share the item's composition (same key, same
  * lambda) and the board crossfades over its skeleton. Players and clubs use different keys (different row types).
  */
-private fun <T> LazyListScope.podiumItem(key: String, top: PodiumTop<T>?, modifier: Modifier = Modifier, content: @Composable (PodiumTop<T>) -> Unit) {
-    item(key, contentType = "podium") { BoardPodium(top, modifier, content) }
+private fun <T> LazyListScope.podiumItem(
+    key: String,
+    top: PodiumTop<T>?,
+    risen: MutableState<Boolean>,
+    modifier: Modifier = Modifier,
+    content: @Composable (PodiumTop<T>, play: Boolean) -> Unit,
+) {
+    item(key, contentType = "podium") { BoardPodium(top, risen, modifier, content) }
 }
 
 /**
- * The podium swaps with its board: the new three rise in (24 dp, fade) while the old fade out; sizes animate.
- * A null [top] is the loading skeleton (three panels at their final heights); data crossfades over it in place.
- * A cut with reduced motion.
+ * The podium swaps with its board: the new three slide in (a tenth of their height, fade) while the old fade out;
+ * sizes animate. A null [top] is the loading skeleton (three panels at their final heights); data crossfades over
+ * it in place. Only the first podium of the visit rises panel by panel ([risen], hoisted above this
+ * AnimatedContent, A13); a board switch slides without a second rise. A cut with reduced motion.
  */
 @Composable
-private fun <T> BoardPodium(top: PodiumTop<T>?, modifier: Modifier = Modifier, content: @Composable (PodiumTop<T>) -> Unit) {
+private fun <T> BoardPodium(
+    top: PodiumTop<T>?,
+    risen: MutableState<Boolean>,
+    modifier: Modifier = Modifier,
+    content: @Composable (PodiumTop<T>, play: Boolean) -> Unit,
+) {
+    // Read once per podium: the first one composed with data plays; the flag then flips for every later one.
+    if (top != null) LaunchedEffect(Unit) { risen.value = true }
     val reduced = rememberReducedMotion()
     val spatial = PlTheme.motion.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
     val effectsIn = PlTheme.motion.defaultEffectsSpec<Float>()
@@ -435,5 +456,11 @@ private fun <T> BoardPodium(top: PodiumTop<T>?, modifier: Modifier = Modifier, c
             }
         },
         label = "podium",
-    ) { t -> if (t == null) PodiumSkeleton(Modifier.padding(top = Space.xs)) else content(t) }
+    ) { t ->
+        if (t == null) PodiumSkeleton(Modifier.padding(top = Space.xs))
+        else {
+            val play = remember { !risen.value }
+            content(t, play)
+        }
+    }
 }

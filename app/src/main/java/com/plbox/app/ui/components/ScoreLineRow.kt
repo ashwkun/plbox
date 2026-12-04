@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -74,6 +76,11 @@ import com.plbox.app.ui.theme.Radii
  *   match" (writes `setMatchAlerts`, so a followed club's match mutes), "Open match".
  * - [sharedFrom]: the origin (see `SharedKeys`), passed to `openMatch`; crests and bug then fly to the match
  *   header. Null (the default) means no shared elements; give each list its own origin.
+ * - [bell] (Matches, content.md 5.1 S0–S6, A22): an unfollowed, unplayed or live row carries a 16 dp outlined bell in
+ *   a 48 dp target in the trailing slot (filled when belled); one tap toggles the match alert, optimistically, as
+ *   BellToggle does. Followed rows get none; long-press keeps the menu.
+ * - Motion (A28): the live / neutral background cross-fades (defaultEffects), and what hangs under the bug — its
+ *   minute or HT label, the sub-line, the bell — swaps with a fast cross-fade (a minute ticking over just updates).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -89,6 +96,7 @@ fun ScoreLineRow(
     dimmed: Boolean = match.state == MatchState.Postponed,
     onClick: (() -> Unit)? = null,
     highlights: Boolean = false,
+    bell: Boolean = false,
 ) {
     val colors = PlTheme.colors
     val nav = LocalNavigator.current
@@ -100,14 +108,18 @@ fun ScoreLineRow(
     val alertsOn = settings.alertsOn(match)
     val belled = alertsOn && match.id in settings.belled
     val followed = homeFollowed || awayFollowed
-    val bg = when {
+    val bgTarget = when {
         followed -> colors.followTint
         match.isLive -> colors.liveContainer.copy(alpha = 0.5f).compositeOver(container)
         else -> container
     }
+    // KO and FT tints fade instead of snapping (A28).
+    val bg by androidx.compose.animation.animateColorAsState(bgTarget, PlTheme.motion.defaultEffectsSpec(), label = "rowTint")
+    val unplayed = !match.abandoned && (match.state == MatchState.Scheduled || match.state == MatchState.Live || match.state == MatchState.HalfTime)
+    val trailingBell = bell && !followed && unplayed && !highlights
     val edge = 3.dp
-    val homeEdge = if (homeFollowed) ClubColors.dataColor(match.home.club.palette, bg, colors.isDark) else null
-    val awayEdge = if (awayFollowed) ClubColors.dataColor(match.away.club.palette, bg, colors.isDark) else null
+    val homeEdge = if (homeFollowed) ClubColors.dataColor(match.home.club.palette, bgTarget, colors.isDark) else null
+    val awayEdge = if (awayFollowed) ClubColors.dataColor(match.away.club.palette, bgTarget, colors.isDark) else null
     var menu by remember { mutableStateOf(false) }
     val open = onClick ?: { nav.openMatch(match.id, from = sharedFrom) }
     val bellLabel = if (alertsOn) "Stop alerts for this match" else "Alert me for this match"
@@ -151,21 +163,30 @@ fun ScoreLineRow(
         // The bug's minute / HT label, the bell, the sub-line and red-card marks hang below the line without
         // taking height, so names, crests and bug share one centre. Lift the line by what hangs, so line + label
         // sit centred in the 64 dp row together instead of the label falling off the bottom.
+        val bellUnder = belled && match.state == MatchState.Scheduled && !trailingBell
         val hangTarget = when {
             hanging != null || tag != null -> HANG_SUB
             bugLabel != null -> HANG_LABEL
-            belled && match.state == MatchState.Scheduled -> HANG_BELL
+            bellUnder -> HANG_BELL
             match.home.redCards > 0 || match.away.redCards > 0 -> HANG_CARD
             else -> 0.dp
         }
         // The line lifts and settles smoothly when a sub-line comes or goes (a goal, kick-off).
         val hang by androidx.compose.animation.core.animateDpAsState(hangTarget, PlTheme.motion.defaultSpatialSpec(), label = "hang")
-        // Keep the last sub-line so it can fade out after it is gone.
-        val kept = remember { arrayOfNulls<String>(1) }
-        if (hanging != null) kept[0] = hanging
-        val lastHanging = kept[0]
-        // A highlights row keeps a trailing play glyph; both ends give up the same room so the bug stays centred.
-        val ends = if (highlights) 12.dp + PLAY_ROOM else 12.dp
+        // What hangs under the bug, by kind: the sub-line, the bug's own label ("67'", "HT") or the bell.
+        val under: Pair<Char, String>? = when {
+            hanging != null -> 's' to hanging
+            bugLabel != null -> 'l' to bugLabel
+            bellUnder -> 'b' to ""
+            else -> null
+        }
+        // A highlights row keeps a trailing play glyph, a bell row its bell; both ends give up the same room so the
+        // bug stays centred.
+        val ends = when {
+            highlights -> 12.dp + PLAY_ROOM
+            trailingBell -> 12.dp + BELL_ROOM
+            else -> 12.dp
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -180,27 +201,28 @@ fun ScoreLineRow(
             Spacer(Modifier.width(8.dp))
             Hanging(
                 main = {
-                    ScoreBugRow(
-                        match, belled = belled && hanging == null, sharedFrom = sharedFrom, moment = moment,
-                        label = if (hanging != null) null else bugLabel, backdrop = bg,
-                    )
+                    ScoreBugRow(match, belled = false, sharedFrom = sharedFrom, moment = moment, label = null, backdrop = bg)
                 },
-                below = lastHanging?.let {
-                    {
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = hanging != null,
-                            enter = androidx.compose.animation.fadeIn(PlTheme.motion.defaultEffectsSpec()) +
-                                androidx.compose.animation.expandVertically(PlTheme.motion.defaultSpatialSpec()),
-                            exit = androidx.compose.animation.fadeOut(PlTheme.motion.fastEffectsSpec()) +
-                                androidx.compose.animation.shrinkVertically(PlTheme.motion.fastSpatialSpec()),
-                        ) {
-                            Text(
-                                hanging ?: it,
-                                style = PlTheme.typography.labelSmall,
-                                color = subLineColor,
-                                maxLines = 1,
-                                softWrap = false,
+                below = {
+                    val fast = PlTheme.motion.fastEffectsSpec<Float>()
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = under,
+                        contentKey = { it?.first },
+                        contentAlignment = Alignment.TopCenter,
+                        transitionSpec = {
+                            androidx.compose.animation.fadeIn(fast) togetherWith androidx.compose.animation.fadeOut(fast) using
+                                androidx.compose.animation.SizeTransform(clip = false)
+                        },
+                        label = "hanging",
+                    ) { u ->
+                        when (u?.first) {
+                            's' -> Text(u.second, style = PlTheme.typography.labelSmall, color = subLineColor, maxLines = 1, softWrap = false)
+                            'l' -> Text(
+                                u.second, style = com.plbox.app.ui.theme.PlType.scoreXS,
+                                color = if (match.state == MatchState.Live) colors.live else colors.onSurfaceVariant, maxLines = 1, softWrap = false,
                             )
+                            'b' -> PlIcon(PlIcons.notificationsActive, null, size = 12.dp, tint = colors.onSurfaceVariant)
+                            else -> Box(Modifier.size(1.dp))
                         }
                     }
                 },
@@ -216,6 +238,23 @@ fun ScoreLineRow(
                 PlIcons.play, null, size = 18.dp, tint = colors.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp),
             )
+        }
+        if (trailingBell) {
+            // Optimistic: the tap shows at once; the settings flow's value wins again when it lands.
+            var on by remember(alertsOn) { mutableStateOf(alertsOn) }
+            androidx.compose.material3.IconButton(
+                onClick = {
+                    haptics.performHapticFeedback(if (on) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                    on = !on
+                    actions.setMatchAlerts(match, on)
+                },
+                modifier = Modifier.align(Alignment.CenterEnd).offset(x = 4.dp).size(48.dp),
+            ) {
+                PlIcon(
+                    if (on) com.plbox.app.R.drawable.ic_notifications_active_fill else com.plbox.app.R.drawable.ic_notifications,
+                    bellLabel, size = 16.dp, tint = colors.onSurfaceVariant,
+                )
+            }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(
@@ -254,6 +293,8 @@ private val HANG_BELL = 15.dp
 private val HANG_CARD = 14.dp
 /** Room for the trailing highlights glyph (18 dp + its 10 dp inset, less the 12 dp padding it sits in, rounded). */
 private val PLAY_ROOM = 16.dp
+/** Room for the trailing bell: its 16 dp glyph sits 12 dp from the edge (a 48 dp target nudged 4 dp outward). */
+private val BELL_ROOM = 20.dp
 
 @Composable
 private fun SideName(match: Match, side: Side, home: Boolean, modifier: Modifier, tag: String? = null) {

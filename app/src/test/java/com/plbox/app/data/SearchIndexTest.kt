@@ -106,4 +106,16 @@ class SearchIndexTest {
         // A label with the separator survives.
         assertEquals("A B", RecentSearch.decode(RecentSearch(RecentSearch.Kind.Club, "1", "A|B", null).encode())!!.label)
     }
+
+    @Test fun `prefix matches only, then FPL minutes within a tier (A26)`() {
+        // Alphabetical without minutes; "dos Santos Magalhães" (a word inside the surname) is dropped while
+        // names start with the query.
+        assertEquals(listOf("Saka", "Saliba", "Salmon"), index.query("sa").players.map { it.player.ref.name.last })
+        val ranked = index.withMinutes(mapOf("462424" to 1_100, "223340" to 1_000, "616065" to 0))
+        assertEquals(listOf("Saliba", "Saka", "Salmon"), ranked.query("sa").players.map { it.player.ref.name.last })
+        // Exact still beats surname prefix whatever the minutes.
+        assertEquals("223340", ranked.query("saka").players.first().player.id)
+        // With no prefix match, word and anywhere matches still show.
+        assertTrue(index.query("santos").players.any { it.player.id == "226597" })
+    }
 }

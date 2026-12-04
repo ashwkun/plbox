@@ -1,11 +1,5 @@
 package com.plbox.app.ui.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +18,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -48,29 +41,29 @@ import java.time.Instant
 
 /**
  * The skeleton pulse alpha (1 → 0.55 → 1 over 1 s), as a State to read in the draw phase. The shell provides one
- * shared phase ([LocalSkeletonPhase]) so every skeleton on screen pulses together and nothing recomposes; outside
- * the shell each call runs its own. Static (1) with reduced motion.
+ * shared, demand-driven loop ([LocalSkeletonPhase], A12): it runs only while a skeleton is composed, so every
+ * skeleton on screen pulses together, nothing recomposes, and a loaded screen posts no frames. Outside the shell
+ * each call runs its own. Static (1) with reduced motion.
  */
 @Composable
 fun skeletonAlpha(): State<Float> {
-    LocalSkeletonPhase.current?.let { return it }
-    return rememberSkeletonPhase()
+    val phase = LocalSkeletonPhase.current ?: rememberLocalLoop(PlMotion.SKELETON_LOOP_MS)
+    val p = phase.use()
+    return remember(p) {
+        object : State<Float> {
+            override val value: Float get() {
+                val t = p.value
+                return 1f - (1f - PlMotion.SKELETON_MIN_ALPHA) * (1f - kotlin.math.abs(2f * t - 1f))
+            }
+        }
+    }
 }
 
-/** One skeleton pulse; the shell provides it as [LocalSkeletonPhase]. */
-@Composable
-fun rememberSkeletonPhase(): State<Float> {
-    if (rememberReducedMotion()) return remember { mutableFloatStateOf(1f) }
-    return rememberInfiniteTransition(label = "skeleton").animateFloat(
-        initialValue = 1f,
-        targetValue = PlMotion.SKELETON_MIN_ALPHA,
-        animationSpec = infiniteRepeatable(tween(PlMotion.SKELETON_LOOP_MS / 2, easing = LinearEasing), RepeatMode.Reverse),
-        label = "alpha",
-    )
-}
+/** The shell's skeleton loop; provide it as [LocalSkeletonPhase] and drive it with [RunLoop]. */
+fun skeletonLoop(): LoopPhase = LoopPhase(PlMotion.SKELETON_LOOP_MS)
 
-/** The shared skeleton phase (see [skeletonAlpha]); null outside the shell. */
-val LocalSkeletonPhase = staticCompositionLocalOf<State<Float>?> { null }
+/** The shared skeleton loop (see [skeletonAlpha]); null outside the shell. */
+val LocalSkeletonPhase = staticCompositionLocalOf<LoopPhase?> { null }
 
 /** Apply the skeleton pulse to any placeholder (read in the layer phase). */
 @Composable

@@ -1,6 +1,5 @@
 package com.plbox.app.ui.stats
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,17 +19,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -51,6 +47,8 @@ import com.plbox.app.ui.components.CrestPlate
 import com.plbox.app.ui.components.CutoutSize
 import com.plbox.app.ui.components.NameFloor
 import com.plbox.app.ui.components.PlayerCutoutPanel
+import com.plbox.app.ui.components.PodiumSpec
+import com.plbox.app.ui.components.podiumRise
 import com.plbox.app.ui.components.Skeleton
 import com.plbox.app.ui.components.pressScale
 import com.plbox.app.ui.nav.LocalNavigator
@@ -58,28 +56,17 @@ import com.plbox.app.ui.theme.PlMotion
 import com.plbox.app.ui.theme.PlTheme
 import com.plbox.app.ui.theme.PlType
 import com.plbox.app.ui.theme.Radii
-import com.plbox.app.ui.theme.rememberReducedMotion
 import kotlin.math.roundToInt
-
-/** Podium geometry (design.md 4.3): three 120-wide panels, 10 dp gaps, heights 188 (2nd) / 220 (1st) / 176 (3rd). */
-object PodiumSpec {
-    val width = 120.dp
-    val gap = 10.dp
-    val heights = listOf(220.dp, 188.dp, 176.dp) // by place: 1st, 2nd, 3rd
-    /** Left-to-right order of places: 2nd, 1st, 3rd. */
-    val order = listOf(1, 0, 2)
-    /** Rise order 2nd, 1st, 3rd, 60 ms apart (design.md 1.7). */
-    fun riseDelay(place: Int) = order.indexOf(place) * PlMotion.PODIUM_STAGGER_MS
-}
 
 /**
  * The player Podium (design.md 3.4 / 4.3) for the top three of [rows] (already ranked, values above 0): field
  * panels with the cut-out bottom-flush (XL for 1st, L otherwise), rank badge top-left (1st: Sunny 32 volt; 2nd and
  * 3rd: white Circle 28; "=2" when tied on the whole board, from [ranks]), value top-right with [board]'s unit, surname on a LowerThirdPlate. Panels
- * rise 2-1-3 once per visit. Tapping a panel opens the player; the cut-out flies from [from].
+ * rise 2-1-3 on the entrance clock ([podiumRise]) when [play] is true: only on the Stats tab's first entry, never on
+ * a board switch (A13). Tapping a panel opens the player; the cut-out flies from [from].
  */
 @Composable
-fun PlayerPodium(rows: List<Leader>, board: PlayerBoard, from: String, modifier: Modifier = Modifier, ranks: List<Int> = rows.map { it.rank }) {
+fun PlayerPodium(rows: List<Leader>, board: PlayerBoard, from: String, modifier: Modifier = Modifier, ranks: List<Int> = rows.map { it.rank }, play: Boolean = true) {
     val top = rows.take(3)
     PodiumRow(modifier) { place ->
         val l = top.getOrNull(place) ?: return@PodiumRow
@@ -90,7 +77,7 @@ fun PlayerPodium(rows: List<Leader>, board: PlayerBoard, from: String, modifier:
         Box(
             Modifier
                 .size(PodiumSpec.width, PodiumSpec.heights[place])
-                .rise(place)
+                .podiumRise(place, play)
                 .pressScale(interaction)
                 .clickable(interaction, indication = null, role = Role.Button, onClickLabel = "Open player") {
                     nav.openPlayer(l.player.id, from = from, hint = com.plbox.app.ui.nav.PlayerHint(l.player.clubId, l.player.shirt, l.player.name.display))
@@ -119,10 +106,11 @@ fun PlayerPodium(rows: List<Leader>, board: PlayerBoard, from: String, modifier:
 
 /**
  * The club Podium (design.md 3.4 Clubs): field panels with a crest plate 64, the value in scoreXL (1st) or scoreL,
- * and the short name in labelLarge onField. Tapping opens the club; the crest flies from [from].
+ * and the short name in labelLarge onField. Rises like [PlayerPodium] when [play]. Tapping opens the club; the crest
+ * flies from [from].
  */
 @Composable
-fun ClubPodium(rows: List<ClubRow>, board: ClubBoard, from: String, modifier: Modifier = Modifier, ranks: List<Int> = rows.map { it.rank }) {
+fun ClubPodium(rows: List<ClubRow>, board: ClubBoard, from: String, modifier: Modifier = Modifier, ranks: List<Int> = rows.map { it.rank }, play: Boolean = true) {
     val top = rows.take(3)
     PodiumRow(modifier) { place ->
         val r = top.getOrNull(place) ?: return@PodiumRow
@@ -132,7 +120,7 @@ fun ClubPodium(rows: List<ClubRow>, board: ClubBoard, from: String, modifier: Mo
             r.club.palette,
             Modifier
                 .size(PodiumSpec.width, PodiumSpec.heights[place])
-                .rise(place)
+                .podiumRise(place, play)
                 .pressScale(interaction)
                 .clickable(interaction, indication = null, role = Role.Button, onClickLabel = "Open club") { nav.openClub(r.club.id, from = from) }
                 .semantics(mergeDescendants = true) { contentDescription = "${rankWord(r.rank)}, ${r.club.name}, ${board.format(r.value)} ${board.unit}" }
@@ -201,30 +189,6 @@ fun RankBadge(rank: Int, label: String, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         Text(label, style = if (label.length > 1) PlType.score2XS else PlType.scoreXS, color = if (first) colors.onVolt else Color(0xFF1C1A23))
-    }
-}
-
-/**
- * The podium rise (design.md 1.7): 24 dp up and fade in, slowSpatial, in the order 2nd, 1st, 3rd, 60 ms apart;
- * once per screen visit (saved), static with reduced motion.
- */
-@Composable
-private fun Modifier.rise(place: Int): Modifier {
-    val reduced = rememberReducedMotion()
-    var done by rememberSaveable { mutableStateOf(reduced) }
-    val p = remember { Animatable(if (done) 1f else 0f) }
-    val spec = PlTheme.motion.slowSpatialSpec<Float>()
-    val dy = with(LocalDensity.current) { PlMotion.PODIUM_RISE_DP.dp.toPx() }
-    LaunchedEffect(Unit) {
-        if (done) return@LaunchedEffect
-        com.plbox.app.ui.components.frameDelay(PodiumSpec.riseDelay(place).toLong())
-        p.animateTo(1f, spec)
-        done = true
-    }
-    return graphicsLayer {
-        val v = p.value
-        translationY = (1f - v) * dy
-        alpha = v.coerceIn(0f, 1f)
     }
 }
 
