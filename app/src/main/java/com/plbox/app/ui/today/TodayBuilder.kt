@@ -165,18 +165,7 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             }
         }
         sections += FooterSection(listOfNotNull(updatedAt?.let { "Updated ${Format.time(it, zone)}" }, "Data: Premier League").joinToString(" · "))
-        val liveCount = all.count { it.isLive }
-        val mainOff = mainFocus?.takeIf { it.phase == Phase.Postponed || it.phase == Phase.Abandoned }?.match
-        val offLabel = mainOff?.let {
-            val word = if (it.abandoned) "abandoned" else if (liveCount > 0) "off" else "postponed"
-            "${it.home.club.shortName} v ${it.away.club.shortName} $word"
-        }
-        val round = TodayRules.roundFor(rounds, londonToday)?.takeIf { it.contains(londonToday) } ?: TodayRules.nextRound(rounds, londonToday)
-        val subtitle = TodayRules.subtitle(
-            today = Format.date(now, zone), live = liveCount, matchweek = round?.matchweek, offLabel = offLabel,
-            breakUntil = TodayRules.breakUntil(all, londonToday), seasonOver = closeSeason && all.none { !it.isFinished },
-        )
-        return TodayUi(subtitle, sections, updatedAt, main?.let(Clubs::get))
+        return TodayUi(sections, updatedAt, main?.let(Clubs::get))
     }
 
     // ---- F ---------------------------------------------------------------------------------------

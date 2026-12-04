@@ -9,6 +9,9 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -43,6 +46,15 @@ fun PlPullToRefresh(
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = topInset),
             )
         },
-        content = content,
-    )
+    ) {
+        // The root top bar sits closest to the list, so it re-expands before the pull starts (see RootScaffold).
+        val bar = com.plbox.app.ui.nav.LocalRootBarScroll.current
+        if (bar == null) {
+            content()
+        } else {
+            CompositionLocalProvider(com.plbox.app.ui.nav.LocalRootBarScroll provides null) {
+                Box(Modifier.fillMaxSize().nestedScroll(bar), content = content)
+            }
+        }
+    }
 }

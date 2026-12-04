@@ -14,7 +14,6 @@ import java.time.LocalDate
 /** Everything Today draws, in order (content.md §3.3). Built off the main thread by [TodayBuilder]. */
 @Immutable
 data class TodayUi(
-    val subtitle: String,
     val sections: List<TodaySection>,
     val updatedAt: Instant?,
     /** Main club for the top-bar crest; null with no followed club. */

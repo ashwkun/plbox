@@ -172,16 +172,6 @@ class TodayRulesTest {
         assertEquals("F O N T G P", o(Phase.S0, close = true))
     }
 
-    @Test fun `subtitle picks the first row that applies`() {
-        val thu = LocalDate.of(2026, 12, 3)
-        assertEquals("Thursday 3 December · Matchweek 13", TodayRules.subtitle(thu, 0, 13, null, null, false))
-        assertEquals("Thursday 3 December · 1 live", TodayRules.subtitle(thu, 1, 13, null, null, false))
-        assertEquals("Spurs v Fulham off · 6 live", TodayRules.subtitle(thu, 6, 13, "Spurs v Fulham off", null, false))
-        assertEquals("Spurs v Fulham postponed", TodayRules.subtitle(thu, 0, 13, "Spurs v Fulham postponed", null, false))
-        assertEquals("No Premier League until Sat 21 Nov", TodayRules.subtitle(thu, 0, 13, null, LocalDate.of(2026, 11, 21), false))
-        assertEquals("Season over", TodayRules.subtitle(thu, 0, null, null, null, true))
-    }
-
     @Test fun `league-day window opens two hours before the first kick-off and closes at the last whistle`() {
         val pre = week("pre")
         assertEquals(false, TodayRules.windowOpen(week("pre-early"), now("pre-early"), liveRows = false))

@@ -392,16 +392,7 @@ internal object TodayRules {
         }
     }
 
-    // ---- Subtitle (§3.1) ----------------------------------------------------------------------------
-
-    fun subtitle(today: LocalDate, live: Int, matchweek: Int?, offLabel: String?, breakUntil: LocalDate?, seasonOver: Boolean): String = when {
-        offLabel != null && live > 0 -> "$offLabel · $live live"
-        offLabel != null -> offLabel
-        live > 0 -> "${Format.longDate(today)} · $live live"
-        breakUntil != null -> "No Premier League until ${Format.shortDate(breakUntil)}"
-        seasonOver -> "Season over"
-        else -> listOfNotNull(Format.longDate(today), matchweek?.let(Format::matchweek)).joinToString(" · ")
-    }
+    // ---- International break (§2.2) -------------------------------------------------------------------
 
     /** International break (§2.2): today between two consecutive PL match dates at least 12 days apart. */
     fun breakUntil(all: List<Match>, today: LocalDate): LocalDate? {

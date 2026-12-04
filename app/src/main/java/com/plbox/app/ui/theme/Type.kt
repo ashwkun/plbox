@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.em
@@ -20,6 +21,12 @@ val Sans = FontFamily(
 
 /** Condensed SemiBold: digits, score en dashes, minute marks, W/D/L letters and 3-letter codes only. */
 val ScoreFamily = FontFamily(Font(R.font.gsf_condensed_semibold, FontWeight.SemiBold))
+
+/**
+ * Archivo SemiExpanded ExtraBold Italic (OFL, static instance, letters and digits only): the ninety wordmark
+ * ([com.plbox.app.ui.components.NinetyWordmark]) and nothing else.
+ */
+val BrandFamily = FontFamily(Font(R.font.archivo_semiexpanded_extrabold_italic, FontWeight.ExtraBold, FontStyle.Italic))
 
 private val centred = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
 

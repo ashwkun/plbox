@@ -213,9 +213,9 @@ Rules:
 
 | Token | Size / line | Weight | Tracking | Use |
 |---|---|---|---|---|
-| displaySmall | 36/40 | Medium | −0.02em | Expanded root titles ("Today") |
+| displaySmall | 36/40 | Medium | −0.02em | Not used (root titles moved to headlineMedium, 2.2) |
 | headlineLarge | 32/38 | SemiBold | −0.02em | Player surname (Player header) |
-| headlineMedium | 28/34 | SemiBold | −0.015em | Club name (Club header) |
+| headlineMedium | 28/34 | SemiBold | −0.015em | Club name (Club header), expanded root titles |
 | headlineSmall | 24/30 | SemiBold | −0.01em | News hero title, story sheet title |
 | titleLarge | 22/28 | SemiBold | −0.01em | Section headers, hero club names |
 | titleMedium | 18/24 | SemiBold | −0.005em | Card titles, club names in headers and feature cards, goal-banner scorer |
@@ -242,6 +242,8 @@ Rules:
 | watermark | 168 | Shirt number behind the player cut-out, onField at 12% |
 
 **Condensed is for data only:** digits, score en dashes, minute marks, W/D/L letters and 3-letter codes. Never for names or sentences.
+
+**Wordmark.** The app is called **ninety**; its wordmark is "ninety" followed by a minute mark, the way football writes 90′. The word is set in `BrandFamily`: Archivo SemiExpanded ExtraBold Italic (OFL; a static instance cut to letters and digits, `res/font/archivo_semiexpanded_extrabold_italic.ttf`), tracking −0.03em, line height equal to size, onSurface. The minute mark is drawn, not typed: a parallelogram 0.1em wide and 0.3em tall, slanted 16° to match the italic, 0.05em after the word, its foot 0.42em above the baseline; volt on dark, primary on light (volt is never text on a light surface). `BrandFamily` is for the wordmark only: never for names, titles or data. TalkBack reads it as the heading "Ninety" (`NinetyWordmark`).
 
 **Names never ellipsize.**
 - Single-line club or player names use `Text(autoSize = TextAutoSize.StepBased(minFontSize, maxFontSize, 1.sp))` with these floors: 16 sp in heroes, 13 sp in rows, 11 sp on plates, 10 sp on the pitch.
@@ -402,9 +404,11 @@ All shapes are `MaterialShapes.X.toShape()`. Morphs use `androidx.graphics.shape
 ### 2.2 Top bars
 
 **Root tabs**
-- `LargeFlexibleTopAppBar` with `TopAppBarDefaults.exitUntilCollapsedScrollBehavior()`.
-- Expanded: subtitle in labelLarge onSurfaceVariant, title in displaySmall.
-- Collapsed: 64 dp on navBar with a titleLarge title.
+- A compact top bar (`RootTopBar`) with `TopAppBarDefaults.exitUntilCollapsedScrollBehavior()`. No empty row: the title and the actions share one row.
+- Expanded, on surface: 88 dp with a subtitle (labelLarge onSurfaceVariant over the title), 72 dp without; the title in headlineMedium on the left, the actions on the right, both centred vertically.
+- Collapsing: the subtitle fades out over the first half, the title eases to titleLarge and the fill moves to navBar. Collapsed: 64 dp, title only.
+- The bar's nested-scroll connection sits between the pull to refresh and the list (`LocalRootBarScroll`, applied by `PlPullToRefresh`), so scrolling back up re-expands the bar before a pull starts. On the Scaffold, outside the pull to refresh, the refresh took the scroll first and a collapsed bar never came back.
+- **Today** has no title and no subtitle: the bar carries the wordmark (1.3), 1.1 × the title size, so it shrinks with the bar.
 
 | Tab | Actions (right to left) |
 |---|---|

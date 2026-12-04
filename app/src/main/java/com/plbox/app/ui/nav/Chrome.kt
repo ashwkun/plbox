@@ -47,7 +47,6 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
@@ -77,6 +76,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.core.animateDpAsState
@@ -202,8 +203,8 @@ fun rememberRootScroll(list: LazyListState = rememberLazyListState()): RootScrol
 }
 
 /**
- * The root-tab scaffold (design.md 2.2): a `LargeFlexibleTopAppBar` with exit-until-collapsed scrolling —
- * expanded [subtitle] (labelLarge onSurfaceVariant) over [title]; collapsed 64 dp on navBar. [actions] go right
+ * The root-tab scaffold: the compact [RootTopBar] with exit-until-collapsed scrolling —
+ * expanded [subtitle] (labelLarge onSurfaceVariant) over [title] beside the actions; collapsed 64 dp on navBar. [actions] go right
  * to left as the spec lists them (use [AlertsAction], [SearchAction]). [content] gets the padding for the top
  * bar; add [LocalBottomBarPadding] + [Space.listEnd] at the bottom of lists. [banner] (e.g. a StaleBanner) sits
  * under the bar. [scroll] is the hoisted scroll state (see [RootScroll]).
@@ -220,33 +221,98 @@ fun RootScaffold(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val colors = PlTheme.colors
+    val type = PlTheme.typography
     val behavior = scroll.bar
     Scaffold(
-        modifier = modifier.nestedScroll(behavior.nestedScrollConnection),
+        modifier = modifier,
         containerColor = colors.surface,
         contentWindowInsets = WindowInsets(0),
         topBar = {
             Column {
-                LargeFlexibleTopAppBar(
-                    title = { if (titleContent != null) titleContent() else Text(title) },
-                    subtitle = subtitle?.let { { Text(it, style = PlTheme.typography.labelLarge, color = colors.onSurfaceVariant) } },
-                    actions = actions,
-                    scrollBehavior = behavior,
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = colors.surface,
-                        scrolledContainerColor = colors.navBar,
-                        titleContentColor = colors.onSurface,
-                        subtitleContentColor = colors.onSurfaceVariant,
-                        actionIconContentColor = colors.onSurface,
-                    ),
-                )
+                RootTopBar(title, subtitle, titleContent, actions, behavior)
                 if (banner != null) {
                     Box(Modifier.fillMaxWidth().background(colors.surface).padding(bottom = Space.s), contentAlignment = Alignment.Center) { banner() }
                 }
             }
         },
-    ) { padding -> content(padding) }
+    ) { padding ->
+        // The bar's connection is applied by the pull to refresh *inside* it (PlPullToRefresh), not on the
+        // Scaffold: from out here the refresh would take the list's leftover scroll first and the bar, once
+        // collapsed, would never re-expand.
+        CompositionLocalProvider(LocalRootBarScroll provides behavior.nestedScrollConnection) { content(padding) }
+    }
 }
+
+/**
+ * The compact root top bar: one row that holds the [subtitle] over the title (left) and the [actions] (right),
+ * 88 dp expanded. Scrolling folds it to 64 dp: the subtitle fades out, the title eases from headlineMedium to
+ * titleLarge and the fill moves from surface to navBar. It shares the exit-until-collapsed [behavior], so the
+ * nested-scroll, fling settling and [RootScroll.toTop] all drive it.
+ */
+@Composable
+private fun RootTopBar(
+    title: String,
+    subtitle: String?,
+    titleContent: (@Composable () -> Unit)?,
+    actions: @Composable RowScope.() -> Unit,
+    behavior: TopAppBarScrollBehavior,
+) {
+    val colors = PlTheme.colors
+    val type = PlTheme.typography
+    val state = behavior.state
+    val expanded = if (subtitle != null) RootBarExpanded else RootBarExpandedNoSubtitle
+    val limit = with(LocalDensity.current) { (RootBarCollapsed - expanded).toPx() }
+    SideEffect { if (state.heightOffsetLimit != limit) state.heightOffsetLimit = limit }
+    val fraction = state.collapsedFraction
+    val height = with(LocalDensity.current) { expanded + state.heightOffset.coerceIn(limit, 0f).toDp() }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(androidx.compose.ui.graphics.lerp(colors.surface, colors.navBar, fraction))
+            .windowInsetsPadding(TopAppBarDefaults.windowInsets)
+            .height(height)
+            .clipToBounds(),
+    ) {
+        Row(
+            Modifier.fillMaxSize().padding(start = Space.screen, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                if (subtitle != null && fraction < 1f) {
+                    // Folds away with the bar: fades out over the first half and gives its height back as it goes.
+                    val fade = (1f - fraction * 2f).coerceIn(0f, 1f)
+                    Text(
+                        subtitle,
+                        style = type.labelLarge,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.graphicsLayer { alpha = fade },
+                    )
+                }
+                val style = androidx.compose.ui.text.lerp(type.headlineMedium, type.titleLarge, fraction)
+                androidx.compose.material3.ProvideTextStyle(style) {
+                    CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+                        if (titleContent != null) titleContent() else Text(title, maxLines = 1)
+                    }
+                }
+            }
+            CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+                Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+            }
+        }
+    }
+}
+
+private val RootBarExpanded = 88.dp
+private val RootBarExpandedNoSubtitle = 72.dp
+private val RootBarCollapsed = 64.dp
+
+/**
+ * The root top bar's nested-scroll connection, for the root screen's scrolling content. [PlPullToRefresh] applies
+ * it between itself and the list; content without a pull to refresh applies it with `Modifier.nestedScroll`.
+ */
+val LocalRootBarScroll = staticCompositionLocalOf<NestedScrollConnection?> { null }
 
 /** `notifications` → Alerts, with a 6 dp live-red badge while notification permission is off. */
 @Composable

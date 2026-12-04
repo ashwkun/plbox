@@ -30,14 +30,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.plbox.app.R
 import com.plbox.app.app
-import com.plbox.app.model.AppClock
 import com.plbox.app.model.Clubs
 import com.plbox.app.model.NewsItem
-import com.plbox.app.ui.Format
 import com.plbox.app.ui.components.ClubCrest
 import com.plbox.app.ui.components.CrestPlate
 import com.plbox.app.ui.components.EmptyState
 import com.plbox.app.ui.components.ErrorCard
+import com.plbox.app.ui.components.NinetyWordmark
 import com.plbox.app.ui.components.Skeleton
 import com.plbox.app.ui.components.SkeletonLine
 import com.plbox.app.ui.components.StaleBanner
@@ -64,8 +63,8 @@ import kotlinx.coroutines.delay
  * The Today tab (content.md §3, design.md 3.1), route `today`. Fixed signature (the shell calls it).
  *
  * [TodayViewModel] polls the round and builds [TodayUi] off the main thread: focus cards per match state, then
- * the sections in the order of the first card's state (§3.3). Until it has data the shell's current matchweek
- * gives the subtitle; the list shows final-size skeletons.
+ * the sections in the order of the first card's state (§3.3). The top bar carries the ninety wordmark
+ * ([NinetyWordmark]) instead of a title and has no date line. Until it has data the list shows final-size skeletons.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,8 +108,9 @@ fun TodayScreen() {
 
     RootScaffold(
         scroll = scroll,
-        title = "Today",
-        subtitle = ui?.subtitle ?: todaySubtitle(shell.value?.matchweek, shell.value?.liveCount ?: 0),
+        title = "Ninety",
+        // The home tab carries the app's wordmark instead of a title, and no date line.
+        titleContent = { NinetyWordmark() },
         actions = {
             if (main != null) {
                 IconButton(onClick = { nav.openClub(main.id, from = FROM_BAR) }, modifier = Modifier.size(48.dp).testTag("club-row")) {
@@ -169,13 +169,6 @@ fun TodayScreen() {
 internal const val FROM_BAR = "today-bar"
 private const val ENTRANCE_WINDOW_MS = 900L
 internal const val FROM_WEEK = "today-week"
-
-/** content.md 3.1 default, used until the view-model's own subtitle arrives. */
-internal fun todaySubtitle(matchweek: Int?, live: Int): String =
-    listOfNotNull(
-        Format.longDate(AppClock.today(Format.zone())),
-        if (live > 0) "$live live" else matchweek?.let(Format::matchweek),
-    ).joinToString(" · ")
 
 /** First load (design.md 3.1 States): the hero skeleton (ink strip and two tinted panels), then section rows. */
 @Composable

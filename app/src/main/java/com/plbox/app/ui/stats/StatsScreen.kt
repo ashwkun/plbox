@@ -30,9 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -159,19 +156,10 @@ fun StatsScreen(board: String?) {
         scroll = scroll,
         banner = if (shown?.stale == true) ({ StaleBanner(shown.updatedAt) }) else null,
     ) { padding ->
-        val pull = rememberPullToRefreshState()
-        PullToRefreshBox(
-            isRefreshing = refreshing,
+        com.plbox.app.ui.components.PlPullToRefresh(
+            refreshing = refreshing,
             onRefresh = { vm.refresh() },
-            state = pull,
-            modifier = Modifier.fillMaxSize(),
-            indicator = {
-                PullToRefreshDefaults.LoadingIndicator(
-                    state = pull,
-                    isRefreshing = refreshing,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding()),
-                )
-            },
+            topInset = padding.calculateTopPadding(),
         ) {
             LazyColumn(state = scroll.list, contentPadding = rootPadding(padding), modifier = Modifier.fillMaxSize()) {
                 item("mode", contentType = "mode") {
