@@ -188,3 +188,65 @@ fun StandingRow.record(split: Split): Record = when (split) {
     Split.Home -> home
     Split.Away -> away
 }
+
+/**
+ * Which table a surface shows at a moment, how it is headed and what its arrows compare with (content.md 5.2,
+ * A.2 Arrows). The one place that decides it: the Table screen's header and Today's T both read it.
+ */
+data class TableFrame(
+    /** The day window, when [now] is inside one: AsItStands with arrows vs Baseline. */
+    val window: DayWindow?,
+    /** "As it stands · 1 live", "As it stands · 3 to play", "Final for today", "Final for Thu 3 Dec", "Since Thu 3 Dec", "Since Tue 1 Dec". */
+    val header: String?,
+    /** The arrow legend: "vs start of today", "since Thu 3 Dec", "since Tue 1 Dec"; null without arrows. */
+    val arrowsLabel: String?,
+    /** The arrows compare with TableAt(this instant); null: no arrows. */
+    val referenceAt: Instant?,
+    /** True outside a window while a club-centred table follows a held result ("Since Thu 3 Dec"). */
+    val sinceResult: Boolean = false,
+) {
+    val asItStands get() = window != null
+}
+
+private val FRAME_DAY = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.UK)
+
+/**
+ * The frame at [now]. [heldResult] is the club's result while it is the club's focus before the hold end (S8):
+ * club-centred tables (Today's T, the Club page's Table ±2) pass it, and outside a day window they then compare
+ * with that match day's Baseline, headed "Since Thu 3 Dec". The Table screen never passes it.
+ */
+fun TableModes.frame(now: Instant, all: List<Match>, rounds: List<Round> = Rounds.build(all), heldResult: Match? = null): TableFrame {
+    val w = dayWindow(now, all)
+    if (w != null) {
+        val s = status(w, all)
+        val today = Rounds.londonDate(now) == w.date
+        val header = when {
+            s.live > 0 -> "As it stands · ${s.live} live"
+            s.toPlay > 0 -> "As it stands · ${s.toPlay} to play"
+            today -> "Final for today"
+            else -> "Final for ${FRAME_DAY.format(w.date)}"
+        }
+        return TableFrame(w, header, if (today) "vs start of today" else "vs start of ${FRAME_DAY.format(w.date)}", w.firstKickoff)
+    }
+    if (heldResult != null) {
+        val day = Rounds.londonDate(heldResult.kickoff)
+        val first = all.filter { it.state != MatchState.Postponed && !it.tbc && Rounds.londonDate(it.kickoff) == day }
+            .minOfOrNull { it.kickoff } ?: heldResult.kickoff
+        val d = FRAME_DAY.format(day)
+        return TableFrame(null, "Since $d", "since $d", first, sinceResult = true)
+    }
+    val at = Rounds.latestStarted(rounds, now)?.firstKickoff ?: return TableFrame(null, null, null, null)
+    val d = FRAME_DAY.format(Rounds.londonDate(at))
+    return TableFrame(null, "Since $d", "since $d", at)
+}
+
+/**
+ * The latest started round at [now] and how many of its matches (postponed and abandoned ones aside) are still to
+ * finish: 0 reads "After matchweek 13", 1 reads "Matchweek 13 · 1 to play" (content.md 5.2, A.2 Round).
+ */
+fun TableModes.roundToPlay(now: Instant, all: List<Match>, rounds: List<Round> = Rounds.build(all)): Pair<Int, Int>? {
+    val r = Rounds.latestStarted(rounds, now) ?: return null
+    val ms = all.filter { r.contains(Rounds.londonDate(it.kickoff)) && it.state != MatchState.Postponed && !it.abandoned }
+    val left = ms.count { !it.isFinished }
+    return r.number to left
+}

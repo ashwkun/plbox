@@ -43,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -131,6 +132,13 @@ fun StatsScreen(board: String?) {
     val base = baseFeed?.state?.collectAsStateWithLifecycle()?.value
     val more = moreFeed?.state?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(playerBoard) { playerBoard?.let(vm::warmNeighbours) }
+    // A board switch keeps the previous board on screen, dimmed to 60 %, until the new one arrives (A28); rows
+    // then move to their new places by player key instead of flashing a skeleton.
+    val current = more?.value ?: base?.value
+    var held by remember { mutableStateOf<Pair<PlayerBoard, List<Leader>>?>(null) }
+    LaunchedEffect(playerBoard, current) { if (playerBoard != null && current != null) held = playerBoard to current }
+    val waiting = playerBoard != null && current == null && base?.failed != true && held != null
+    val dim by androidx.compose.animation.core.animateFloatAsState(if (waiting) 0.6f else 1f, PlTheme.motion.fastEffectsSpec(), label = "boardDim")
 
     val scroll = rememberRootScroll()
     OnReselect(Tab.Stats) { scroll.toTop() }
@@ -173,7 +181,11 @@ fun StatsScreen(board: String?) {
                         item("chips", contentType = "chips") {
                             BoardChips(PlayerBoard.entries, selected.board, { it.chip }, { it.key }) { select(Board.Players(it)) }
                         }
-                        playerBoardSection(selected.board, base, more, limit, onMore = { limit = StatsViewModel.MORE }, onRetry = { baseFeed?.refresh() })
+                        playerBoardSection(
+                            selected.board, base, more, limit,
+                            onMore = { limit = StatsViewModel.MORE }, onRetry = { baseFeed?.refresh() },
+                            held = held.takeIf { waiting }, dim = { dim },
+                        )
                     }
                     is Board.Clubs -> {
                         item("chips", contentType = "chips") {
@@ -187,33 +199,25 @@ fun StatsScreen(board: String?) {
     }
 }
 
-/** The connected Players | Clubs ButtonGroup (40 dp) with the built-in press-width and shape morphs. */
+/** Players | Clubs: the shared SegmentedButtonRow (40 dp, full width). */
 @Composable
 private fun ModeToggle(players: Boolean, onPlayers: () -> Unit, onClubs: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = Space.screen).padding(top = Space.xs),
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-    ) {
-        ToggleButton(
-            checked = players,
-            onCheckedChange = { if (!players) onPlayers() },
-            shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-            modifier = Modifier.weight(1f).height(40.dp).semantics { role = Role.RadioButton }.testTag("stats-players"),
-        ) { Text("Players") }
-        ToggleButton(
-            checked = !players,
-            onCheckedChange = { if (players) onClubs() },
-            shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-            modifier = Modifier.weight(1f).height(40.dp).semantics { role = Role.RadioButton }.testTag("stats-clubs"),
-        ) { Text("Clubs") }
-    }
+    com.plbox.app.ui.components.SegmentedButtonRow(
+        segments = listOf(
+            com.plbox.app.ui.components.Segment("Players", "stats-players"),
+            com.plbox.app.ui.components.Segment("Clubs", "stats-clubs"),
+        ),
+        selected = if (players) 0 else 1,
+        onSelect = { if (it == 0) onPlayers() else onClubs() },
+        modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.xs),
+        fill = true,
+    )
 }
 
-/** Single-select FilterChips (32 dp) in a scrolling row; the selected chip is brought into view. */
+/** Single-select filter chips (the shared PlFilterChip) in a scrolling row; the selected chip is brought into view. */
 @Composable
 private fun <T> BoardChips(all: List<T>, selected: T, label: (T) -> String, key: (T) -> String, onSelect: (T) -> Unit) {
     val state = rememberLazyListState()
-    val colors = PlTheme.colors
     LaunchedEffect(selected) {
         val i = all.indexOf(selected)
         val visible = state.layoutInfo.visibleItemsInfo
@@ -227,16 +231,11 @@ private fun <T> BoardChips(all: List<T>, selected: T, label: (T) -> String, key:
         modifier = Modifier.fillMaxWidth().padding(top = Space.l, bottom = Space.m),
     ) {
         items(all, key = key) { b ->
-            FilterChip(
+            com.plbox.app.ui.components.PlFilterChip(
                 selected = b == selected,
                 onClick = { onSelect(b) },
-                label = { Text(label(b)) },
-                modifier = Modifier.height(32.dp).testTag("board-${key(b)}"),
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = colors.surface,
-                    selectedContainerColor = colors.primaryContainer,
-                    selectedLabelColor = colors.onPrimaryContainer,
-                ),
+                label = label(b),
+                modifier = Modifier.testTag("board-${key(b)}"),
             )
         }
     }
@@ -283,8 +282,14 @@ private fun LazyListScope.playerBoardSection(
     limit: Int,
     onMore: () -> Unit,
     onRetry: () -> Unit,
+    held: Pair<PlayerBoard, List<Leader>>? = null,
+    dim: () -> Float = { 1f },
 ) {
-    val data = more?.value ?: base?.value
+    val fresh = more?.value ?: base?.value
+    // While a switched-to board loads, the previous one stays (dimmed) in its place.
+    val board = if (fresh == null && held != null) held.first else board
+    val data = fresh ?: held?.second
+    val faded = Modifier.graphicsLayer { alpha = dim() }
     when {
         data == null && base?.failed == true -> item("board-error", contentType = "error") {
             ErrorCard(base.error ?: "Couldn't load the leaderboard", onRetry, Modifier.padding(horizontal = Space.screen))
@@ -299,9 +304,7 @@ private fun LazyListScope.playerBoardSection(
             val ranks = rows.map { it.rank }
             val podium = BoardMath.hasPodium(rows)
             if (podium) {
-                item("podium", contentType = "podium") {
-                    BoardPodium(PodiumTop(board.key, rows.take(3))) { top -> PlayerPodium(top.rows, board, From.PODIUM, Modifier.padding(top = Space.xs), ranks) }
-                }
+                podiumItem("podium", PodiumTop(board.key, rows.take(3)), faded) { top -> PlayerPodium(top.rows, board, From.PODIUM, Modifier.padding(top = Space.xs), ranks) }
             }
             val list = if (podium) rows.drop(3) else rows
             val top = rows.first().value
@@ -317,7 +320,7 @@ private fun LazyListScope.playerBoardSection(
                     shape = groupShape(i, count),
                     index = i,
                     from = From.BOARD,
-                    modifier = Modifier.padding(horizontal = Space.screen).padding(bottom = Space.groupGap).animateItem(),
+                    modifier = Modifier.animateItem().then(faded).padding(horizontal = Space.screen).padding(bottom = Space.groupGap),
                 )
             }
             if (hasMore) item("more", contentType = "more") {
@@ -351,9 +354,7 @@ private fun LazyListScope.clubBoardSection(board: ClubBoard, clubs: Load<List<Cl
                 return
             }
             val ranks = rows.map { it.rank }
-            item("club-podium", contentType = "podium") {
-                BoardPodium(PodiumTop(board.key, rows.take(3))) { top -> ClubPodium(top.rows, board, From.CLUB_PODIUM, Modifier.padding(top = Space.xs), ranks) }
-            }
+            podiumItem("club-podium", PodiumTop(board.key, rows.take(3))) { top -> ClubPodium(top.rows, board, From.CLUB_PODIUM, Modifier.padding(top = Space.xs), ranks) }
             val list = rows.drop(3)
             val best = rows.first().value
             item("rows-gap", contentType = "gap") { Box(Modifier.height(Space.m)) }
@@ -389,32 +390,50 @@ private fun LazyListScope.clubBoardSection(board: ClubBoard, clubs: Load<List<Cl
     }
 }
 
+/**
+ * Loading (A28): the podium at its final heights and six well-colour rows, where the board will be. The podium
+ * shares the real podium's item key, so data crossfades into place (BoardPodium) with no layout shift; the rows fade
+ * out as the real rows fade in.
+ */
 private fun LazyListScope.boardSkeleton(club: Boolean) {
-    item("podium-skeleton", contentType = "podium") { PodiumSkeleton(Modifier.padding(top = Space.xs)) }
+    podiumItem<Unit>(if (club) "club-podium" else "podium", null) { }
     item("rows-gap", contentType = "gap") { Box(Modifier.height(Space.m)) }
     val n = 6
     items(n, key = { "skeleton-$it" }, contentType = { "skeleton" }) { i ->
-        LeaderRowSkeleton(groupShape(i, n), club, Modifier.padding(horizontal = Space.screen).padding(bottom = Space.groupGap))
+        LeaderRowSkeleton(groupShape(i, n), club, Modifier.animateItem().padding(horizontal = Space.screen).padding(bottom = Space.groupGap))
     }
 }
 
 /**
+ * The podium item, from one place so the skeleton and the board share the item's composition (same key, same
+ * lambda) and the board crossfades over its skeleton. Players and clubs use different keys (different row types).
+ */
+private fun <T> LazyListScope.podiumItem(key: String, top: PodiumTop<T>?, modifier: Modifier = Modifier, content: @Composable (PodiumTop<T>) -> Unit) {
+    item(key, contentType = "podium") { BoardPodium(top, modifier, content) }
+}
+
+/**
  * The podium swaps with its board: the new three rise in (24 dp, fade) while the old fade out; sizes animate.
+ * A null [top] is the loading skeleton (three panels at their final heights); data crossfades over it in place.
  * A cut with reduced motion.
  */
 @Composable
-private fun <T> BoardPodium(top: PodiumTop<T>, content: @Composable (PodiumTop<T>) -> Unit) {
+private fun <T> BoardPodium(top: PodiumTop<T>?, modifier: Modifier = Modifier, content: @Composable (PodiumTop<T>) -> Unit) {
     val reduced = rememberReducedMotion()
     val spatial = PlTheme.motion.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
     val effectsIn = PlTheme.motion.defaultEffectsSpec<Float>()
     val effectsOut = PlTheme.motion.fastEffectsSpec<Float>()
     AnimatedContent(
         targetState = top,
-        contentKey = { it.key },
+        contentKey = { it?.key ?: "skeleton" },
+        modifier = modifier,
         transitionSpec = {
-            if (reduced) ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
-            else (fadeIn(effectsIn) + slideInVertically(spatial) { it / 10 }) togetherWith fadeOut(effectsOut) using SizeTransform(clip = false)
+            when {
+                reduced -> ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
+                initialState == null -> fadeIn(effectsIn) togetherWith fadeOut(effectsOut) using SizeTransform(clip = false)
+                else -> (fadeIn(effectsIn) + slideInVertically(spatial) { it / 10 }) togetherWith fadeOut(effectsOut) using SizeTransform(clip = false)
+            }
         },
         label = "podium",
-    ) { content(it) }
+    ) { t -> if (t == null) PodiumSkeleton(Modifier.padding(top = Space.xs)) else content(t) }
 }

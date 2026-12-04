@@ -65,6 +65,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.plbox.app.ui.components.entrance
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
@@ -401,7 +402,6 @@ private val CHANNELS: List<Pair<String, List<Alert>>> = listOf(
 )
 
 private const val ENTRANCE_WINDOW_MS = 900L
-private const val ENTRANCE_STEP_MS = 40L
 private const val ENTRANCE_MAX_STEPS = 8
 private const val ENTRANCE_MS = 320
 
@@ -409,17 +409,6 @@ private const val ENTRANCE_MS = 320
  * First-load entrance: fade in and rise 16 dp, [index] steps of 40 ms after the first (capped at 8 steps), while
  * [play] (the screen's first moments, never with reduced motion). Drawn in the layer phase.
  */
-private fun Modifier.entrance(index: Int, play: Boolean): Modifier = if (!play) this else composed {
-    val a = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        delay(ENTRANCE_STEP_MS * index.coerceAtMost(ENTRANCE_MAX_STEPS))
-        a.animateTo(1f, androidx.compose.animation.core.tween(ENTRANCE_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-    }
-    graphicsLayer {
-        alpha = a.value
-        translationY = (1f - a.value) * 16.dp.toPx()
-    }
-}
 
 @Composable
 private fun ChannelLabel(label: String, first: Boolean) {
@@ -429,7 +418,7 @@ private fun ChannelLabel(label: String, first: Boolean) {
         color = PlTheme.colors.onSurfaceVariant,
         modifier = Modifier
             .semantics { heading() }
-            .padding(start = 4.dp, top = if (first) 0.dp else Space.l, bottom = Space.s),
+            .padding(top = if (first) 0.dp else Space.l, bottom = Space.s),
     )
 }
 

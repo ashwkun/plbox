@@ -41,6 +41,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.plbox.app.ui.nav.sharedBounds
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -114,7 +116,17 @@ fun SearchScreen(initialQuery: String = "") {
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val list = rememberLazyListState()
-    LaunchedEffect(Unit) { if (initialQuery.isEmpty()) runCatching { focus.requestFocus() } }
+    // Focus (and the keyboard) once the field has finished growing out of the search button.
+    val enter = com.plbox.app.ui.nav.LocalNavAnimatedScope.current
+    LaunchedEffect(Unit) {
+        if (initialQuery.isNotEmpty()) return@LaunchedEffect
+        if (enter != null) {
+            androidx.compose.runtime.snapshotFlow {
+                enter.transition.currentState == androidx.compose.animation.EnterExitState.Visible && !enter.transition.isRunning
+            }.first { it }
+        }
+        runCatching { focus.requestFocus() }
+    }
     // A new query starts at the top of its results.
     LaunchedEffect(results?.query) { if (list.firstVisibleItemIndex > 0) list.scrollToItem(0) }
 
@@ -147,7 +159,16 @@ fun SearchScreen(initialQuery: String = "") {
                     IconButton(onClick = { vm.query.value = ""; runCatching { focus.requestFocus() } }) { PlIcon(R.drawable.ic_close, "Clear") }
                 }
             },
-            modifier = Modifier.fillMaxWidth().height(72.dp).focusRequester(focus).testTag("search-field"),
+            modifier = Modifier
+                .sharedBounds(
+                    com.plbox.app.ui.nav.SharedKeys.SEARCH,
+                    resize = com.plbox.app.ui.nav.SharedResize.Remeasure,
+                    clip = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                )
+                .fillMaxWidth()
+                .height(72.dp)
+                .focusRequester(focus)
+                .testTag("search-field"),
         )
         HorizontalDivider(color = colors.outlineVariant)
         LazyColumn(
@@ -255,7 +276,7 @@ private fun CrestCell(c: Club, onClub: (Club) -> Unit, modifier: Modifier) {
             .padding(vertical = Space.s, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ClubCrest(c, 40.dp, clickable = false, sharedFrom = From.GRID, contentDescription = null)
+        ClubCrest(c, 40.dp, clickable = false, sharedFrom = From.GRID, sharedKey = com.plbox.app.ui.nav.SharedKeys.clubCrest(c.id, From.GRID), contentDescription = null)
         AutoName(
             c.shortName,
             modifier = Modifier.padding(top = 6.dp),
@@ -336,7 +357,7 @@ private fun ClubResult(c: Club, shape: Shape, onClub: (Club) -> Unit, modifier: 
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ClubCrest(c, 32.dp, clickable = false, sharedFrom = From.CLUBS, contentDescription = null)
+        ClubCrest(c, 32.dp, clickable = false, sharedFrom = From.CLUBS, sharedKey = com.plbox.app.ui.nav.SharedKeys.clubCrest(c.id, From.CLUBS), contentDescription = null)
         Spacer(Modifier.width(12.dp))
         AutoName(c.name, Modifier.weight(1f), style = PlTheme.typography.bodyLarge, color = colors.onSurface)
         PlIcon(PlIcons.chevronRight, null, size = 20.dp, tint = colors.caption)

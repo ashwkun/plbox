@@ -16,6 +16,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.plbox.app.ui.nav.sharedBounds
+import com.plbox.app.ui.nav.SharedResize
+import com.plbox.app.ui.nav.SharedKeys
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -97,11 +100,14 @@ private val celebrateMorph by lazy { Morph(PlShapes.clubPolygon, PlShapes.goalJu
  *   nothing (below 20 dp).
  * - Tapping opens the Club page (tagged `club-row`) unless [clickable] is false (e.g. inside a match row, which
  *   opens the match). [sharedFrom] is passed to `openClub` as the origin.
- * - [sharedKey]: a key from `SharedKeys` (built with an origin) for the push-to-detail shared element, or null.
- *   Only the badge image flies, not the plate.
+ * - [sharedKey]: a key from `SharedKeys` (built with an origin) for the push-to-detail shared element; by default
+ *   `SharedKeys.clubCrest(club.id, sharedFrom)` when [sharedFrom] is set, else none. The whole crest (plate and
+ *   badge) flies as shared bounds scaled to fit, so a plate never sits empty at either end: the source crest
+ *   fades into the destination's plated crest during the flight (A7).
  * - Bump [celebrate] to play the goal moment: the plate morphs Cookie9Sided → SoftBoom → Cookie9Sided and the
  *   crest scales 1 → 1.12 → 1 (slowSpatial, drawn in the layer phase). It does not play for the value present at
- *   first composition, nor with reduced motion.
+ *   first composition, for a bump within [GOAL_GRACE_MS] of it (a cache → network refresh catching up), nor with
+ *   reduced motion. Feed it a goal token that only ever rises (e.g. `GoalMoment.homeGoals`), never a raw score.
  */
 @Composable
 fun ClubCrest(
@@ -117,6 +123,7 @@ fun ClubCrest(
     sharedFrom: String? = null,
 ) {
     val colors = PlTheme.colors
+    val key = sharedKey ?: sharedFrom?.let { SharedKeys.clubCrest(club.id, it) }
     val resolved = CrestDefaults.resolve(plate, PlTheme.backdrop, colors.isDark, size)
     val plateSize = size * CrestDefaults.scale(resolved)
     val badgeSize = if (resolved == CrestPlate.Club) size * CrestDefaults.CLUB_PLATE_INSET else size
@@ -126,10 +133,12 @@ fun ClubCrest(
 
     val progress = remember { Animatable(0f) }
     val first = remember { mutableIntStateOf(celebrate) }
+    val born = remember { android.os.SystemClock.uptimeMillis() }
     val reduced = rememberReducedMotion()
     val spec = PlTheme.motion.slowSpatialSpec<Float>()
     LaunchedEffect(celebrate) {
         if (celebrate == first.intValue || reduced) return@LaunchedEffect
+        if (android.os.SystemClock.uptimeMillis() - born < GOAL_GRACE_MS) { first.intValue = celebrate; return@LaunchedEffect }
         progress.snapTo(0f)
         progress.animateTo(1f, spec)
         progress.snapTo(0f)
@@ -143,6 +152,7 @@ fun ClubCrest(
     Box(
         modifier
             .size(if (reservePlate) plateSize else size)
+            .sharedBounds(key, resize = SharedResize.Scale)
             .then(click)
             .clearAndSetSemantics {
                 if (contentDescription != null) this.contentDescription = contentDescription
@@ -180,7 +190,6 @@ fun ClubCrest(
             contentDescription = null,
             modifier = Modifier
                 .size(badgeSize)
-                .sharedCrest(sharedKey)
                 .graphicsLayer {
                     val s = 1f + (PlMotion.GOAL_SCALE - 1f) * pulse()
                     scaleX = s; scaleY = s

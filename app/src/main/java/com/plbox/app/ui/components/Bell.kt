@@ -1,6 +1,13 @@
 package com.plbox.app.ui.components
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -45,6 +52,11 @@ private val toggleMorph by lazy { Morph(PlShapes.offPolygon, PlShapes.onPolygon)
  * ToggleOn/ToggleOff haptic plays. The ripple is clipped to the shape. [onLongClick] opens the screen's menu.
  * The same toggle shape serves Follow (pass [onIcon]/[offIcon] and [label], and a different [testTag]).
  *
+ * - On ink ([onInk], read from [LocalPanelFill] by default) the off state is inkRaised with an onInk icon, so the
+ *   bell never reads as a light hole in a dark strip; on stays volt.
+ * - The toggle is optimistic: it flips at once on tap and follows [on] again whenever the caller's value changes.
+ *   The icon cross-fades and, when switched on, rings once (rotate −12° → 0 on a bouncy spring).
+ *
  * For a match, read `on` from `LocalSettings.current.alertsOn(match)` and call
  * `LocalAppActions.current.setMatchAlerts(match, it)`, so a followed club's match mutes rather than double-bells.
  */
@@ -60,12 +72,19 @@ fun BellToggle(
     offIcon: Int = R.drawable.ic_notifications,
     onLongClick: (() -> Unit)? = null,
     testTag: String = "bell",
+    onInk: Boolean = LocalPanelFill.current.let { it != null && it == PlTheme.colors.ink },
 ) {
     val colors = PlTheme.colors
     val haptics = LocalHapticFeedback.current
-    val progress = animateFloatAsState(if (on) 1f else 0f, PlTheme.motion.fastSpatialSpec(), label = "bell")
-    val fill = animateColorAsState(if (on) colors.volt else colors.chip, PlTheme.motion.fastEffectsSpec(), label = "bellFill")
-    val tint by animateColorAsState(if (on) colors.onVolt else colors.onSurfaceVariant, PlTheme.motion.fastEffectsSpec(), label = "bellTint")
+    // Optimistic: the tap shows at once; a new value from the caller (settings flow) wins again.
+    var shown by remember(on) { mutableStateOf(on) }
+    val progress = animateFloatAsState(if (shown) 1f else 0f, PlTheme.motion.fastSpatialSpec(), label = "bell")
+    val offFill = if (onInk) colors.inkRaised else colors.chip
+    val offTint = if (onInk) colors.onInk else colors.onSurfaceVariant
+    val fill = animateColorAsState(if (shown) colors.volt else offFill, PlTheme.motion.fastEffectsSpec(), label = "bellFill")
+    val tint by animateColorAsState(if (shown) colors.onVolt else offTint, PlTheme.motion.fastEffectsSpec(), label = "bellTint")
+    val ring = remember { Animatable(0f) }
+    val reduced = com.plbox.app.ui.theme.rememberReducedMotion()
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier
@@ -74,15 +93,16 @@ fun BellToggle(
                 role = Role.Switch
                 contentDescription = label
                 toggleableState = ToggleableState(on)
-                stateDescription = if (on) "On" else "Off"
+                stateDescription = if (shown) "On" else "Off"
                 this.testTag = testTag
             }
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
                 onClick = {
-                    haptics.performHapticFeedback(if (on) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
-                    onToggle(!on)
+                    haptics.performHapticFeedback(if (shown) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                    shown = !shown
+                    onToggle(shown)
                 },
                 onLongClick = onLongClick,
             ),
@@ -99,8 +119,21 @@ fun BellToggle(
                 .indication(interaction, ripple()),
             contentAlignment = Alignment.Center,
         ) {
-            PlIcon(if (on) onIcon else offIcon, null, size = if (size >= 48.dp) 24.dp else 20.dp, tint = tint)
+            Crossfade(shown, animationSpec = PlTheme.motion.fastEffectsSpec(), label = "bellIcon") { s ->
+                PlIcon(
+                    if (s) onIcon else offIcon, null, size = if (size >= 48.dp) 24.dp else 20.dp, tint = tint,
+                    modifier = Modifier.graphicsLayer { rotationZ = ring.value },
+                )
+            }
         }
+    }
+    // The bell rings once when switched on (from the tap or the caller), never on first composition.
+    val first = remember { mutableStateOf(true) }
+    LaunchedEffect(shown) {
+        if (first.value) { first.value = false; return@LaunchedEffect }
+        if (!shown || reduced) { ring.snapTo(0f); return@LaunchedEffect }
+        ring.snapTo(-12f)
+        ring.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
     }
 }
 

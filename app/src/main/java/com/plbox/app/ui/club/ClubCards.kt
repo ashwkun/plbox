@@ -366,7 +366,11 @@ private fun LiveCard(core: ClubCore, m: Match, modifier: Modifier) {
                 if (core.focus.state == ClubState.HalfTime) ClubCopy.offInjured(sheet, core.club.id)?.let { Text(it, style = PlTheme.typography.bodyMedium, color = colors.onInk) }
                 core.view.asItStands?.let {
                     Spacer(Modifier.height(10.dp))
-                    Text(it, style = PlTheme.typography.titleSmall, color = colors.volt)
+                    // On ink: the arrow in the bright win/loss (A31), the rest volt.
+                    Text(
+                        com.plbox.app.ui.components.impactAnnotated(it, com.plbox.app.ui.theme.DarkPlColors.win, com.plbox.app.ui.theme.DarkPlColors.loss),
+                        style = PlTheme.typography.titleSmall, color = colors.volt,
+                    )
                 }
             }
         }
@@ -396,7 +400,7 @@ private fun ResultCard(core: ClubCore, m: Match, highlights: ClassedNews?, modif
     val r = m.resultFor(clubId)
     PageCard(modifier.testTag("match-row"), onClick = { nav.openMatch(m.id, from = FROM_FOCUS) }) {
         if (highlights != null) {
-            HighlightsTile(highlights, "Highlights · ${m.home.club.shortName} ${Format.score(m)} ${m.away.club.shortName}")
+            HighlightsTile(highlights, m)
             Spacer(Modifier.height(12.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -442,17 +446,13 @@ private fun ResultWord(r: Result) {
 }
 
 @Composable
-private fun HighlightsTile(n: ClassedNews, title: String) {
-    val colors = PlTheme.colors
+private fun HighlightsTile(n: ClassedNews, m: Match) {
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.tile)).background(colors.ink).clickable { runCatching { uri.openUri(n.item.url) } }.padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        PlayMedallion(40.dp)
-        Text(title, style = PlTheme.typography.titleSmall, color = colors.onInk, modifier = Modifier.weight(1f))
-    }
+    com.plbox.app.ui.components.HighlightsTile(
+        n.item.image, com.plbox.app.ui.components.highlightsSubtitle(m),
+        onClick = { runCatching { uri.openUri(n.item.url) } },
+        onInk = true,
+    )
 }
 
 // ---- S9 -------------------------------------------------------------------------------------------

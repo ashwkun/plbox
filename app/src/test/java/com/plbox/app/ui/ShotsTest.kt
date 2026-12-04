@@ -90,7 +90,10 @@ import java.util.concurrent.atomic.AtomicInteger
  *   `alerts`, `gallery`, `match:<id>`, `match:<id>:<section>`, `club:<id>`, `club:<id>:<section>`, `player:<id>`.
  * - `plbox.scenes` — `live` (real network, real clock; the default) and/or replay scenes from
  *   `app/src/debug/assets/replay/` (`pre-early`, `pre`, `live1`, `ht`, `live2`, `ft`, `goal-before`, `goal-after`).
- *   A replay pins `AppClock` to the recording; calls it didn't record go to the network.
+ *   A replay pins `AppClock` to the recording and answers from the scene folder, then from the frozen
+ *   `replay/common` snapshot. A call neither recorded fails the shot (listed after the PNG is written).
+ * - `plbox.record` — a folder (normally `app/src/debug/assets/replay/common`): instead of failing, fetch the
+ *   unrecorded calls and save them there, so the next build serves them to every scene.
  * - `plbox.themes` — `light`, `dark`, or both (default both).
  * - `plbox.follow` — club ids to follow, e.g. `6` (Spurs) or `6,54`. Default none.
  * - `plbox.height` — canvas height in dp, overriding the default (2400, or 13200 for the gallery).
@@ -176,6 +179,8 @@ class ShotsTest(private val shot: Shot) {
                 .build(),
         )
         val scene = shot.scene
+        app.replay.recordTo = RECORD
+        app.replay.strict = RECORD == null
         check(app.replay(scene)) { "No replay scene '$scene'; have ${app.replay.scenes()}" }
         runBlocking {
             val want = FOLLOW
@@ -188,6 +193,8 @@ class ShotsTest(private val shot: Shot) {
     @After fun tearDown() {
         if (OUT.isBlank()) return
         app.replay(null)
+        app.replay.strict = false
+        app.replay.recordTo = null
         Dispatchers.resetMain()
     }
 
@@ -220,6 +227,7 @@ class ShotsTest(private val shot: Shot) {
         val dir = File(OUT).apply { mkdirs() }
         File(dir, shot.file).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         println("ShotsTest: wrote ${File(dir, shot.file).absolutePath}")
+        assertRecorded(app, shot.scene)
     }
 
     /**
@@ -283,6 +291,18 @@ class ShotsTest(private val shot: Shot) {
             }
         }
         private val FOLLOW = list("plbox.follow", "").toSet()
+        /** Where to save calls a replay scene didn't record (`plbox.record`), or null to fail on them. */
+        val RECORD: File? = System.getProperty("plbox.record")?.trim()?.takeIf { it.isNotEmpty() && it != "false" }?.let(::File)
+
+        /** A replay render must not have reached the network: every call it made was recorded. */
+        fun assertRecorded(app: PlboxApp, scene: String?) {
+            if (scene == null || RECORD != null) return
+            val missed = app.replay.misses.sorted()
+            check(missed.isEmpty()) {
+                "Replay '$scene' made ${missed.size} call(s) nobody recorded. Record them into the shared snapshot with " +
+                    "-Dplbox.record=<repo>/app/src/debug/assets/replay/common:\n" + missed.joinToString("\n")
+            }
+        }
 
         private fun list(key: String, default: String): List<String> =
             System.getProperty(key).orEmpty().ifBlank { default }.split(',').map { it.trim() }.filter { it.isNotEmpty() }

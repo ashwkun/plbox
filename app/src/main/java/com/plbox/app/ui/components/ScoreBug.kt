@@ -94,14 +94,36 @@ class GoalMoment internal constructor() {
 const val GOAL_GRACE_MS = 1500L
 
 /**
- * The [GoalMoment] for [match]. It celebrates only when [armed] (e.g. the match is on screen and live) and only
- * for score rises seen at least [GOAL_GRACE_MS] after first composition, so opening a screen whose cached score is
- * behind never plays a goal.
+ * One haptic per goal across the whole app (A23): every bug, row and card showing the same match asks [claim]
+ * with the match's goal total, and only the first asker for a new total gets to buzz. The shell provides one.
+ */
+class GoalHaptics {
+    private val seen = HashMap<String, Int>()
+
+    /** True the first time [total] goals are seen rising for [matchId]. */
+    @Synchronized
+    fun claim(matchId: String, total: Int): Boolean {
+        val before = seen[matchId] ?: -1
+        if (total <= before) return false
+        seen[matchId] = total
+        return true
+    }
+}
+
+/** The shell's [GoalHaptics]. */
+val LocalGoalHaptics = androidx.compose.runtime.staticCompositionLocalOf { GoalHaptics() }
+
+/**
+ * The [GoalMoment] for [match]. It celebrates only when [armed] — off by default; pass true for a followed club's
+ * or a belled match that is live, or for the match the user has open — and only for score rises seen at least
+ * [GOAL_GRACE_MS] after first composition, so opening a screen whose cached score is behind never plays a goal.
+ * The haptic fires once per goal app-wide ([LocalGoalHaptics]).
  */
 @Composable
-fun rememberGoalMoment(match: Match, armed: Boolean = true): GoalMoment {
+fun rememberGoalMoment(match: Match, armed: Boolean = false): GoalMoment {
     val moment = remember(match.id) { GoalMoment() }
     val haptics = LocalHapticFeedback.current
+    val dedupe = LocalGoalHaptics.current
     val reduced = rememberReducedMotion()
     val spec = PlTheme.motion.slowSpatialSpec<Float>()
     val born = remember(match.id) { SystemClock.uptimeMillis() }
@@ -117,7 +139,7 @@ fun rememberGoalMoment(match: Match, armed: Boolean = true): GoalMoment {
         if (!armed || SystemClock.uptimeMillis() - born < GOAL_GRACE_MS) return@LaunchedEffect
         if (homeUp) moment.homeGoals++
         if (awayUp) moment.awayGoals++
-        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        if (dedupe.claim(match.id, home + away)) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         if (reduced) return@LaunchedEffect
         moment.boom.snapTo(0f)
         moment.boom.animateTo(1f, spec)
@@ -235,11 +257,14 @@ fun ScoreBugRow(
     backdrop: Color = PlTheme.colors.card,
 ) {
     val colors = PlTheme.colors
-    val (fill, on) = when (match.state) {
+    val (target, onTarget) = when (match.state) {
         MatchState.Scheduled, MatchState.Postponed -> colors.chip to colors.onSurface
         MatchState.Live -> colors.live to colors.onLive
         MatchState.HalfTime, MatchState.FullTime -> bugInk(colors.ink, colors.inkRaised, backdrop) to colors.onInk
     }
+    // Kick-off, half-time and full time recolour the pill smoothly (defaultEffects).
+    val fill by androidx.compose.animation.animateColorAsState(target, PlTheme.motion.defaultEffectsSpec(), label = "bugFill")
+    val on by androidx.compose.animation.animateColorAsState(onTarget, PlTheme.motion.defaultEffectsSpec(), label = "bugOn")
     // The bug must always read as an object (design.md 1.1): stroke it when even inkRaised is close to the row.
     val stroke = ClubColors.contrast(fill, backdrop) < BUG_MIN_CONTRAST
     val showBell = belled && match.state == MatchState.Scheduled
@@ -289,9 +314,41 @@ private const val BUG_MIN_CONTRAST = 1.3
 private fun bugInk(ink: Color, raised: Color, backdrop: Color): Color =
     if (ClubColors.contrast(ink, backdrop) >= BUG_MIN_CONTRAST) ink else raised
 
-/** The bug's centre: time, "P–P" or the (rolling) score. */
+/** The bug's phase class: a change of class (kick-off, HT, FT) swaps the core; goals only roll digits. */
+private fun bugPhase(m: Match): Int = when {
+    m.abandonedScore != null -> 5
+    m.state == MatchState.Postponed -> 4
+    m.state == MatchState.Scheduled || m.home.score == null || m.away.score == null -> 0
+    m.state == MatchState.Live -> 1
+    m.state == MatchState.HalfTime -> 2
+    else -> 3
+}
+
+/**
+ * The bug's centre: time, "P–P" or the (rolling) score. A phase change (Pre → Live → HT → FT) fades and scales
+ * the new core in (fastSpatial from 90 %) over the old one fading out; within a phase the content updates in place.
+ */
 @Composable
 private fun BugCore(match: Match, style: TextStyle, color: Color) {
+    val reduced = rememberReducedMotion()
+    val fIn = PlTheme.motion.defaultEffectsSpec<Float>()
+    val sIn = PlTheme.motion.fastSpatialSpec<Float>()
+    val fOut = PlTheme.motion.fastEffectsSpec<Float>()
+    AnimatedContent(
+        targetState = match,
+        contentKey = ::bugPhase,
+        transitionSpec = {
+            if (reduced) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+            else (fadeIn(fIn) + androidx.compose.animation.scaleIn(sIn, initialScale = 0.9f)) togetherWith
+                fadeOut(fOut) using androidx.compose.animation.SizeTransform(clip = false)
+        },
+        contentAlignment = Alignment.Center,
+        label = "bugCore",
+    ) { m -> BugCoreContent(m, style, color) }
+}
+
+@Composable
+private fun BugCoreContent(match: Match, style: TextStyle, color: Color) {
     when {
         match.abandonedScore != null -> Text(Format.score(match).orEmpty(), style = style, color = color)
         match.state == MatchState.Postponed -> Text("P${Format.DASH}P", style = style, color = color)
@@ -308,7 +365,7 @@ private fun BugCore(match: Match, style: TextStyle, color: Color) {
  * `onClick = { nav.openMatch(match.id) }`).
  */
 @Composable
-fun ScoreBugMini(match: Match, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+fun ScoreBugMini(match: Match, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, sharedFrom: String? = null) {
     val colors = PlTheme.colors
     val click = if (onClick != null) {
         Modifier.clickable(onClickLabel = "Open match", role = Role.Button, onClick = onClick)
@@ -326,7 +383,7 @@ fun ScoreBugMini(match: Match, modifier: Modifier = Modifier, onClick: (() -> Un
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            ClubCrest(match.home.club, 16.dp, plate = CrestPlate.Club, clickable = false, contentDescription = null)
+            ClubCrest(match.home.club, 16.dp, plate = CrestPlate.Club, clickable = false, contentDescription = null, sharedKey = SharedKeys.matchCrest(match.id, true, sharedFrom))
             Text(match.home.club.abbr, style = PlType.scoreXS, color = colors.onInk)
             if (match.state == MatchState.Live) LiveDot(size = 6.dp, pulse = !match.suspended)
             val core = when {
@@ -336,9 +393,12 @@ fun ScoreBugMini(match: Match, modifier: Modifier = Modifier, onClick: (() -> Un
                 else -> BugText.time(match)
             }
             // An abandoned score is not a result: greyed, as in the ScoreBlock.
-            Text(core, style = PlType.scoreXS, color = if (match.abandoned) colors.onInkVariant else colors.onInk)
+            Text(
+                core, style = PlType.scoreXS, color = if (match.abandoned) colors.onInkVariant else colors.onInk,
+                modifier = Modifier.sharedScoreBug(SharedKeys.scoreBug(match.id, sharedFrom)),
+            )
             Text(match.away.club.abbr, style = PlType.scoreXS, color = colors.onInk)
-            ClubCrest(match.away.club, 16.dp, plate = CrestPlate.Club, clickable = false, contentDescription = null)
+            ClubCrest(match.away.club, 16.dp, plate = CrestPlate.Club, clickable = false, contentDescription = null, sharedKey = SharedKeys.matchCrest(match.id, false, sharedFrom))
         }
     }
 }

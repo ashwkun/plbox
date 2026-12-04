@@ -2,6 +2,14 @@ package com.plbox.app.ui.matches
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -89,8 +98,10 @@ fun MatchesScreen(matchweek: Int?) {
 
     val start = (matchweek ?: shellWeek ?: 1).coerceIn(1, LeagueRules.MATCHWEEKS)
     val pager = rememberPagerState(initialPage = start - 1) { LeagueRules.MATCHWEEKS }
-    val lists = remember { HashMap<Int, LazyListState>() }
-    val opened = remember { HashSet<Int>() }
+    // Per-round scroll positions and the rounds already opened live in the view-model, so coming back from a
+    // match restores where the list was (and never replays the opening scroll or the entrance).
+    val lists = vm.lists
+    val opened = vm.opened
     val current = pager.currentPage + 1
     val list = lists.getOrPut(current) { LazyListState() }
     val scroll = rememberRootScroll(list)
@@ -124,7 +135,10 @@ fun MatchesScreen(matchweek: Int?) {
         }
     }
 
-    val now by produceState(AppClock.now()) {
+    // Re-read at once when a replay scene moves the clock.
+    val epoch by com.plbox.app.ui.Reload.epoch.collectAsState()
+    val now by produceState(AppClock.now(), epoch) {
+        value = AppClock.now()
         while (true) {
             delay(30_000)
             value = AppClock.now()
@@ -149,6 +163,21 @@ fun MatchesScreen(matchweek: Int?) {
     RootScaffold(
         scroll = scroll,
         title = Format.matchweek(current),
+        titleContent = {
+            // The matchweek rolls vertically as the pager settles on another round (up for later, down for earlier).
+            val spatial = PlTheme.motion.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+            val enterFade = PlTheme.motion.defaultEffectsSpec<Float>()
+            val exitFade = PlTheme.motion.fastEffectsSpec<Float>()
+            AnimatedContent(
+                targetState = current,
+                transitionSpec = {
+                    val up = targetState > initialState
+                    (slideInVertically(spatial) { if (up) it else -it } + fadeIn(enterFade)) togetherWith
+                        (slideOutVertically(spatial) { if (up) -it else it } + fadeOut(exitFade))
+                },
+                label = "matchweekTitle",
+            ) { n -> Text(Format.matchweek(n)) }
+        },
         subtitle = season?.page(current)?.let { dateRange(it, zone) },
         actions = { AlertsAction() },
         banner = if (stale) ({ StaleBanner(liveLoad.updatedAt ?: seasonLoad.updatedAt) }) else null,
@@ -157,6 +186,7 @@ fun MatchesScreen(matchweek: Int?) {
         Column(Modifier.fillMaxSize().padding(top = inner.calculateTopPadding())) {
             MatchweekScrubber(
                 selected = current,
+                position = { pager.currentPage + pager.currentPageOffsetFraction },
                 stateOf = { n ->
                     when {
                         season == null -> TokenState.Future
@@ -175,35 +205,55 @@ fun MatchesScreen(matchweek: Int?) {
                 canMine = settings.followed.isNotEmpty(),
                 modifier = Modifier.padding(horizontal = Space.screen).padding(bottom = Space.xs),
             )
-            HorizontalPager(
-                state = pager,
-                key = { it + 1 },
-                beyondViewportPageCount = 1,
-                modifier = Modifier.fillMaxSize().testTag("matches-pager"),
-            ) { index ->
-                val n = index + 1
-                val pageLive = live?.takeIf { it.round == n }
-                val view = remember(season, pageLive, settings.followed, filter) {
-                    season?.let { PageView.of(it.page(n), pageLive?.matches.orEmpty(), settings.followed, filter, zone) }
+            com.plbox.app.ui.components.PlPullToRefresh(
+                refreshing = liveLoad.refreshing || seasonLoad.refreshing || highlightsLoad.refreshing,
+                onRefresh = { vm.refresh() },
+            ) {
+                HorizontalPager(
+                    state = pager,
+                    key = { it + 1 },
+                    beyondViewportPageCount = 1,
+                    modifier = Modifier.fillMaxSize().testTag("matches-pager"),
+                ) { index ->
+                    val n = index + 1
+                    val pageLive = live?.takeIf { it.round == n }
+                    val view = remember(season, pageLive, settings.followed, filter) {
+                        season?.let { PageView.of(it.page(n), pageLive?.matches.orEmpty(), settings.followed, filter, zone) }
+                    }
+                    val mineNext = remember(season, settings.followed, settings.main, n) {
+                        season?.let { s -> nextForMine(s, n, settings.followed, settings.main) }
+                    }
+                    val active by remember(index) {
+                        androidx.compose.runtime.derivedStateOf {
+                            if (!pager.isScrollInProgress) pager.settledPage == index
+                            else kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - index) < 1f
+                        }
+                    }
+                    androidx.compose.runtime.CompositionLocalProvider(com.plbox.app.ui.components.LocalPageActive provides active) {
+                    RoundPageList(
+                        view = view,
+                        error = seasonLoad.error,
+                        onRetry = vm::refresh,
+                        live = pageLive,
+                        highlights = highlights,
+                        filter = filter,
+                        state = lists.getOrPut(n) { LazyListState() },
+                        contentPadding = PaddingValues(bottom = inner.calculateBottomPadding()),
+                        now = now,
+                        mineNext = mineNext,
+                        onGoTo = { r -> scope.launch { if (reduced) pager.scrollToPage(r - 1) else pager.animateScrollToPage(r - 1) } },
+                        onShowAll = { filter = MatchFilter.All },
+                        onOpened = { opened += n },
+                        opened = n in opened,
+                    )
+                    }
                 }
-                val mineNext = remember(season, settings.followed, settings.main, n) {
-                    season?.let { s -> nextForMine(s, n, settings.followed, settings.main) }
-                }
-                RoundPageList(
-                    view = view,
-                    error = seasonLoad.error,
-                    onRetry = vm::refresh,
-                    live = pageLive,
-                    highlights = highlights,
-                    filter = filter,
-                    state = lists.getOrPut(n) { LazyListState() },
-                    contentPadding = PaddingValues(bottom = inner.calculateBottomPadding()),
-                    now = now,
-                    mineNext = mineNext,
-                    onGoTo = { r -> scope.launch { if (reduced) pager.scrollToPage(r - 1) else pager.animateScrollToPage(r - 1) } },
-                    onShowAll = { filter = MatchFilter.All },
-                    onOpened = { opened += n },
-                    opened = n in opened,
+                // A 12 dp fade under the filter row, so rows scroll out of sight instead of being cut.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(12.dp)
+                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(PlTheme.colors.surface, PlTheme.colors.surface.copy(alpha = 0f)))),
                 )
             }
         }
@@ -235,63 +285,26 @@ private fun nextForMine(s: SeasonRounds, n: Int, followed: Set<String>, main: St
 }
 
 /**
- * The filter (design.md 3.2): a connected ButtonGroup "All" | "My clubs" | "Live 3". "Live" exists only while a
- * match of the page is live; "My clubs" is disabled with a tooltip until a club is followed.
+ * The filter (design.md 3.2): the shared SegmentedButtonRow "All" | "My clubs" | "Live 3". "Live" exists only while
+ * a match of the page is live; "My clubs" is disabled with a tooltip until a club is followed.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FilterRow(filter: MatchFilter, onFilter: (MatchFilter) -> Unit, live: Int, canMine: Boolean, modifier: Modifier = Modifier) {
     val colors = PlTheme.colors
-    val toggles = ToggleButtonDefaults.colors(
-        containerColor = colors.well,
-        contentColor = colors.onSurface,
-        checkedContainerColor = colors.ink,
-        checkedContentColor = colors.onInk,
-        disabledContainerColor = colors.well,
-        disabledContentColor = colors.onSurfaceVariant.copy(alpha = 0.6f),
-    )
-    val options = buildList {
-        add(MatchFilter.All)
-        add(MatchFilter.Mine)
-        if (live > 0) add(MatchFilter.Live)
-    }
-    Row(modifier.fillMaxWidth().testTag("matches-filter"), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-        options.forEachIndexed { i, f ->
-            val shapes = when (i) {
-                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-            }
-            val button: @Composable () -> Unit = {
-                ToggleButton(
-                    checked = filter == f,
-                    onCheckedChange = { onFilter(f) },
-                    enabled = f != MatchFilter.Mine || canMine,
-                    shapes = shapes,
-                    colors = toggles,
-                    modifier = Modifier.height(40.dp).testTag("filter-${f.name.lowercase()}"),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                ) {
-                    when (f) {
-                        MatchFilter.All -> Text("All", style = PlTheme.typography.labelLarge)
-                        MatchFilter.Mine -> Text("My clubs", style = PlTheme.typography.labelLarge)
-                        MatchFilter.Live -> {
-                            LiveDot(size = 6.dp, pulse = false, color = if (filter == f) colors.onInk else colors.live)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Live $live", style = PlTheme.typography.labelLarge)
-                        }
-                    }
+    val options = listOf(MatchFilter.All, MatchFilter.Mine, MatchFilter.Live)
+    com.plbox.app.ui.components.SegmentedButtonRow(
+        segments = options.map { f ->
+            when (f) {
+                MatchFilter.All -> com.plbox.app.ui.components.Segment("All", "filter-all")
+                MatchFilter.Mine -> com.plbox.app.ui.components.Segment("My clubs", "filter-mine", enabled = canMine, disabledHint = "Follow a club in Alerts")
+                // "Live" grows in when a match of the page kicks off and shrinks away at the last whistle.
+                MatchFilter.Live -> com.plbox.app.ui.components.Segment(if (live > 0) "Live $live" else "Live", "filter-live", visible = live > 0) { on ->
+                    LiveDot(size = 6.dp, pulse = false, color = if (on) colors.onInk else colors.live)
                 }
             }
-            if (f == MatchFilter.Mine && !canMine) {
-                TooltipBox(
-                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                    tooltip = { PlainTooltip { Text("Follow a club in Alerts") } },
-                    state = rememberTooltipState(),
-                ) { button() }
-            } else {
-                button()
-            }
-        }
-    }
+        },
+        selected = options.indexOf(filter).coerceAtLeast(0),
+        onSelect = { onFilter(options[it]) },
+        modifier = modifier.testTag("matches-filter"),
+    )
 }

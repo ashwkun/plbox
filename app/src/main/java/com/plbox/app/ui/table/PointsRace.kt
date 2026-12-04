@@ -108,7 +108,7 @@ fun PointsRaceCard(race: Race?, clubs: List<Club>, defaults: List<String>, modif
         ) {
             items(clubs, key = { it.id }) { club ->
                 val on = club.id in highlights
-                FilterChip(
+                com.plbox.app.ui.components.PlFilterChip(
                     selected = on,
                     onClick = {
                         if (on) {
@@ -118,25 +118,8 @@ fun PointsRaceCard(race: Race?, clubs: List<Club>, defaults: List<String>, modif
                             highlights.add(club.id)
                         }
                     },
-                    label = { Text(club.abbr, style = PlTheme.typography.labelLarge) },
-                    leadingIcon = {
-                        // On the ink of a selected chip the crest sits on its light plate (dark badges stay visible).
-                        CompositionLocalProvider(LocalBackdrop provides if (on) Backdrop.Colour else Backdrop.Neutral) {
-                            ClubCrest(club, 18.dp, clickable = false, contentDescription = null)
-                        }
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = colors.card,
-                        labelColor = colors.onSurface,
-                        selectedContainerColor = colors.ink,
-                        selectedLabelColor = colors.onInk,
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = on,
-                        borderColor = colors.outlineVariant,
-                        selectedBorderColor = colors.ink,
-                    ),
+                    label = club.abbr,
+                    leading = { ClubCrest(club, 18.dp, clickable = false, contentDescription = null) },
                     modifier = Modifier.semantics { contentDescription = "${club.name}, ${if (on) "highlighted" else "not highlighted"}" },
                 )
             }

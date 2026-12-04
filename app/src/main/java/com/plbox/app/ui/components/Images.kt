@@ -40,10 +40,15 @@ fun rememberImage(
 ): AsyncImagePainter {
     val context = LocalPlatformContext.current
     val request = remember(url, widthPx, heightPx, crossfadeMs) {
+        // One memory-cache key per url and size, used as the placeholder key too: a destination (a crest landing in
+        // a header, a photo in the reader) draws the source's bitmap from its first frame, so a shared element never
+        // flies empty (A7).
+        val cacheKey = url?.let { coil3.memory.MemoryCache.Key("$it#${widthPx}x$heightPx") }
         ImageRequest.Builder(context)
             .data(url)
             .size(widthPx, heightPx)
             .crossfade(crossfadeMs)
+            .apply { if (cacheKey != null) memoryCacheKey(cacheKey).placeholderMemoryCacheKey(cacheKey) }
             .build()
     }
     return rememberAsyncImagePainter(request, filterQuality = filterQuality)

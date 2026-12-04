@@ -4,6 +4,7 @@ import com.plbox.app.data.FplBoot
 import com.plbox.app.data.FplFixture
 import com.plbox.app.data.FplPlayer
 import com.plbox.app.data.TaggedItem
+import com.plbox.app.data.isDeparture
 import com.plbox.app.data.pl.EventsDto
 import com.plbox.app.data.pl.LeagueMappers
 import com.plbox.app.data.pl.MatchDto
@@ -150,4 +151,48 @@ class TodayFactsTest {
         // S7 reading: the filled Report first, though it is dated before the 7-day window.
         assertEquals(listOf(4771167L), TodayFacts.matchReading(listOf(report, blog, news), ft, null, listOf(TodayFacts.Kind.Report, TodayFacts.Kind.Reaction)).map { it.item.id })
     }
+
+    @Test fun `the goal meaning uses the notification's phrase`() {
+        val m = match("live1").copy(state = MatchState.Live)
+        val spurs = m.home.club.id
+        val fulham = m.away.club.id
+        val a = PersonName("Omar", "Marmoush", "Omar Marmoush")
+        // 1–0 → 2–0: the goal notification's "extend the lead".
+        val two = listOf(goal("1", spurs, Half.First, 23, a), goal("1", spurs, Half.Second, 67, a))
+        assertEquals("Spurs extend the lead · 67'", TodayFacts.latestMoment(m, two, emptyList())!!.text)
+        assertEquals(com.plbox.app.live.AlertCopy.phrase("Spurs", 1 to 0, 2 to 0, late = false) + " · 67'", TodayFacts.latestMoment(m, two, emptyList())!!.text)
+        // 1–1 → 2–1 at 88': "go ahead late".
+        val late = listOf(goal("1", spurs, Half.First, 23, a), goal("9", fulham, Half.Second, 60, PersonName("Rodrigo", "Muniz", "Rodrigo Muniz")), goal("1", spurs, Half.Second, 88, a))
+        assertEquals("Spurs go ahead late · 88'", TodayFacts.latestMoment(m, late, emptyList())!!.text)
+        assertEquals(com.plbox.app.live.AlertCopy.phrase("Spurs", 1 to 1, 2 to 1, late = true) + " · 88'", TodayFacts.latestMoment(m, late, emptyList())!!.text)
+    }
+
+    @Test fun `departed players are never listed as out`() {
+        val nelson = player(10, "Nelson", "u", news = "has departed the club as a free agent.")
+        assertEquals(false, TodayFacts.absent(nelson))
+        assertEquals(true, com.plbox.app.data.Fpl.isDeparture("has departed the club as a free agent."))
+        // "not included in squad." is real news and still shows (A.1).
+        assertEquals(true, TodayFacts.absent(player(11, "Richarlison", "u", news = "Not included in squad.")))
+        val boot = FplBoot(listOf(nelson, player(12, "Saka", "i", 0, minutes = 800)), currentEvent = 13)
+        assertEquals("Out: Saka", TodayFacts.teamNewsLine(TodayFacts.teamNews(boot, "6", 14), ban = false))
+    }
+
+    @Test fun `team news names use the PL surname and most minutes first`() {
+        val vdv = FplPlayer(5, "p5", "6", "Van de Ven", "a", null, "", null, 0, 4, 0, 1100, first = "Micky", second = "van de Ven")
+        val boot = FplBoot(
+            listOf(
+                player(1, "Odobert", "i", 0, minutes = 100), player(2, "Sávio", "i", 0, minutes = 300), player(3, "Xavi", "i", 0, minutes = 200),
+                player(4, "Solanke", "i", 0, minutes = 600), vdv,
+            ),
+            currentEvent = 13,
+        )
+        val n = TodayFacts.teamNews(boot, "6", nextMatchNumber = 14)
+        // Out by FPL minutes, most first; the particle is never capitalised mid-line.
+        assertEquals("Out: Solanke, Sávio, Xavi +1 · One booking from a ban: van de Ven", TodayFacts.teamNewsLine(n, ban = true))
+        // With the PL name known (FPL code = PL id), its brief form wins.
+        val names = mapOf("p5" to PersonName("Micky", "van de Ven", "Micky van de Ven"))
+        assertEquals("van de Ven", TodayFacts.nameOf(vdv, names))
+        assertEquals(listOf("Van de Ven is one booking from a ban"), TodayFacts.banWarnings(n, names))
+    }
+
 }

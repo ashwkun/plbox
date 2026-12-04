@@ -73,6 +73,7 @@ import com.plbox.app.ui.components.LiveDot
 import com.plbox.app.ui.components.LowerThirdPlate
 import com.plbox.app.ui.components.NewsImage
 import com.plbox.app.ui.components.PhotoScrim
+import com.plbox.app.ui.components.entrance
 import com.plbox.app.ui.components.PlIcon
 import com.plbox.app.ui.components.PlayerAvatar
 import com.plbox.app.ui.components.PlayerCutout
@@ -126,13 +127,8 @@ private fun LazyItemScope.itemMotion(index: Int, entrance: Boolean): Modifier {
         placementSpec = PlTheme.motion.defaultSpatialSpec(),
         fadeOutSpec = PlTheme.motion.fastEffectsSpec(),
     )
-    if (!entrance || reduced || index > 8) return base
-    val p by rememberReveal(delayMs = index * 45, key = "today-entrance")
-    val rise = with(androidx.compose.ui.platform.LocalDensity.current) { 24.dp.toPx() }
-    return base.graphicsLayer {
-        alpha = p
-        translationY = (1f - p) * rise
-    }
+    // The app's one entrance (components/Entrance.kt): 16 dp rise, 32 ms steps, 8 at most (≤ 600 ms in all).
+    return base.entrance(index, play = entrance)
 }
 
 internal fun LazyListScope.todayItems(sections: List<TodaySection>, cb: TodayListCallbacks) {
@@ -318,69 +314,47 @@ private fun LazyListScope.tableItems(s: TableSection, cb: TodayListCallbacks, c:
     }
 }
 
-private val PosW = 26.dp
-private val ArrowW = 26.dp
-private val PW = 24.dp
-private val GdW = 34.dp
-private val PtsW = 34.dp
-private val FormW = 76.dp
-
 @Composable
 private fun TableColumns(modifier: Modifier) {
-    val colors = PlTheme.colors
-    val style = PlTheme.typography.labelSmall
-    Row(modifier.fillMaxWidth().padding(horizontal = Space.screen + 12.dp).padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.weight(1f))
-        Text("P", style = style, color = colors.caption, modifier = Modifier.width(PW), textAlign = TextAlign.End)
-        Text("GD", style = style, color = colors.caption, modifier = Modifier.width(GdW), textAlign = TextAlign.End)
-        Text("Pts", style = style, color = colors.caption, modifier = Modifier.width(PtsW), textAlign = TextAlign.End)
-    }
+    com.plbox.app.ui.components.TableHeaderRow(modifier.padding(horizontal = Space.screen).padding(bottom = 4.dp))
 }
 
+/** One row of A / T: the shared compact table row (52 dp) — tap opens the club. */
 @Composable
 private fun TableLine(row: TableRowUi, shape: androidx.compose.ui.graphics.Shape, modifier: Modifier) {
     val colors = PlTheme.colors
     val nav = LocalNavigator.current
-    val bg = if (row.followed) colors.followTint else colors.card
-    val edge = if (row.followed) ClubColors.dataColor(row.club.palette, bg, colors.isDark) else null
-    Row(
-        modifier
+    com.plbox.app.ui.components.TableRowCompact(
+        position = "${row.position}",
+        club = row.club,
+        movement = com.plbox.app.ui.components.movementOf(row.arrow) ?: 0,
+        played = row.played,
+        goalDifference = row.gd,
+        points = row.points,
+        form = row.form.takeLast(5),
+        followed = row.followed,
+        crestKey = SharedKeys.clubCrest(row.club.id, FROM_TABLE),
+        modifier = modifier
             .padding(horizontal = Space.screen)
-            .fillMaxWidth()
-            .height(52.dp)
             .clip(shape)
-            .background(bg)
-            .drawBehind { edge?.let { drawRect(it, Offset.Zero, Size(3.dp.toPx(), size.height)) } }
             .clickable(role = Role.Button, onClickLabel = "Open club") { nav.openClub(row.club.id, from = FROM_TABLE) }
-            .testTag("club-row")
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("${row.position}", style = PlType.scoreXS, color = colors.onSurface, modifier = Modifier.width(PosW), textAlign = TextAlign.Center)
-        Arrow(row.arrow, Modifier.width(ArrowW))
-        ClubCrest(row.club, 24.dp, clickable = false, sharedKey = SharedKeys.clubCrest(row.club.id, FROM_TABLE))
-        Spacer(Modifier.width(10.dp))
-        AutoName(
-            row.club.shortName, Modifier.weight(1f), style = PlTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), min = 12.sp,
-            color = colors.onSurface,
-        )
-        Box(Modifier.width(FormW), contentAlignment = Alignment.CenterEnd) {
-            if (row.live != null) {
+            .testTag("club-row"),
+        under = row.live?.let { live ->
+            {
                 Row(
-                    Modifier.clip(CircleShape).background(colors.liveContainer).padding(horizontal = 8.dp, vertical = 3.dp),
+                    Modifier.clip(CircleShape).background(colors.liveContainer).padding(horizontal = 8.dp, vertical = 1.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     LiveDot(size = 5.dp)
                     Spacer(Modifier.width(4.dp))
-                    Text(row.live, style = PlType.score2XS, color = colors.live, maxLines = 1)
+                    Text(live, style = PlType.score2XS, color = colors.onLiveContainer, maxLines = 1)
                 }
-            } else if (row.form.isNotEmpty()) FormPills(row.form.takeLast(5), size = 12.dp)
-        }
-        Text("${row.played}", style = PlTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.width(PW), textAlign = TextAlign.End)
-        Text(Format.signed(row.gd), style = PlTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.width(GdW), textAlign = TextAlign.End)
-        com.plbox.app.ui.components.RollingNumber(row.points, PlType.scoreS, Modifier.width(PtsW).padding(start = 6.dp), color = colors.onSurface)
-    }
+            }
+        },
+    )
 }
+
+private val ArrowW = 26.dp
 
 @Composable
 private fun Arrow(arrow: String, modifier: Modifier) {
@@ -452,11 +426,16 @@ private fun LazyListScope.resultItems(s: ResultsSection, cb: TodayListCallbacks,
 private fun DayHeader(label: String, modifier: Modifier, first: Boolean) {
     Text(
         label, style = PlTheme.typography.titleSmall, color = PlTheme.colors.onSurfaceVariant,
-        modifier = modifier.fillMaxWidth().padding(start = Space.screen + 4.dp, end = Space.screen, top = if (first) 0.dp else Space.l, bottom = Space.s),
+        modifier = modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = if (first) 0.dp else Space.l, bottom = Space.s),
     )
 }
 
-/** A result row (content.md §3.2 D): FT, both sides with score and one scorer line each, bell and play glyphs. */
+/**
+ * A result row (content.md §3.2 D, A4): per side crest 24, short name, score right-aligned in one column, and one
+ * scorer line under it (bodySmall onSurfaceVariant). No per-row "FT" (the section is results); "Abandoned" after
+ * the score when it applies. Every row reserves a 32 dp trailing slot so scores line up; it holds a 32 dp well
+ * circle with a 20 dp play arrow when highlights exist. A followed club's row is tinted with a 3 dp edge bar.
+ */
 @Composable
 private fun ResultRow(row: MatchRowUi, shape: androidx.compose.ui.graphics.Shape, modifier: Modifier) {
     val colors = PlTheme.colors
@@ -468,7 +447,13 @@ private fun ResultRow(row: MatchRowUi, shape: androidx.compose.ui.graphics.Shape
     val aws = m.away.score ?: 0
     val homeFollowed = m.home.club.id in settings.followed
     val awayFollowed = m.away.club.id in settings.followed
-    val bg = if (homeFollowed || awayFollowed) colors.followTint else colors.card
+    val followed = when {
+        homeFollowed -> m.home.club
+        awayFollowed -> m.away.club
+        else -> null
+    }
+    val bg = if (followed != null) colors.followTint else colors.card
+    val edge = followed?.let { ClubColors.dataColor(it.palette, bg, colors.isDark) }
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier
@@ -477,34 +462,36 @@ private fun ResultRow(row: MatchRowUi, shape: androidx.compose.ui.graphics.Shape
             .fillMaxWidth()
             .clip(shape)
             .background(bg)
+            .drawBehind { edge?.let { drawRect(it, Offset.Zero, Size(3.dp.toPx(), size.height)) } }
             .clickable(interaction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClickLabel = "Open match") { nav.openMatch(m.id, from = FROM_RESULTS) }
             .testTag("match-row")
-            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Left rail: FT, then the bell (belled) and the highlights play medallion, so scores stay in one column.
-        Column(Modifier.width(48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (m.abandoned) "Ab" else "FT", style = PlTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-            if (row.belled) PlIcon(R.drawable.ic_notifications_active_fill, "Alerts on", size = 14.dp, tint = colors.primary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ResultSide(m.id, true, m.home.club, hs, row.homeScorers, m.home.redCards, lost = hs < aws, followed = homeFollowed)
+            ResultSide(m.id, false, m.away.club, aws, row.awayScorers, m.away.redCards, lost = aws < hs, followed = awayFollowed)
+            if (m.abandoned) Text("Abandoned", style = PlTheme.typography.labelSmall, color = colors.caption)
+        }
+        Spacer(Modifier.width(8.dp))
+        // The trailing slot is always reserved, so every row's scores sit in the same column.
+        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
             if (row.highlights != null) {
                 val playInteraction = remember { MutableInteractionSource() }
                 Box(
                     Modifier
-                        .size(40.dp)
+                        .size(32.dp)
                         .pressScale(playInteraction)
                         .clip(CircleShape)
-                        .background(colors.volt)
+                        .background(colors.well)
                         .clickable(playInteraction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClickLabel = "Watch highlights") {
                             runCatching { uri.openUri(row.highlights) }
                         },
                     contentAlignment = Alignment.Center,
-                ) { PlIcon(R.drawable.ic_play_arrow, "Highlights", size = 22.dp, tint = colors.onVolt) }
+                ) { PlIcon(R.drawable.ic_play_arrow, "Highlights", size = 20.dp, tint = colors.onSurfaceVariant) }
+            } else if (row.belled) {
+                PlIcon(R.drawable.ic_notifications_active_fill, "Alerts on", size = 14.dp, tint = colors.onSurfaceVariant)
             }
-        }
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ResultSide(m.id, true, m.home.club, hs, row.homeScorers, m.home.redCards, lost = hs < aws, followed = homeFollowed)
-            ResultSide(m.id, false, m.away.club, aws, row.awayScorers, m.away.redCards, lost = aws < hs, followed = awayFollowed)
         }
     }
 }
@@ -515,7 +502,7 @@ private fun ResultSide(
 ) {
     val colors = PlTheme.colors
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.height(24.dp), verticalAlignment = Alignment.CenterVertically) {
             ClubCrest(club, 24.dp, clickable = false, sharedKey = SharedKeys.matchCrest(matchId, home, FROM_RESULTS))
             Spacer(Modifier.width(10.dp))
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -526,12 +513,15 @@ private fun ResultSide(
                 )
                 RedCardMark(reds)
             }
-            Text("$score", style = PlType.scoreS, color = if (lost) colors.onSurfaceVariant else colors.onSurface)
+            Text(
+                "$score", style = PlType.scoreS, color = if (lost) colors.onSurfaceVariant else colors.onSurface,
+                textAlign = TextAlign.End, modifier = Modifier.width(28.dp),
+            )
         }
         if (scorers != null) {
             Text(
                 scorers, style = PlTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 34.dp, end = 24.dp),
+                modifier = Modifier.padding(start = 34.dp, end = 28.dp),
             )
         }
     }
@@ -743,23 +733,34 @@ private fun meta(n: NewsItem): String = buildList {
 private fun NewsHero(n: NewsItem, from: String, modifier: Modifier, onClick: () -> Unit) {
     val colors = PlTheme.colors
     val interaction = remember { MutableInteractionSource() }
-    Box(
-        modifier
-            .padding(horizontal = Space.screen)
-            .pressScale(interaction)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Radii.card))
-            .clickable(interaction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick),
-    ) {
-        NewsImage(n.image, Modifier.fillMaxWidth(), aspect = 16f / 10f, sharedKey = SharedKeys.newsPhoto(n.id, from), requestWidth = 960)
-        PhotoScrim(Modifier.matchParentSize())
-        if (n.kind == NewsKind.Video) {
-            Box(Modifier.align(Alignment.TopEnd).padding(16.dp).size(44.dp).clip(CircleShape).background(colors.volt), contentAlignment = Alignment.Center) {
-                PlIcon(R.drawable.ic_play_arrow, "Video", size = 26.dp, tint = colors.onVolt)
+    val base = modifier
+        .padding(horizontal = Space.screen)
+        .pressScale(interaction)
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(Radii.card))
+        .clickable(interaction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick)
+    if (n.kind == NewsKind.Video) {
+        // A video still carries its own lettering: nothing is written on it; the title goes below on the card (A9).
+        Column(base.background(colors.card)) {
+            Box {
+                NewsImage(n.image, Modifier.fillMaxWidth(), aspect = 16f / 9f, sharedKey = SharedKeys.newsPhoto(n.id, from), requestWidth = 960)
+                Box(Modifier.align(Alignment.Center).size(44.dp).clip(CircleShape).background(colors.ink), contentAlignment = Alignment.Center) {
+                    PlIcon(R.drawable.ic_play_arrow, "Video", size = 24.dp, tint = colors.volt)
+                }
+            }
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(n.title, style = PlTheme.typography.titleSmall, color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+                Text(meta(n), style = PlTheme.typography.labelSmall, color = colors.caption)
             }
         }
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
-            Text(n.title, style = PlTheme.typography.headlineSmall, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        return
+    }
+    Box(base) {
+        NewsImage(n.image, Modifier.fillMaxWidth(), aspect = 16f / 10f, sharedKey = SharedKeys.newsPhoto(n.id, from), requestWidth = 960)
+        PhotoScrim(Modifier.matchParentSize())
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
+            Text(n.title, style = PlTheme.typography.titleLarge, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(6.dp))
             Text(meta(n), style = PlTheme.typography.labelMedium, color = colors.onInkVariant)
         }
@@ -789,8 +790,8 @@ private fun NewsRow(n: NewsItem, from: String, shape: androidx.compose.ui.graphi
             Box(Modifier.width(112.dp)) {
                 NewsImage(n.image, Modifier.width(112.dp), aspect = 112f / 84f, shape = RoundedCornerShape(Radii.thumbnail), sharedKey = SharedKeys.newsPhoto(n.id, from), requestWidth = 320)
                 if (n.kind == NewsKind.Video) {
-                    Box(Modifier.align(Alignment.Center).size(32.dp).clip(CircleShape).background(colors.volt), contentAlignment = Alignment.Center) {
-                        PlIcon(R.drawable.ic_play_arrow, "Video", size = 20.dp, tint = colors.onVolt)
+                    Box(Modifier.align(Alignment.Center).size(32.dp).clip(CircleShape).background(colors.ink), contentAlignment = Alignment.Center) {
+                        PlIcon(R.drawable.ic_play_arrow, "Video", size = 20.dp, tint = colors.volt)
                     }
                 }
             }

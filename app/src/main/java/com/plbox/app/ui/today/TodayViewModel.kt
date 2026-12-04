@@ -72,6 +72,8 @@ data class TodayExtras(
     val awardSeen: Map<String, Instant>,
     val lastXi: Map<String, Lineup?>,
     val h2h: Map<String, AllTimeH2H>,
+    /** PL names of the focus clubs' squads by PL id (FPL `code`), so team news prints "van de Ven" (A.6). */
+    val names: Map<String, com.plbox.app.model.PersonName> = emptyMap(),
 )
 
 data class TodayState(
@@ -93,7 +95,7 @@ class TodayViewModel(private val app: PlboxApp) : FeedViewModel() {
     override val feeds = listOf(core, extras)
 
     /** Recomputes once a minute too, so countdowns and "for 2 minutes after a goal" lines move on their own. */
-    private val ticker = flow { while (true) { emit(AppClock.now()); delay(30_000) } }
+    private val ticker = com.plbox.app.ui.clockTicks()
 
     /**
      * Bells and mutes apply at once (row order, bell glyphs); a change of followed or main club needs a reload
@@ -179,8 +181,9 @@ class TodayViewModel(private val app: PlboxApp) : FeedViewModel() {
         }
         val events = rowMatches.map { m -> async { m.id to eventsFor(m) } }.awaitAll().toMap() +
             details.mapValues { it.value.events }
-        // The card's Now line wants the newest commentary; DETAIL carries the oldest page (replays keep theirs).
-        val commentary = if (app.replay.scene != null) emptyMap() else focus.filter { it.phase.live }.map { f ->
+        // The card's Now line wants the newest commentary; DETAIL carries the oldest page. Replays answer this call
+        // too (Replay.key maps `_sort=timestamp:desc` to the scene's recorded newest page).
+        val commentary = focus.filter { it.phase.live }.map { f ->
             async { f.match.id to sources.latestCommentary(f.match.id) }
         }.awaitAll().filter { it.second.isNotEmpty() }.toMap()
         TodayCore(settings, all, table, focus, byClub, details, periods, events, xi, commentary)
@@ -222,6 +225,7 @@ class TodayViewModel(private val app: PlboxApp) : FeedViewModel() {
         val h2h = async {
             big?.let { m -> runCatching { mapOf(m.id to league.headToHead(m.home.club.id, m.away.club.id)) }.getOrNull() }.orEmpty()
         }
+        val squads = clubs.map { id -> async { runCatching { league.names.squad(id, force) }.getOrDefault(emptyList()) } }
         val news = matchNews.awaitAll().toMap()
         val awardList = awards.await()
         TodayExtras(
@@ -235,6 +239,7 @@ class TodayViewModel(private val app: PlboxApp) : FeedViewModel() {
             awardSeen = seen(awardList),
             lastXi = lastXi.awaitAll().toMap(),
             h2h = h2h.await(),
+            names = squads.awaitAll().flatten().associate { it.ref.id to it.ref.name },
         )
     }
 

@@ -114,6 +114,20 @@ class ClubColorsTest {
         assertFalse(ClubColors.distinct(Color(club("TOT").palette.field), Color(club("FUL").palette.field)))
     }
 
+    @Test fun `Fulham away to Spurs takes its claret, never grey or white`() {
+        for ((surface, dark, fallback) in listOf(
+            Triple(lightCard, false, LightPlColors.onSurfaceVariant),
+            Triple(darkCard, true, DarkPlColors.onSurfaceVariant),
+        )) {
+            val (p, q) = ClubColors.dataPair(club("TOT").palette, club("FUL").palette, surface, dark, fallback)
+            val label = "TOT v FUL ${if (dark) "dark" else "light"}: ${hex(p)} ${hex(q)}"
+            assertEquals(label, ClubColors.adjust(Color(0xFF7A0E1E), surface, dark), q)
+            assertTrue(label, ClubColors.distinct(p, q))
+            assertTrue(label, ClubColors.chroma(q) >= ClubColors.MIN_CHROMA)
+            assertTrue(label, q != Color(0xFF919191) && q != Color.White)
+        }
+    }
+
     @Test fun `every data pair is distinct or on the fallback`() {
         for (x in Clubs.current) for (y in Clubs.current) {
             if (x.id == y.id) continue

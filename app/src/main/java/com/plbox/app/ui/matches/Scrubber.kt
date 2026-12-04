@@ -64,11 +64,26 @@ fun MatchweekScrubber(
     live: Set<Int>,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    position: (() -> Float)? = null,
 ) {
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (selected - 4).coerceAtLeast(0))
     val density = LocalDensity.current
     val reduced = rememberReducedMotion()
+    // With [position] (the pager's currentPage + currentPageOffsetFraction) the row tracks the pager continuously,
+    // so a swipe or a far tap glides the tokens with the pages instead of jumping once the page settles.
+    if (position != null) LaunchedEffect(list) {
+        androidx.compose.runtime.snapshotFlow { position() }.collect { p ->
+            val viewport = list.layoutInfo.viewportSize.width
+            if (viewport == 0) return@collect
+            val token = with(density) { SelectedWidth.roundToPx() }
+            val step = with(density) { (TokenWidth + TokenGap).roundToPx() }
+            val base = kotlin.math.floor(p).toInt().coerceIn(0, LeagueRules.MATCHWEEKS - 1)
+            val frac = (p - base).coerceIn(0f, 1f)
+            list.scrollToItem(base, -((viewport - token) / 2).coerceAtLeast(0) + (frac * step).toInt())
+        }
+    }
     LaunchedEffect(selected) {
+        if (position != null && list.layoutInfo.viewportSize.width > 0) return@LaunchedEffect
         val viewport = list.layoutInfo.viewportSize.width
         val token = with(density) { SelectedWidth.roundToPx() }
         val offset = -((viewport - token) / 2).coerceAtLeast(0)

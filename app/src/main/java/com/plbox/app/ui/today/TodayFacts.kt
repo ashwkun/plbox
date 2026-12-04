@@ -1,9 +1,12 @@
 package com.plbox.app.ui.today
 
+import com.plbox.app.data.Fpl
 import com.plbox.app.data.FplBoot
 import com.plbox.app.data.FplFixture
 import com.plbox.app.data.FplPlayer
 import com.plbox.app.data.TaggedItem
+import com.plbox.app.data.TeamNewsOrder
+import com.plbox.app.data.isDeparture
 import com.plbox.app.model.Commentary
 import com.plbox.app.model.EventKind
 import com.plbox.app.model.Half
@@ -129,13 +132,9 @@ internal object TodayFacts {
         val ours = if (key.clubId == m.home.club.id) h else a
         val theirs = if (key.clubId == m.home.club.id) a else h
         val late = key.half == Half.Second && key.minute >= 85
-        val word = when {
-            ours == theirs -> "equalise" + if (late) " late" else ""
-            ours == theirs + 1 -> "lead" + if (late) " late" else ""
-            ours > theirs -> "lead $ours${com.plbox.app.ui.Format.DASH}$theirs"
-            else -> "pull one back"
-        }
-        return Moment("${side.shortName} $word · ${key.label}", at)
+        // The goal notification's own phrase (one template per fact, A.6): "Spurs extend the lead · 67'".
+        val phrase = com.plbox.app.live.AlertCopy.phrase(side.shortName, ours - 1 to theirs, ours to theirs, late)
+        return Moment("$phrase · ${key.label}", at)
     }
 
     private val nameInText = Regex("""([\p{L}][\p{L}'’.\- ]*?) \(([^)]+)\)""")
@@ -222,12 +221,10 @@ internal object TodayFacts {
 
     // ---- Team news, BanWatch (A.1, A.2) ----------------------------------------------------------------
 
-    private val transfer = Regex("has joined|loan|permanently|left the club", RegexOption.IGNORE_CASE)
-
-    /** FPL status filter (A.1): show i, d, s, n; u only when not a transfer or loan. */
+    /** FPL status filter (A.1): show i, d, s, n; u only when the news isn't a departure (Fpl.isDeparture). */
     fun absent(p: FplPlayer): Boolean = when (p.status) {
-        "i", "d", "s", "n" -> true
-        "u" -> p.news.isNotBlank() && !transfer.containsMatchIn(p.news)
+        "i", "d", "s", "n" -> !(p.status == "n" && Fpl.isDeparture(p.news))
+        "u" -> p.news.isNotBlank() && !Fpl.isDeparture(p.news)
         else -> false
     }
 
@@ -236,30 +233,54 @@ internal object TodayFacts {
     /** The ban threshold the club's next PL match falls under: 4 (≤ 19th), 9 (≤ 32nd), 14. */
     fun warningAt(nextMatchNumber: Int): Int = when { nextMatchNumber <= 19 -> 4; nextMatchNumber <= 32 -> 9; else -> 14 }
 
+    /** The club's team news in the one order of [TeamNewsOrder]: Out → Suspended → Doubtful → One booking, by minutes. */
     fun teamNews(fpl: FplBoot, clubId: String, nextMatchNumber: Int): TeamNews {
-        val squad = fpl.players.filter { it.clubId == clubId }.sortedByDescending { it.minutes }
-        val shown = squad.filter(::absent)
         val warn = warningAt(nextMatchNumber)
+        val groups = TeamNewsOrder.groups(fpl.players.filter { it.clubId == clubId }, { p ->
+            when {
+                absent(p) && p.status == "s" -> TeamNewsOrder.Group.Suspended
+                absent(p) && p.status == "d" && (p.chance ?: 0) > 0 -> TeamNewsOrder.Group.Doubtful
+                absent(p) -> TeamNewsOrder.Group.Out
+                p.yellows == warn && p.status == "a" -> TeamNewsOrder.Group.OneBooking
+                else -> null
+            }
+        }, { it.minutes }).toMap()
         return TeamNews(
-            out = shown.filter { it.status == "i" || it.status == "n" || it.status == "u" || (it.status == "d" && (it.chance ?: 0) == 0) },
-            suspended = shown.filter { it.status == "s" },
-            doubtful = shown.filter { it.status == "d" && (it.chance ?: 0) > 0 },
-            oneFromBan = squad.filter { it.yellows == warn && it.status == "a" },
+            out = groups[TeamNewsOrder.Group.Out].orEmpty(),
+            suspended = groups[TeamNewsOrder.Group.Suspended].orEmpty(),
+            doubtful = groups[TeamNewsOrder.Group.Doubtful].orEmpty(),
+            oneFromBan = groups[TeamNewsOrder.Group.OneBooking].orEmpty(),
         )
     }
 
-    private fun names(ps: List<FplPlayer>, max: Int = 3, chance: Boolean = false): String {
-        val shown = ps.take(max).joinToString(", ") { p -> p.name + if (chance && p.chance != null) " ${p.chance}%" else "" }
+    /**
+     * The name Today prints for an FPL player: his PL name ([names], FPL `code` = PL id) in the [brief] form
+     * ("van de Ven", never FPL's web_name "Van de Ven"); without one, FPL's second name when it ends with the web
+     * name ("van de Ven"), else the web name.
+     */
+    fun nameOf(p: FplPlayer, names: Map<String, PersonName> = emptyMap()): String {
+        names[p.plId]?.let { n -> brief(n).takeIf { it.isNotBlank() }?.let { return it } }
+        val web = p.name.trim()
+        val second = p.second.trim()
+        if (second.length >= web.length && web.isNotEmpty() && second.endsWith(web, ignoreCase = true)) return second.substring(second.length - web.length)
+        return web
+    }
+
+    private fun names(ps: List<FplPlayer>, names: Map<String, PersonName>, max: Int = 3, chance: Boolean = false): String {
+        val shown = ps.take(max).joinToString(", ") { p -> nameOf(p, names) + if (chance && p.chance != null) " ${p.chance}%" else "" }
         return if (ps.size > max) "$shown +${ps.size - max}" else shown
     }
 
-    /** "Out: Sávio, Xavi, Odobert +1 · Suspended: van de Ven · Doubtful: Tel 75%" (S1 line); [ban] adds the S2 group. */
-    fun teamNewsLine(n: TeamNews, ban: Boolean, outAndSuspendedOnly: Boolean = false): String {
+    /**
+     * "Out: Sávio, Xavi, Odobert +1 · Suspended: van de Ven · Doubtful: Tel 75%" (S1 line); [ban] adds the S2 group
+     * "One booking from a ban: van de Ven". Only the line's first character is ever capitalised (A.6).
+     */
+    fun teamNewsLine(n: TeamNews, ban: Boolean, outAndSuspendedOnly: Boolean = false, names: Map<String, PersonName> = emptyMap()): String {
         val groups = buildList {
-            if (n.out.isNotEmpty()) add("Out: ${names(n.out)}")
-            if (n.suspended.isNotEmpty()) add("Suspended: ${names(n.suspended)}")
-            if (!outAndSuspendedOnly && n.doubtful.isNotEmpty()) add("Doubtful: ${names(n.doubtful, chance = true)}")
-            if (ban && !outAndSuspendedOnly && n.oneFromBan.isNotEmpty()) add("One booking from a ban: ${names(n.oneFromBan)}")
+            if (n.out.isNotEmpty()) add("Out: ${names(n.out, names)}")
+            if (n.suspended.isNotEmpty()) add("Suspended: ${names(n.suspended, names)}")
+            if (!outAndSuspendedOnly && n.doubtful.isNotEmpty()) add("Doubtful: ${names(n.doubtful, names, chance = true)}")
+            if (ban && !outAndSuspendedOnly && n.oneFromBan.isNotEmpty()) add("One booking from a ban: ${names(n.oneFromBan, names)}")
         }
         return if (groups.isEmpty()) "No reported absences" else groups.joinToString(" · ")
     }
@@ -292,7 +313,8 @@ internal object TodayFacts {
     }
 
     /** "van de Ven is one booking from a ban" for each player one caution short (S1 line 5). */
-    fun banWarnings(n: TeamNews): List<String> = n.oneFromBan.map { "${it.name} is one booking from a ban" }
+    fun banWarnings(n: TeamNews, names: Map<String, PersonName> = emptyMap()): List<String> =
+        n.oneFromBan.map { "${nameOf(it, names)} is one booking from a ban".replaceFirstChar { c -> c.uppercaseChar() } }
 
     // ---- XI changes (A.2) ---------------------------------------------------------------------------------
 

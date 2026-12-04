@@ -77,6 +77,14 @@ class Feed<T>(
         job = null
     }
 
+    /** A forced load without the refreshing flag (a replay scene change, [Reload]); counted in [Reload.pending]. */
+    fun reload() {
+        Reload.pending.incrementAndGet()
+        scope.launch {
+            try { fetch(force = true) } finally { Reload.pending.decrementAndGet() }
+        }
+    }
+
     fun refresh() {
         scope.launch {
             _state.update { it.copy(refreshing = true) }

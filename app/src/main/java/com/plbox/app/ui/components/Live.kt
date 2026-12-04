@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -43,10 +44,9 @@ import com.plbox.app.ui.theme.rememberReducedMotion
 @Composable
 fun LiveDot(modifier: Modifier = Modifier, size: Dp = 8.dp, color: Color = PlTheme.colors.live, pulse: Boolean = true) {
     val animate = pulse && !rememberReducedMotion()
-    val phase: State<Float>? = if (animate) {
-        rememberInfiniteTransition(label = "live-dot")
-            .animateFloat(0f, 1f, infiniteRepeatable(tween(PlMotion.LIVE_DOT_LOOP_MS, easing = LinearEasing), RepeatMode.Restart), label = "ring")
-    } else null
+    // One phase for every dot on screen (the shell's), so three live matches pulse together.
+    val shared = LocalLiveDotPhase.current
+    val phase: State<Float>? = if (animate) shared ?: rememberLiveDotPhase() else null
     Canvas(modifier.size(size).clearAndSetSemantics { contentDescription = "Live" }) {
         val r = this.size.minDimension / 2f
         if (phase != null) {
@@ -56,6 +56,15 @@ fun LiveDot(modifier: Modifier = Modifier, size: Dp = 8.dp, color: Color = PlThe
         drawCircle(color, radius = r)
     }
 }
+
+/** The shared live-dot phase (A23): provided once by the shell; null elsewhere (each dot then runs its own). */
+val LocalLiveDotPhase = androidx.compose.runtime.staticCompositionLocalOf<State<Float>?> { null }
+
+/** A live-dot ring phase 0 → 1 over [PlMotion.LIVE_DOT_LOOP_MS], looping. */
+@Composable
+fun rememberLiveDotPhase(): State<Float> =
+    rememberInfiniteTransition(label = "live-dot")
+        .animateFloat(0f, 1f, infiniteRepeatable(tween(PlMotion.LIVE_DOT_LOOP_MS, easing = LinearEasing), RepeatMode.Restart), label = "ring")
 
 /**
  * The live chip: a live-fill Pill with a pulsing onLive dot and the minute ("67'", "45+2'") in scoreXS onLive.
@@ -70,15 +79,31 @@ fun LiveChip(minute: String?, modifier: Modifier = Modifier, stopped: Boolean = 
             .height(24.dp)
             .clip(RoundedCornerShape(50))
             .background(colors.live)
+            .animateContentSize(PlTheme.motion.fastSpatialSpec())
             .padding(horizontal = 8.dp)
             .clearAndSetSemantics { contentDescription = if (stopped) "Play stopped" else "Live" + (minute?.let { ", $it" } ?: "") },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         LiveDot(size = 8.dp, color = colors.onLive, pulse = !stopped)
-        Text(text, style = if (stopped) PlTheme.typography.labelMedium else PlType.scoreXS, color = colors.onLive, maxLines = 1, softWrap = false)
+        // The minute rolls digit by digit ("67'" → "68'", "45+1'" → "45+2'"); words stay plain text.
+        val parts = if (stopped || minute == null) null else MINUTE.matchEntire(minute)
+        if (parts == null) {
+            Text(text, style = if (stopped) PlTheme.typography.labelMedium else PlType.scoreXS, color = colors.onLive, maxLines = 1, softWrap = false)
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RollingNumber(parts.groupValues[1].toInt(), PlType.scoreXS, color = colors.onLive)
+                if (parts.groupValues[2].isNotEmpty()) {
+                    Text("+", style = PlType.scoreXS, color = colors.onLive)
+                    RollingNumber(parts.groupValues[2].toInt(), PlType.scoreXS, color = colors.onLive)
+                }
+                Text("'", style = PlType.scoreXS, color = colors.onLive)
+            }
+        }
     }
 }
+
+private val MINUTE = Regex("""(\d+)(?:\+(\d+))?'""")
 
 /**
  * A neutral status Pill ("FT", "HT", "Postponed", "Sat 5 Dec"): chip fill on neutral surfaces, inkRaised

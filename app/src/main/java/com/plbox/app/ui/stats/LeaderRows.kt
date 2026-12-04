@@ -149,7 +149,7 @@ fun ClubLeaderRow(row: ClubRow, rankLabel: String, board: ClubBoard, best: Doubl
     ) {
         Text(rankLabel, style = PlType.scoreXS, color = colors.caption, textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
         Spacer(Modifier.width(10.dp))
-        ClubCrest(row.club, 28.dp, clickable = false, sharedFrom = from, contentDescription = null)
+        ClubCrest(row.club, 28.dp, clickable = false, sharedFrom = from, sharedKey = com.plbox.app.ui.nav.SharedKeys.clubCrest(row.club.id, from), contentDescription = null)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             AutoName(row.club.shortName, style = PlTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)

@@ -147,5 +147,5 @@ These are documented under "Rendering" in docs/conventions.md.
 - The PL API strings for abandoned and suspended matches are guessed: the mapper matches "abandon" or "suspend" in `period` or `resultType`. There is no recorded payload yet (content.md §14).
 - On a tall canvas, elevation shadows are drawn far below their element (the FAB in the gallery). That is the harness, not the app.
 - On dark neutral surfaces, crests larger than 40 dp have no plate, as the spec says. Spurs, Newcastle and Fulham are then nearly invisible; the spec only uses them on colour or ink.
-- A replay scene answers only the calls it recorded. For example, the Club page's next match shows today's real fixture.
+- A replay scene answers its own calls as they were at that moment; everything else comes from the shared `common` snapshot recorded after full time on 4 Dec 2026. For example, the Club page's next match, FPL and the leaderboards read as after the match in every scene.
 - README no longer mentions ESPN.

@@ -107,8 +107,10 @@ fun NewsScreen() {
     val videos by vm.videos.state.collectAsStateWithLifecycle()
     val matches by vm.matches.state.collectAsStateWithLifecycle()
 
-    val stories = rememberStorySheetState()
-    val open = stories.opener()
+    // The shell's sheet (over the bottom bar, inside the shared-transition layout); a local one outside the shell.
+    val shellStories = LocalStories.current
+    val stories = shellStories ?: rememberStorySheetState()
+    val open = stories.opener(FROM_NEWS)
     val scroll = rememberRootScroll()
     OnReselect(Tab.News) { scroll.toTop() }
 
@@ -179,8 +181,11 @@ fun NewsScreen() {
             }
         }
     }
-    StorySheetHost(stories)
+    if (shellStories == null) StorySheetHost(stories)
 }
+
+/** Shared-element origin of News list photos (A26). */
+internal const val FROM_NEWS = "news"
 
 /** Latest | followed clubs (crest 20 + short name) | Video, single select; the selected chip is kept in view. */
 @Composable
@@ -202,25 +207,16 @@ private fun Filters(selected: NewsFilter, followed: List<String>, onSelect: (New
     ) {
         items(all, key = { it.key }) { f ->
             val club = (f as? NewsFilter.Club)?.let { Clubs.get(it.id) }
-            FilterChip(
+            com.plbox.app.ui.components.PlFilterChip(
                 selected = f == selected,
                 onClick = { onSelect(f) },
-                label = {
-                    Text(
-                        when (f) {
-                            NewsFilter.Latest -> "Latest"
-                            NewsFilter.Video -> "Video"
-                            is NewsFilter.Club -> club!!.shortName
-                        },
-                    )
+                label = when (f) {
+                    NewsFilter.Latest -> "Latest"
+                    NewsFilter.Video -> "Video"
+                    is NewsFilter.Club -> club!!.shortName
                 },
-                leadingIcon = club?.let { c -> { ClubCrest(c, 20.dp, clickable = false, contentDescription = null) } },
-                modifier = Modifier.height(32.dp).testTag("news-filter-${f.key}"),
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = colors.surface,
-                    selectedContainerColor = colors.primaryContainer,
-                    selectedLabelColor = colors.onPrimaryContainer,
-                ),
+                leading = club?.let { c -> { ClubCrest(c, 20.dp, clickable = false, contentDescription = null, sharedKey = null) } },
+                modifier = Modifier.testTag("news-filter-${f.key}"),
             )
         }
     }
@@ -281,7 +277,7 @@ private fun LazyListScope.slotsSection(
     }
 }
 
-/** The Video strip (design.md 3.9): a HorizontalMultiBrowseCarousel, preferred item width 280, height 158. */
+/** The Video strip (design.md 3.9): a HorizontalMultiBrowseCarousel, preferred item width 280: still, then title. */
 @Composable
 private fun VideoStrip(videos: List<Story>, onOpen: (Story) -> Unit, modifier: Modifier) {
     Column(modifier.fillMaxWidth()) {
@@ -292,13 +288,16 @@ private fun VideoStrip(videos: List<Story>, onOpen: (Story) -> Unit, modifier: M
             preferredItemWidth = NewsSpec.tileW,
             itemSpacing = Space.carouselGap,
             contentPadding = PaddingValues(horizontal = Space.screen),
-            modifier = Modifier.fillMaxWidth().height(NewsSpec.tileH),
+            modifier = Modifier.fillMaxWidth().height(NewsSpec.tileH + VIDEO_CAPTION),
         ) { i ->
             VideoTile(videos[i], onOpen, Modifier.maskClip(RoundedCornerShape(Radii.card)), drawInfo = carouselItemDrawInfo)
         }
         Spacer(Modifier.height(Space.s))
     }
 }
+
+/** The title (2 lines of titleSmall) and running time under a video still. */
+private val VIDEO_CAPTION = 80.dp
 
 /** Skeleton (design.md 3.9): the hero and five rows. */
 private fun LazyListScope.listSkeleton() {

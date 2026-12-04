@@ -14,6 +14,13 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -173,6 +180,9 @@ fun AppShell(
     val motion = MaterialTheme.motionScheme
     val skeleton = rememberSkeletonPhase()
     val stories = rememberStorySheetState()
+    val motionScale by com.plbox.app.ui.theme.rememberMotionScale()
+    val liveDot = com.plbox.app.ui.components.rememberLiveDotPhase()
+    val goalHaptics = remember { com.plbox.app.ui.components.GoalHaptics() }
 
     CompositionLocalProvider(
         LocalNavigator provides navigator,
@@ -182,7 +192,11 @@ fun AppShell(
         LocalShellData provides shell,
         LocalShellRefresh provides shellVm::refresh,
         LocalSkeletonPhase provides skeleton,
+        com.plbox.app.ui.theme.LocalMotionScale provides motionScale,
+        com.plbox.app.ui.components.LocalLiveDotPhase provides liveDot,
+        com.plbox.app.ui.components.LocalGoalHaptics provides goalHaptics,
         LocalStories provides stories,
+        com.plbox.app.ui.components.LocalPhotoInSheet provides stories::showsPhoto,
         // Screens draw straight on the shell's surface (no M3 Surface per screen), so default text to onSurface.
         LocalContentColor provides colors.onSurface,
     ) {
@@ -195,8 +209,8 @@ fun AppShell(
                         modifier = Modifier.fillMaxSize(),
                         enterTransition = { enter(motion) },
                         exitTransition = { exit(motion) },
-                        popEnterTransition = { enter(motion) },
-                        popExitTransition = { exit(motion) },
+                        popEnterTransition = { popEnter(motion) },
+                        popExitTransition = { popExit(motion) },
                     ) {
                         root<TodayRoute>(barPadding) { TodayScreen() }
                         root<MatchesRoute>(barPadding) { MatchesScreen(matchweek = it.toRoute<MatchesRoute>().mw) }
@@ -252,25 +266,66 @@ private inline fun <reified T : Any> NavGraphBuilder.root(
     ) { content(e) }
 }
 
+@OptIn(androidx.compose.animation.ExperimentalAnimationApi::class)
 private inline fun <reified T : Any> NavGraphBuilder.detail(noinline content: @Composable (NavBackStackEntry) -> Unit) =
     composable<T> { e ->
         val statusBar = remember { StatusBarRequest() }
         StatusBarHost(statusBar)
-        CompositionLocalProvider(LocalNavAnimatedScope provides this, LocalStatusBarRequest provides statusBar) { content(e) }
+        // Leaving (pop or predictive back), the page becomes a card: its corners round as it shrinks (A6).
+        val corner = transition.animateDp(
+            transitionSpec = { MaterialTheme.motionScheme.defaultSpatialSpec() },
+            label = "popCorner",
+        ) { if (it == androidx.compose.animation.EnterExitState.PostExit) POP_CORNER else 0.dp }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val r = corner.value
+                    if (r > 0.dp) {
+                        clip = true
+                        shape = RoundedCornerShape(r)
+                    }
+                },
+        ) {
+            CompositionLocalProvider(LocalNavAnimatedScope provides this@composable, LocalStatusBarRequest provides statusBar) { content(e) }
+        }
     }
 
+/** The corner a detail page grows as it is popped. */
+private val POP_CORNER = 28.dp
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabSwitch(): Boolean =
+    initialState.destination.tab() != null && targetState.destination.tab() != null
+
+/** Tab ↔ tab is a true fade-through: the old root is gone (90 ms) before the new one fades in and scales up. */
+private val fadeThroughIn: EnterTransition =
+    fadeIn(tween(210, delayMillis = 90, easing = LinearOutSlowInEasing)) +
+        scaleIn(tween(210, delayMillis = 90, easing = LinearOutSlowInEasing), initialScale = 0.92f)
+private val fadeThroughOut: ExitTransition = fadeOut(tween(90, easing = FastOutLinearInEasing))
+
 /**
- * Fade-through between tab roots (fast fade out; fade in and scale up from 92 % on the spatial spring); a plain
- * fade on push and pop, with the shared elements carrying the motion. All specs come from the MotionScheme.
+ * Push (A6): the new page fades in and grows from 94 %; the covered page recedes to 96 % and fades a beat later,
+ * so no frame shows both at partial alpha without scale. Shared elements fly on top in the SharedTransitionLayout.
  */
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.enter(m: MotionScheme): EnterTransition =
-    if (initialState.destination.tab() != null && targetState.destination.tab() != null) {
-        fadeIn(m.defaultEffectsSpec()) + scaleIn(m.defaultSpatialSpec(), initialScale = 0.92f)
-    } else fadeIn(m.defaultEffectsSpec())
+    if (tabSwitch()) fadeThroughIn
+    else fadeIn(m.defaultEffectsSpec()) + scaleIn(m.defaultSpatialSpec(), initialScale = 0.94f)
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.exit(m: MotionScheme): ExitTransition =
-    if (initialState.destination.tab() != null && targetState.destination.tab() != null) fadeOut(m.fastEffectsSpec())
-    else fadeOut(m.defaultEffectsSpec())
+    if (tabSwitch()) fadeThroughOut
+    else scaleOut(m.defaultSpatialSpec(), targetScale = 0.96f) + fadeOut(tween(150, delayMillis = 60))
+
+/**
+ * Pop and predictive back (A6): the page underneath comes forward from 96 %; the leaving page shrinks to 90 % as a
+ * rounded card ([detail]) and fades, so a back gesture scrubs a card over the previous screen.
+ */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.popEnter(m: MotionScheme): EnterTransition =
+    if (tabSwitch()) fadeThroughIn
+    else scaleIn(m.defaultSpatialSpec(), initialScale = 0.96f) + fadeIn(m.defaultEffectsSpec())
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.popExit(m: MotionScheme): ExitTransition =
+    if (tabSwitch()) fadeThroughOut
+    else scaleOut(m.defaultSpatialSpec(), targetScale = 0.9f) + fadeOut(m.fastEffectsSpec())
 
 @Composable
 private fun BottomBar(current: Tab?, settings: Settings, shell: ShellData?, onSelect: (Tab) -> Unit) {

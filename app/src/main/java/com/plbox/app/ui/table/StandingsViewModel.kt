@@ -7,6 +7,7 @@ import com.plbox.app.data.Round
 import com.plbox.app.data.Rounds
 import com.plbox.app.data.TableModes
 import com.plbox.app.data.WindowStatus
+import com.plbox.app.data.freshen
 import com.plbox.app.data.standingsAfter
 import com.plbox.app.model.AppClock
 import com.plbox.app.model.Match
@@ -82,16 +83,17 @@ class StandingsViewModel(private val app: PlboxApp) : FeedViewModel() {
     private suspend fun load(force: Boolean): Standings = coroutineScope {
         val league = app.league
         val table = async { league.table(force) }
-        val season = league.overlay(league.season.all())
         val now = AppClock.now()
-        val window0 = TableModes.dayWindow(now, season)
-        // The window's matches fresh enough for live scores: every matchweek with a match on its date (§7.2).
-        val all = if (window0 == null) season else {
-            val weeks = TableModes.windowMatches(window0, season).map { it.matchweek }.distinct()
-            val fresh = weeks.map { w -> async { runCatching { league.matchweek(w, force) }.getOrNull().orEmpty() } }
-                .awaitAll().flatten().associateBy { it.id }
-            season.map { fresh[it.id] ?: it }
+        val season = league.season.all()
+        val window0 = TableModes.dayWindow(now, league.overlay(season))
+        // The window's matchweeks fresh (§7.2), then MATCH for every live or kicked-off unfinished match: the round
+        // list lags MATCH, and the overlay keeps whichever copy is furthest on, so live chips and AsItStands agree
+        // with the score in the match centre.
+        if (window0 != null) {
+            TableModes.windowMatches(window0, season).map { it.matchweek }.distinct()
+                .map { w -> async { runCatching { league.matchweek(w, force) }.getOrNull() } }.awaitAll()
         }
+        val all = league.freshen(season, force, now)
         val official = table.await().let { it.copy(rows = TableModes.rank(it.rows)) }
         val rounds = Rounds.build(all)
         val window = TableModes.dayWindow(now, all)
@@ -111,15 +113,20 @@ class StandingsViewModel(private val app: PlboxApp) : FeedViewModel() {
             roundStart = start?.first,
             roundStartAt = start?.second,
             playing = playing,
-            seasonStart = season.minOfOrNull { it.kickoff },
+            seasonStart = all.minOfOrNull { it.kickoff },
         )
     }
 
     /** Open the time machine on the table after matchweek [n] (clamped to 1…[latest]). */
-    fun openMachine(n: Int, latest: Int) {
+    /**
+     * Opens (or steps) the time machine on matchweek [n]. [seed] (the official table) is shown at once when [n] is
+     * the latest matchweek, so opening never blanks the rows while MW_STANDINGS loads.
+     */
+    fun openMachine(n: Int, latest: Int, seed: Table? = null) {
         val target = n.coerceIn(1, latest.coerceAtLeast(1))
         val held = _machine.value
-        _machine.value = Machine(target, latest, held?.table, held?.previous, loading = true)
+        val seeded = seed?.takeIf { target == latest }?.let { it.copy(rows = TableModes.rank(it.rows)) }
+        _machine.value = Machine(target, latest, seeded ?: held?.table, held?.previous, loading = true)
         machineJob?.cancel()
         machineJob = viewModelScope.launch {
             val league = app.league

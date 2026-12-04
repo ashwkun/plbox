@@ -11,6 +11,8 @@ import com.plbox.app.model.StandingRow
 import com.plbox.app.model.Table
 import com.plbox.app.ui.Format
 import com.plbox.app.ui.today.TodayRules.Sec
+import com.plbox.app.data.TableModes
+import com.plbox.app.data.frame
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -145,7 +147,7 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
                 Sec.A -> aSection?.let { sections += it }
                 Sec.D -> results(shown, first)?.let { sections += it; shown += it.groups.flatMap { g -> g.rows.map { r -> r.match.id } } }
                 Sec.C -> coming(first, full.firstOrNull(), window, shown)?.let { sections += it }
-                Sec.T -> if (aSection == null) tableSnapshot(first, mainFocus, window)?.let { sections += it }
+                Sec.T -> if (aSection == null) tableSnapshot(mainFocus)?.let { sections += it }
                 Sec.N -> if (!noFollow) clubNews(first, mainFocus)?.let { sections += it }
                 Sec.M -> matchReading(first, full.firstOrNull())?.let { sections += it }
                 Sec.W -> if (!noFollow && first == Phase.S0 && !closeSeason) squadWatch()?.let { sections += it }
@@ -204,7 +206,7 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
      * both panels (no lone opponent cut-out over an empty panel). The no-club hero shows whichever side scored.
      */
     private fun liveScorers(ev: List<MatchEvent>, homeId: String, awayId: String, club: String?): Pair<KeyPlayer?, KeyPlayer?> {
-        if (club != null && latestScorer(ev, club) == null) return null to null
+        if (club != null) return (if (club == homeId) latestScorer(ev, homeId) else null) to (if (club == awayId) latestScorer(ev, awayId) else null)
         return latestScorer(ev, homeId) to latestScorer(ev, awayId)
     }
 
@@ -227,8 +229,10 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
         var aLine = posLine(rowOf[away.id])
         var hForm = formOf(home.id)
         var aForm = formOf(away.id)
-        var hPlayer: KeyPlayer? = topScorer(home.id)
-        var aPlayer: KeyPlayer? = topScorer(away.id)
+        // Key-player zones show the followed side only (§3.4): the opponent's zone is always empty on a followed
+        // club's card. The no-club hero keeps both sides.
+        var hPlayer: KeyPlayer? = if (club == null || club == home.id) topScorer(home.id) else null
+        var aPlayer: KeyPlayer? = if (club == null || club == away.id) topScorer(away.id) else null
         var highlights: HighlightsUi? = null
         var added: String? = null
         val fpl = e?.fpl
@@ -237,14 +241,15 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
         fun clubLines(includeBan: Boolean) {
             if (club == null || us == null || them == null) return
             if (fpl != null) {
+                val names = e?.names.orEmpty()
                 val ours = TodayFacts.teamNews(fpl, club, matchNo)
-                lines += FactLine(LineKind.TeamNews, (if (p == Phase.S2 || p == Phase.S3) "${us.shortName}: " else "") + TodayFacts.teamNewsLine(ours, ban = includeBan))
+                lines += FactLine(LineKind.TeamNews, (if (p == Phase.S2 || p == Phase.S3) "${us.shortName} · " else "") + TodayFacts.teamNewsLine(ours, ban = includeBan, names = names))
                 if (p == Phase.S2 || p == Phase.S3) {
                     val theirs = TodayFacts.teamNews(fpl, them.id, matchNo)
-                    val line = TodayFacts.teamNewsLine(theirs, ban = false, outAndSuspendedOnly = true)
-                    lines += FactLine(LineKind.TheirNews, "${them.shortName}: $line")
+                    val line = TodayFacts.teamNewsLine(theirs, ban = false, outAndSuspendedOnly = true, names = names)
+                    lines += FactLine(LineKind.TheirNews, "${them.shortName} · $line")
                 }
-                if (p == Phase.S1) TodayFacts.banWarnings(ours).forEach { lines += FactLine(LineKind.Ban, it) }
+                if (p == Phase.S1) TodayFacts.banWarnings(ours, names).forEach { lines += FactLine(LineKind.Ban, it) }
             }
         }
         fun stakes() {
@@ -280,9 +285,10 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
                 TodayFacts.topPerformer(fix, fpl, side, sheet)
             } else null
             val player = perf?.let { performerPlate(it, fix, ev, m) } ?: side?.let { mostGoals(ev, it) }
-            // The other panel: that side's scorer with most goals, surname only (its scorer line has the minutes).
+            // The other panel: on the no-club hero that side's scorer with most goals, surname only (its scorer
+            // line has the minutes); a followed club's card never shows the opponent's player.
             val other = side?.let { if (it == home.id) away.id else home.id }
-            val otherPlayer = other?.let { mostGoals(ev, it) }
+            val otherPlayer = if (club == null) other?.let { mostGoals(ev, it) } else null
             hPlayer = if (side == home.id) player else otherPlayer
             aPlayer = if (side == away.id) player else otherPlayer
             if (club != null) {
@@ -373,10 +379,10 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
                 val com = (c.commentary[m.id] ?: d?.commentary).orEmpty()
                 val periods = c.periods[m.id].orEmpty()
                 val now0 = TodayFacts.nowLine(m, ev, com, periods, now, late)
-                // Without a Now line (no commentary newer than the last goal yet), the momentum caption takes
-                // the strip rather than repeating a panel's scorer line; the last event is the final fallback.
+                // The strip carries the Now line (§3.4 line 3); without one, the kick-off line while Early, else the
+                // latest event. The momentum caption is never in that slot: it is its own fact line (line 5).
                 val mom = if (!early) momentum(m, d) else null
-                detail = now0 ?: (if (early) kickedOff(m, d, periods) else null) ?: mom ?: latestEvent(ev)
+                detail = now0 ?: (if (early) kickedOff(m, d, periods) else null) ?: latestEvent(ev)
                 hLine = scorerLine(m, home.id, ev); aLine = scorerLine(m, away.id, ev)
                 hForm = emptyList(); aForm = emptyList()
                 // Each panel: that side's latest scorer, surname only; both collapse in Late and close (§3.4).
@@ -387,7 +393,7 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
                     val swing = if (late && us != null && them != null) TodayRules.swing(rows, all, m, club, baseline, us.shortName, them.shortName) else null
                     (swing ?: TodayRules.asItStandsLine(ais, baseline, club))?.let { lines += FactLine(LineKind.AsItStands, it, strong = true) }
                 }
-                if (mom != null && detail != mom) lines += FactLine(LineKind.Momentum, mom)
+                if (mom != null) lines += FactLine(LineKind.Momentum, mom)
             }
             Phase.S5 -> {
                 lead = Lead.Score
@@ -427,6 +433,11 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             Phase.NotPlayed -> status = "Not played · awaiting update"
         }
 
+        // S1 and S2 (and S3 before our XI): compact panels without pills; both forms are the card's last line.
+        if ((p == Phase.S1 || p == Phase.S2 || p == Phase.S3) && (hForm.isNotEmpty() || aForm.isNotEmpty())) {
+            lines += FactLine(LineKind.Form, "Form", forms = hForm to aForm)
+            hForm = emptyList(); aForm = emptyList()
+        }
         val stripText = when {
             p.result && club != null -> listOfNotNull(
                 m.resultFor(club)?.letter?.let { "$it ${m.sideOf(club)?.score}${Format.DASH}${m.opponentOf(club).score}" },
@@ -437,7 +448,7 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             else -> "${home.shortName} v ${away.shortName} · ${TodayRules.when_(m, zone)}"
         }
         val stripPosition = club?.let { id ->
-            if (TodayRules.windowOpen(all, now, all.any { it.isLive })) TodayRules.asItStandsLine(ais, baseline, id) ?: rowOf[id]?.position?.let(Format::ordinal)
+            if (TableModes.dayWindow(now, all) != null) TodayRules.asItStandsLine(ais, baseline, id) ?: rowOf[id]?.position?.let(Format::ordinal)
             else rowOf[id]?.position?.let(Format::ordinal)
         }
         val bell = club == null && (p.preMatch || p.live)
@@ -458,10 +469,8 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             perf.bonus?.takeIf { it > 0 }?.let { append(" · FPL bonus ").append(it) }
             if (fix?.finished != true) append(" (provisional)")
         }
-        return KeyPlayer(
-            perf.plId, surnameFor(perf.plId, perf.name, ev, m),
-            value = goals.takeIf { it > 0 }?.toString(), glyph = if (goals > 0) Glyph.Ball else Glyph.None, caption = caption,
-        )
+        // Surname only on the plate: line 3 already has "Bergvall 60'" (no goal count or ball twice on one card).
+        return KeyPlayer(perf.plId, surnameFor(perf.plId, perf.name, ev, m), caption = caption)
     }
 
     /** A side's scorer with most goals (latest on a tie), surname only; own goals don't count. */
@@ -710,29 +719,29 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
         return TableSection("As it stands", "$liveCount live", null, rowsUi, asItStands = true, key = "A")
     }
 
-    private fun tableSnapshot(first: Phase?, mainFocus: Focus?, window: Boolean): TableSection? {
+    /**
+     * T (content.md §3.2, §5.2): the Table screen's mode at this moment (TableModes.frame, the one rule the Table
+     * screen uses too): inside a day window AsItStands with arrows vs Baseline, headed like the Table ("As it stands
+     * · 1 live", "Final for today"); outside it, while the main club's result is still its focus (S8 before the hold
+     * end), the current table vs that match day's Baseline ("Since Thu 3 Dec", so Spurs' arrow equals the card's
+     * TableImpact); otherwise vs RoundStart ("Since Tue 1 Dec").
+     */
+    private fun tableSnapshot(mainFocus: Focus?): TableSection? {
         if (rows.isEmpty()) return null
         val mainPos = main?.let { rowOf[it]?.position }
         val title = if (main == null || (mainPos ?: 99) <= 5) "Title race" else "Around ${Clubs.get(main).shortName}"
-        val (table, against, caption) = when {
-            window -> Triple(ais, baseline, if (all.any { it.isLive }) "As it stands" else "Today")
-            first == Phase.S8 && mainFocus?.phase == Phase.S8 -> {
-                val day = london(mainFocus.match)
-                val firstKo = all.filter { london(it) == day }.minOf { it.kickoff }
-                Triple(TodayRules.asItStands(rows, emptyList()), TodayRules.tableAt(rows, all, firstKo), "Since ${Format.shortDate(day)}")
-            }
-            else -> {
-                val (start, at) = TodayRules.roundStart(rows, all, rounds, now)
-                Triple(TodayRules.asItStands(rows, emptyList()), start, at?.let { "Since ${Format.shortDate(it, LONDON)}" })
-            }
-        }
+        val held = mainFocus?.takeIf { it.phase == Phase.S8 }?.match
+        val frame = TableModes.frame(now, all, heldResult = held)
+        val inWindow = frame.window != null
+        val table = if (inWindow) ais else TodayRules.asItStands(rows, emptyList())
+        val against = frame.referenceAt?.let { TodayRules.tableAt(rows, all, it) }
         val p = main?.let { TodayRules.pos(table, it) }
         return if (title == "Title race") {
-            val list = tableRows(table, against, 1..4, live = window)
-            TableSection(title, caption, list.firstOrNull(), list.drop(1), asItStands = window, key = "T")
+            val list = tableRows(table, against, 1..4, live = inWindow)
+            TableSection(title, frame.header, list.firstOrNull(), list.drop(1), asItStands = inWindow, key = "T")
         } else {
             val range = around(p ?: 10)
-            TableSection(title, caption, null, tableRows(table, against, range, live = window), asItStands = window, key = "T")
+            TableSection(title, frame.header, null, tableRows(table, against, range, live = inWindow), asItStands = inWindow, key = "T")
         }
     }
 
@@ -746,7 +755,7 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
         val groups = done.groupBy(::london).toSortedMap(compareByDescending { it }).map { (date, ms) ->
             // A followed club's result lands here once F has moved on to its next match: first, per Principle 2.
             val sorted = ms.sortedWith(order())
-            DayGroup(date, dayLabel(date), sorted.map { m ->
+            DayGroup(date, dayLabel(date, ms), sorted.map { m ->
                 val ev = events(m)
                 MatchRowUi(
                     m, homeScorers = scorerLine(m, m.home.club.id, ev), awayScorers = scorerLine(m, m.away.club.id, ev),
@@ -762,9 +771,17 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
         return ResultsSection(subtitle, groups)
     }
 
-    private fun dayLabel(date: LocalDate): String = when (date) {
+    /**
+     * "Today", "Yesterday", "Tomorrow", else the date. Yesterday's group reads "Last night" only in the morning and
+     * afternoon after an evening round (now before 17:00 London, every match of the group kicked off at 17:00 or
+     * later); by this evening it is "Yesterday".
+     */
+    private fun dayLabel(date: LocalDate, ms: List<Match> = emptyList()): String = when (date) {
         londonToday -> "Today"
-        londonToday.minusDays(1) -> if (now.atZone(LONDON).hour >= 17) "Last night" else "Yesterday"
+        londonToday.minusDays(1) -> {
+            val evening = ms.isNotEmpty() && ms.all { it.kickoff.atZone(LONDON).hour >= 17 }
+            if (now.atZone(LONDON).hour < 17 && evening) "Last night" else "Yesterday"
+        }
         londonToday.plusDays(1) -> "Tomorrow"
         else -> Format.dayHeader(date)
     }
@@ -896,10 +913,11 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
         val matchNo = all.count { it.involves(id) && it.isFinished } + 1
         val n = TodayFacts.teamNews(fpl, id, matchNo)
         fun upd(p: com.plbox.app.data.FplPlayer) = p.newsAdded?.let { "updated ${Format.ago(it, now, zone).lowercase()}" }
-        val list = n.suspended.map { SquadRow(it.plId, it.name, "Suspended", it.news.ifBlank { "Suspended" }, upd(it)) } +
-            n.out.map { SquadRow(it.plId, it.name, "Out", it.news.ifBlank { "Out" }, upd(it)) } +
-            n.doubtful.map { SquadRow(it.plId, it.name, "Doubtful", it.news.ifBlank { "${it.chance}% chance of playing" }, upd(it)) } +
-            n.oneFromBan.map { SquadRow(it.plId, it.name, "One booking from a ban", "${it.yellows} yellow cards", null) }
+        val names = e.names
+        val list = n.suspended.map { SquadRow(it.plId, TodayFacts.nameOf(it, names), "Suspended", it.news.ifBlank { "Suspended" }, upd(it)) } +
+            n.out.map { SquadRow(it.plId, TodayFacts.nameOf(it, names), "Out", it.news.ifBlank { "Out" }, upd(it)) } +
+            n.doubtful.map { SquadRow(it.plId, TodayFacts.nameOf(it, names), "Doubtful", it.news.ifBlank { "${it.chance}% chance of playing" }, upd(it)) } +
+            n.oneFromBan.map { SquadRow(it.plId, TodayFacts.nameOf(it, names), "One booking from a ban", "${it.yellows} yellow cards", null) }
         return SquadSection(Clubs.get(id), list)
     }
 

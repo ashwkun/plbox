@@ -27,6 +27,17 @@ W=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | cut -dx -f1)
 H=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | cut -dx -f2)
 
 link() { adb shell am start -n $ACT -a android.intent.action.VIEW -d "\"$1\"" > /dev/null; }
+# Play a replay scene (or "off") and wait until the app logs that every open screen has reloaded for it
+# (PlboxApp.replay: clock pinned, caches dropped, view-models reloaded, network quiet).
+replay() {
+  adb logcat -c
+  link "plbox://debug/replay/$1"
+  for _ in $(seq 1 80); do
+    adb logcat -d -s plbox:I 2>/dev/null | grep -q "scene ready: $1" && return 0
+    sleep 0.5
+  done
+  echo "replay: '$1' never reported ready"
+}
 dump() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 && adb pull /sdcard/ui.xml "$1" > /dev/null 2>&1; }
 shot() {
   adb exec-out screencap -p > "$OUT/$1.png"
@@ -101,15 +112,13 @@ sleep 2
 # ---- 2. Replayed match states (Spurs v Fulham, 3 Dec 2026) --------------------------------------
 link "plbox://debug/follow/6"
 for scene in $(grep -vE '^\s*(#|$)' ci/replay-scenes.txt); do
-  link "plbox://debug/replay/$scene"
-  sleep 2
+  replay "$scene"
   run_scenes ci/replay.txt "r-$scene-" ""
 done
 # One dark pass over the live state.
 adb shell cmd uimode night yes
 sleep 3
-link "plbox://debug/replay/live2"
-sleep 2
+replay live2
 run_scenes ci/replay.txt "r-live2-" "-dark"
 adb shell cmd uimode night no
 sleep 2
@@ -120,13 +129,13 @@ tabs_tour() { for t in nav-matches nav-table nav-stats nav-news nav-today; do ta
 match_tabs() { link "plbox://match/2645324"; sleep 4; for i in 1 2 3; do swipe_left; sleep 2; done; }
 goal_change() {
   # The score changes under an open match centre: before -> after a goal.
-  link "plbox://debug/replay/goal-before"; sleep 1
+  replay goal-before
   link "plbox://match/2645324"; sleep 5
   link "plbox://debug/replay/goal-after"; sleep 25
 }
 # A table row expands first; its "Open <club>" button (club-row) then opens the Club page.
 table_tour() { scroll; tap table-row; sleep 2; tap club-row; sleep 3; adb shell input keyevent KEYCODE_BACK; sleep 2; }
-link "plbox://debug/replay/live2"
+replay live2
 link "plbox://tab/today"; sleep 5
 clip open-match 12 open_and_back
 clip tabs 14 tabs_tour
@@ -137,7 +146,7 @@ clip table 12 table_tour
 # Harmless if the goal scenes aren't in this build: the replay link is then ignored.
 clip goal 34 goal_change
 adb shell input keyevent KEYCODE_BACK
-link "plbox://debug/replay/off"
+replay off
 
 # ---- 4. Notifications ---------------------------------------------------------------------------
 demo notifications -e visible true

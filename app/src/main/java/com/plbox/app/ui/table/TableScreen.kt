@@ -74,10 +74,19 @@ import com.plbox.app.app
 import com.plbox.app.data.Rounds
 import com.plbox.app.data.Split
 import com.plbox.app.data.TableModes
+import com.plbox.app.data.frame
 import com.plbox.app.model.Club
 import com.plbox.app.model.Clubs
 import com.plbox.app.ui.Format
 import com.plbox.app.ui.components.ClubCrest
+import com.plbox.app.ui.components.Segment
+import com.plbox.app.ui.components.SegmentedButtonRow
+import com.plbox.app.ui.components.TableHeaderRow
+import com.plbox.app.ui.components.TableRowCompact
+import com.plbox.app.data.roundToPlay
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import com.plbox.app.ui.components.ErrorCard
 import com.plbox.app.ui.components.LiveDot
 import com.plbox.app.ui.components.PlIcon
@@ -138,7 +147,7 @@ fun TableScreen(after: Int?) {
     LaunchedEffect(after, data != null) {
         if (after != null && after != appliedAfter && data != null) {
             appliedAfter = after
-            vm.openMachine(after, data.official.matchweek)
+            vm.openMachine(after, data.official.matchweek, seed = data.official)
         }
     }
     val m = machine
@@ -191,31 +200,52 @@ fun TableScreen(after: Int?) {
         }
     }
 
+    // The arrows' reference lives in the subtitle (A15): "As it stands · 1 live · ▲▼ vs start of today",
+    // "Matchweek 13 · 1 to play · ▲▼ since Tue 1 Dec".
     val subtitle = when {
         m != null -> "After matchweek ${m.n} · time machine"
         data == null -> null
         view?.preSeason == true -> data.seasonStart?.let { "Season starts ${Format.shortDate(it)}" } ?: "Before the season"
         data.window != null && beforeToday -> if (Rounds.londonDate(data.now) == data.window.date) "Before today's matches" else "Before ${Format.shortDate(data.window.date)}"
-        data.window != null -> windowHeader(data)
-        else -> "After matchweek ${data.official.matchweek}"
+        data.window != null -> TableModes.frame(data.now, data.all, data.rounds).let { f ->
+            listOfNotNull(f.header ?: "As it stands", f.arrowsLabel?.let { "▲▼ $it" }).joinToString(" · ")
+        }
+        else -> listOfNotNull(roundHeader(data), view?.arrowsLabel?.let { "▲▼ $it" }).joinToString(" · ")
     }
     val bottomBar = LocalBottomBarPadding.current
-    val toolbarShown = data != null && view?.preSeason != true
+    val toolbarShown = data != null && view?.preSeason != true && m != null
+    // The pinned row's room animates instead of jumping the list when the main club's row scrolls off.
+    val pinnedRoom by animateDpAsState(if (mainOff) 60.dp else 0.dp, PlTheme.motion.defaultSpatialSpec(), label = "pinnedRoom")
 
     RootScaffold(
         scroll = scroll,
         title = "Table",
         subtitle = subtitle,
-        actions = { AlertsAction() },
+        actions = {
+            if (data != null && view?.preSeason != true) {
+                // The time machine lives behind a top-bar action; open, its floating toolbar steps the matchweeks.
+                IconButton(
+                    onClick = { if (m != null) vm.closeMachine() else vm.openMachine(data.official.matchweek, data.official.matchweek, seed = data.official) },
+                    modifier = Modifier.testTag("history").semantics { contentDescription = if (m != null) "Close the time machine" else "Time machine" },
+                ) {
+                    PlIcon(PlIcons.history, null, tint = if (m != null) PlTheme.colors.primary else PlTheme.colors.onSurfaceVariant)
+                }
+            }
+            AlertsAction()
+        },
         banner = if (load.stale) ({ StaleBanner(load.updatedAt) }) else null,
     ) { padding ->
-        Box(Modifier.fillMaxSize()) {
+        com.plbox.app.ui.components.PlPullToRefresh(
+            refreshing = load.refreshing,
+            onRefresh = { vm.refresh() },
+            topInset = padding.calculateTopPadding(),
+        ) {
             LazyColumn(
                 Modifier.fillMaxSize().testTag("table"),
                 state = list,
                 contentPadding = PaddingValues(
                     top = padding.calculateTopPadding(),
-                    bottom = bottomBar + Space.listEnd + (if (toolbarShown) ToolbarRoom else 0.dp) + (if (mainOff) 60.dp else 0.dp),
+                    bottom = bottomBar + Space.listEnd + (if (toolbarShown) ToolbarRoom else 0.dp) + pinnedRoom,
                 ),
             ) {
                 item(key = "controls", contentType = "controls") {
@@ -229,9 +259,7 @@ fun TableScreen(after: Int?) {
                         modifier = Modifier.padding(horizontal = Space.screen, vertical = Space.s),
                     )
                 }
-                stickyHeader(key = "columns", contentType = "columns") {
-                    ColumnsHeader(view?.arrowsLabel, data?.window != null && m == null && !beforeToday && data.status?.live?.let { it > 0 } == true)
-                }
+                stickyHeader(key = "columns", contentType = "columns") { ColumnsHeader() }
                 when {
                     view == null && load.failed -> item(key = "error") {
                         ErrorCard(load.error ?: "Couldn't load the table", vm::refresh, Modifier.padding(horizontal = Space.screen, vertical = Space.s))
@@ -300,31 +328,34 @@ fun TableScreen(after: Int?) {
                         }
                     }
                 }
-                if (toolbarShown && data != null) {
-                    TimeMachineToolbar(
-                        open = m != null,
-                        n = m?.n ?: data.official.matchweek,
-                        latest = data.official.matchweek,
-                        loading = m?.loading == true,
-                        onToggle = { on -> if (on) vm.openMachine(data.official.matchweek, data.official.matchweek) else vm.closeMachine() },
-                        onStep = { n -> vm.openMachine(n, data.official.matchweek) },
-                    )
+                AnimatedVisibility(
+                    visible = toolbarShown && data != null,
+                    enter = slideInVertically(PlTheme.motion.defaultSpatialSpec()) { it } + fadeIn(PlTheme.motion.defaultEffectsSpec()),
+                    exit = slideOutVertically(PlTheme.motion.fastSpatialSpec()) { it } + fadeOut(PlTheme.motion.fastEffectsSpec()),
+                ) {
+                    if (data != null) {
+                        TimeMachineToolbar(
+                            open = true,
+                            n = m?.n ?: data.official.matchweek,
+                            latest = data.official.matchweek,
+                            loading = m?.loading == true,
+                            onToggle = { on -> if (!on) vm.closeMachine() },
+                            onStep = { n -> vm.openMachine(n, data.official.matchweek, seed = data.official) },
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/** "As it stands · 1 live", "As it stands · 3 to play", "Final for today" ("Final for Thu 3 Dec" after midnight). */
-private fun windowHeader(d: Standings): String {
-    val s = d.status ?: return "As it stands"
-    val w = d.window ?: return "As it stands"
-    return when {
-        s.live > 0 -> "As it stands · ${s.live} live"
-        s.toPlay > 0 -> "As it stands · ${s.toPlay} to play"
-        Rounds.londonDate(d.now) == w.date -> "Final for today"
-        else -> "Final for ${Format.shortDate(w.date)}"
-    }
+/**
+ * Outside a day window (A14): "After matchweek 13" only once every non-postponed match of that round is full time,
+ * else "Matchweek 13 · 1 to play".
+ */
+private fun roundHeader(d: Standings): String {
+    val (n, left) = TableModes.roundToPlay(d.now, d.all, d.rounds) ?: return "After matchweek ${d.official.matchweek}"
+    return if (left > 0) "Matchweek $n · $left to play" else "After matchweek $n"
 }
 
 /** Group corners: rows 1–4, 5–17, 18–20 in Overall (zones); one group otherwise. */
@@ -349,10 +380,9 @@ private fun group(i: Int, count: Int, split: Split): Pair<Int, Int> {
 }
 
 /**
- * Overall | Home | Away (connected ButtonGroup) and, inside a day window, Live | Before today. Wraps to a second
- * line when both don't fit.
+ * Overall | Home | Away on its own full-width row (the shared SegmentedButtonRow) and, only inside a day window, a
+ * second 40 dp row with Live | Before today.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Controls(
     split: Split,
@@ -363,109 +393,37 @@ private fun Controls(
     onBeforeToday: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    FlowRow(
-        modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Space.s),
-        verticalArrangement = Arrangement.spacedBy(Space.s),
-    ) {
-        Connected(
-            options = Split.entries.map { it.label },
+    Column(modifier.fillMaxWidth()) {
+        SegmentedButtonRow(
+            segments = Split.entries.mapIndexed { i, s ->
+                Segment(s.label, "split-${s.label.lowercase()}", enabled = i == 0 || splitsAvailable, disabledHint = "Not available for past matchweeks")
+            },
             selected = split.ordinal,
-            enabled = { i -> i == 0 || splitsAvailable },
-            disabledHint = "Not available for past matchweeks",
             onSelect = { onSplit(Split.entries[it]) },
-            tag = "split",
+            fill = true,
         )
-        AnimatedVisibility(window, enter = fadeIn(PlTheme.motion.defaultEffectsSpec()), exit = fadeOut(PlTheme.motion.fastEffectsSpec())) {
-            Connected(
-                options = listOf("Live", "Before today"),
+        AnimatedVisibility(window, enter = expandVertically(PlTheme.motion.defaultSpatialSpec()) + fadeIn(PlTheme.motion.defaultEffectsSpec()), exit = shrinkVertically(PlTheme.motion.fastSpatialSpec()) + fadeOut(PlTheme.motion.fastEffectsSpec())) {
+            SegmentedButtonRow(
+                segments = listOf(Segment("Live", "moment-live"), Segment("Before today", "moment-before-today")),
                 selected = if (beforeToday) 1 else 0,
-                enabled = { true },
-                disabledHint = null,
                 onSelect = { onBeforeToday(it == 1) },
-                tag = "moment",
+                modifier = Modifier.padding(top = Space.s),
             )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+/** The sticky 32 dp column header: "#", "Club", "P", "GD", "Pts" (the arrows' reference is in the subtitle). */
 @Composable
-private fun Connected(
-    options: List<String>,
-    selected: Int,
-    enabled: (Int) -> Boolean,
-    disabledHint: String?,
-    onSelect: (Int) -> Unit,
-    tag: String,
-) {
+private fun ColumnsHeader() {
     val colors = PlTheme.colors
-    val toggles = ToggleButtonDefaults.colors(
-        containerColor = colors.well,
-        contentColor = colors.onSurface,
-        checkedContainerColor = colors.ink,
-        checkedContentColor = colors.onInk,
-        disabledContainerColor = colors.well,
-        disabledContentColor = colors.onSurfaceVariant.copy(alpha = 0.6f),
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-        options.forEachIndexed { i, label ->
-            val on = enabled(i)
-            val button: @Composable () -> Unit = {
-                ToggleButton(
-                    checked = i == selected,
-                    onCheckedChange = { onSelect(i) },
-                    enabled = on,
-                    shapes = when (i) {
-                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    },
-                    colors = toggles,
-                    modifier = Modifier.height(40.dp).testTag("$tag-${label.lowercase().replace(' ', '-')}"),
-                    contentPadding = PaddingValues(horizontal = 11.dp),
-                ) { Text(label, style = PlTheme.typography.labelLarge, maxLines = 1) }
-            }
-            if (!on && disabledHint != null) {
-                TooltipBox(
-                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                    tooltip = { PlainTooltip { Text(disabledHint) } },
-                    state = rememberTooltipState(),
-                ) { button() }
-            } else button()
-        }
-    }
-}
-
-/** The sticky 32 dp column header: "#", "Club" (with the arrows label), "P", "GD", "Pts". */
-@Composable
-private fun ColumnsHeader(arrowsLabel: String?, live: Boolean) {
-    val colors = PlTheme.colors
-    val style = PlTheme.typography.labelSmall
-    Row(
+    TableHeaderRow(
         Modifier
-            .fillMaxWidth()
             .background(colors.surface)
             .padding(horizontal = Space.screen)
             .height(32.dp)
             .semantics(mergeDescendants = true) { heading() },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Spacer(Modifier.width(20.dp))
-        Text("#", style = style, color = colors.caption, textAlign = TextAlign.Center, modifier = Modifier.width(24.dp))
-        Spacer(Modifier.width(24.dp))
-        Text("Club", style = style, color = colors.caption)
-        if (arrowsLabel != null) {
-            Spacer(Modifier.width(Space.s))
-            if (live) LiveDot(Modifier.padding(end = 4.dp), size = 6.dp, pulse = false)
-            Text("▲▼ $arrowsLabel", style = style, color = colors.caption, maxLines = 1, modifier = Modifier.semantics { contentDescription = "Arrows $arrowsLabel" })
-        }
-        Spacer(Modifier.weight(1f))
-        Text("P", style = style, color = colors.caption, textAlign = TextAlign.End, modifier = Modifier.width(24.dp))
-        Text("GD", style = style, color = colors.caption, textAlign = TextAlign.End, modifier = Modifier.width(36.dp))
-        Text("Pts", style = style, color = colors.caption, textAlign = TextAlign.End, modifier = Modifier.width(36.dp))
-        Spacer(Modifier.width(12.dp))
-    }
+    )
 }
 
 /** Below the last group: dot + "Champions League places", dot + "Relegation". */
@@ -491,27 +449,22 @@ private fun LegendItem(color: androidx.compose.ui.graphics.Color, text: String) 
     }
 }
 
-/** The main club's mini row (52 dp), pinned above the toolbar while its row is off screen. */
+/** The main club's mini row (the shared 52 dp compact row), pinned above the bar while its row is off screen. */
 @Composable
 private fun PinnedRow(line: TableLine, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = PlTheme.colors
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().height(52.dp).testTag("pinned-row"),
+        modifier = modifier.fillMaxWidth().testTag("pinned-row"),
         shape = RoundedCornerShape(Radii.tile),
         color = colors.followTint,
         shadowElevation = 3.dp,
     ) {
-        Row(Modifier.padding(horizontal = Space.l), verticalAlignment = Alignment.CenterVertically) {
-            Text(line.label, style = PlType.scoreXS, color = colors.onSurface, textAlign = TextAlign.Center, modifier = Modifier.width(28.dp))
-            Spacer(Modifier.width(Space.s))
-            ClubCrest(line.club, 24.dp, clickable = false, contentDescription = null)
-            Spacer(Modifier.width(10.dp))
-            Text(line.club.shortName, style = PlTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = colors.onSurface, modifier = Modifier.weight(1f), maxLines = 1)
-            Text("${line.record.played}", style = PlType.scoreXS, color = colors.caption, textAlign = TextAlign.End, modifier = Modifier.width(24.dp))
-            Text(Format.signed(line.record.goalDifference), style = PlType.scoreXS, color = colors.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.width(36.dp))
-            Text("${line.record.points}", style = PlType.scoreM, color = colors.onSurface, textAlign = TextAlign.End, modifier = Modifier.width(36.dp))
-        }
+        TableRowCompact(
+            position = line.label, club = line.club, movement = line.movement,
+            played = line.record.played, goalDifference = line.record.goalDifference, points = line.record.points,
+            followed = true,
+        )
     }
 }
 

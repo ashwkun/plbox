@@ -103,7 +103,11 @@ Debug builds only:
 
 ## Replay scenes (recorded Spurs v Fulham, PL match 2645324, 3 Dec 2026)
 
-Scenes live in `app/src/debug/assets/replay/<scene>/`. A scene answers the match's own calls plus matchweek 13, standings and team form, all as they were at that moment, and it pins `AppClock` to that moment. Every other call goes to the live network.
+Scenes live in `app/src/debug/assets/replay/<scene>/`. A scene answers the match's own calls plus matchweek 13, standings and team form, all as they were at that moment, and it pins `AppClock` to that moment. Every other call the app makes (the season's fixtures, FPL, the player and club leaderboards, news, highlights, club and player pages, the site's current matchweek) is answered from one frozen snapshot shared by every scene, `app/src/debug/assets/replay/common/`, recorded after full time on 4 Dec 2026. So renders are the same on every run, but **FPL, the leaderboards and news are post-match in every scene** (a `pre` render's top scorers already count the night's goals).
+
+Replay covers the SDP API, CONTENT (`footballapi.pulselive.com`), FPL (`fantasy.premierleague.com`) and the site config; file names come from `Replay.key` (`v2_matches@matchweek=13`, `content_text_EN@pageSize=30&tagNames=News`, `fpl_fixtures@event=13`). Images are never replayed.
+
+On a device, `plbox://debug/replay/<scene>` pins the clock first, drops every cache, reloads every open screen and logs `plbox: scene ready: <scene>` once they have settled; `ci/capture.sh` waits for that line. Stepping back in time (a scene earlier than the last one, or from live data into any scene) also forgets the alert engine's memory and clears the shade, so a rewind never posts "Goal ruled out".
 
 | Scene | State |
 |---|---|
@@ -144,6 +148,7 @@ The Robolectric harness (`app/src/test/java/com/plbox/app/ui/ShotsTest.kt`) rend
 | `plbox.follow` | Club ids to follow, e.g. `6` or `6,54` | none |
 | `plbox.height` | Canvas height in dp | 2400 (gallery 13200) |
 | `plbox.insets` | Fake system bars: `true` (24 dp status bar, 48 dp navigation bar) or `<top>,<bottom>` in dp | off (zero insets) |
+| `plbox.record` | A folder (`$PWD/app/src/debug/assets/replay/common`): fetch and save replay calls nobody recorded instead of failing | off |
 
 With `plbox.insets` the insets are dispatched to the window, so edge-to-edge headers, the bottom bar's inset and the floating toolbar sit where they would on a phone. A mock status bar (clock and three icons) and gesture handle are drawn on top in the icon colours the app asked the window for, so you can check status-bar contrast over every header and the handle over every surface. Use it for anything with a header or a bottom edge:
 
@@ -154,7 +159,9 @@ With `plbox.insets` the insets are dispatched to the window, so edge-to-edge hea
 
 `--tests '*ShotsTest*'` also runs `StatsNewsShotsTest`, which renders only what the shell can't start on: the story reader (`story:<id>[:video|:nested]`) and a typed search (`search:<query>`); ShotsTest leaves those two to it. The Alerts screen with notifications allowed is `AlertsOnShots` (`--tests '*AlertsOnShots*'`), since Robolectric denies the permission to ShotsTest.
 
-Files are named `<screen>[-<scene>][-dark].png`, with `:` in the screen written as `-`: `today.png`, `today-pre-dark.png`, `match-2645324-pre.png`. The canvas is 412 dp wide at xhdpi and tall, so a whole scrolling screen fits in one image; the bottom bar and the section toolbar sit at the bottom of it. A replay scene answers only the calls it recorded; anything else (a club's next fixture, say) goes to the network and shows today's real data. The shot is taken once no network call or image load has been in flight for 1.5 s. Gradle never skips or caches a run with `plbox.shots` set.
+Files are named `<screen>[-<scene>][-dark].png`, with `:` in the screen written as `-`: `today.png`, `today-pre-dark.png`, `match-2645324-pre.png`. The canvas is 412 dp wide at xhdpi and tall, so a whole scrolling screen fits in one image; the bottom bar and the section toolbar sit at the bottom of it. A replay scene answers from its own folder, then from the shared `common` snapshot; nothing goes to the network. The shot is taken once no network call or image load has been in flight for 1.5 s. Gradle never skips or caches a run with `plbox.shots` set.
+
+Inside a replay scene the render must not reach the network: a call that neither the scene nor `common` recorded fails the shot (after the PNG is written), with the missing file names. To add them to the snapshot, render the same screens once with `-Dplbox.record=$PWD/app/src/debug/assets/replay/common` (unrecorded calls are then fetched and saved; existing files are never overwritten) and commit the new files.
 
 The PNGs are tall (the gallery is 824 × 26400 px): crop them into pieces about 2400 px high before reading them, for example with Python's PIL. Elevation shadows far down a tall canvas are drawn offset downwards (the light source is at the top of the canvas); that is the harness, not the app.
 

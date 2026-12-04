@@ -45,7 +45,9 @@ internal class Stagger(reduced: Boolean) {
 internal fun rememberStagger(): Stagger {
     val reduced = rememberReducedMotion()
     val s = remember { Stagger(reduced) }
+    val active = androidx.compose.runtime.rememberUpdatedState(com.plbox.app.ui.components.LocalPageActive.current)
     LaunchedEffect(s) {
+        com.plbox.app.ui.components.awaitActive(active)
         delay(Stagger.WINDOW_MS)
         s.close()
     }
@@ -58,8 +60,11 @@ internal fun Modifier.staggered(stagger: Stagger, key: Any): Modifier {
     val wait = remember(key) { stagger.delayFor(key) } ?: return this
     val p = remember(key) { Animatable(0f) }
     val spatial = PlTheme.motion.defaultSpatialSpec<Float>()
+    val scale = com.plbox.app.ui.theme.motionScale()
+    val active = androidx.compose.runtime.rememberUpdatedState(com.plbox.app.ui.components.LocalPageActive.current)
     LaunchedEffect(key) {
-        if (wait > 0) delay(wait.toLong())
+        com.plbox.app.ui.components.awaitActive(active)
+        if (wait > 0) delay((wait * scale).toLong())
         p.animateTo(1f, spatial)
     }
     return this.graphicsLayer {

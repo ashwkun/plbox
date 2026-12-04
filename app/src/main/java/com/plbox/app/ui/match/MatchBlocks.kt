@@ -567,27 +567,15 @@ internal fun TopPerformersCard(top: TopPerformers, match: Match, names: MatchNam
 
 // ---- Highlights and reading (4.6 blocks 1, 7) ---------------------------------------------------------------
 
-/** The highlights tile: photo, scrim, play medallion, our own title. Tap opens the video. */
+/** The highlights tile: the shared one (thumbnail, play medallion, "Highlights" + "Spurs 1–1 Fulham") on the card. */
 @Composable
 internal fun HighlightsTile(item: ContentItem, match: Match, modifier: Modifier = Modifier) {
-    val colors = PlTheme.colors
     val uri = LocalUriHandler.current
-    val title = "Highlights · ${match.home.club.shortName} ${Format.score(match) ?: "v"} ${match.away.club.shortName}"
-    Box(
-        modifier
-            .padding(horizontal = Space.screen)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Radii.card))
-            .clickable(role = Role.Button, onClickLabel = "Play highlights") { runCatching { uri.openUri(item.url) } },
-    ) {
-        NewsImage(item.image, Modifier.fillMaxWidth(), aspect = 16f / 9f, contentDescription = null, requestWidth = 960)
-        PhotoScrim(Modifier.matchParentSize())
-        Box(
-            Modifier.align(Alignment.Center).size(56.dp).background(colors.ink, PlTheme.shapes.club),
-            contentAlignment = Alignment.Center,
-        ) { PlIcon(PlIcons.play, "Play", size = 28.dp, tint = colors.volt) }
-        Text(title, style = PlTheme.typography.titleMedium, color = Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(16.dp))
-    }
+    com.plbox.app.ui.components.HighlightsTile(
+        item.image, com.plbox.app.ui.components.highlightsSubtitle(match),
+        onClick = { runCatching { uri.openUri(item.url) } },
+        modifier = modifier.padding(horizontal = Space.screen),
+    )
 }
 
 /** Report and reaction: up to 3 rows, thumbnail, title, kind and time. */

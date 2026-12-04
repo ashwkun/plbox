@@ -136,6 +136,8 @@ class StatsNewsShotsTest(private val shot: ShotsTest.Shot) {
                 })
                 .build(),
         )
+        app.replay.recordTo = ShotsTest.RECORD
+        app.replay.strict = ShotsTest.RECORD == null
         check(app.replay(shot.scene)) { "No replay scene '${shot.scene}'; have ${app.replay.scenes()}" }
         runBlocking {
             val have = app.prefs.current().followed
@@ -147,6 +149,8 @@ class StatsNewsShotsTest(private val shot: ShotsTest.Shot) {
     @After fun tearDown() {
         if (OUT.isBlank()) return
         app.replay(null)
+        app.replay.strict = false
+        app.replay.recordTo = null
         Dispatchers.resetMain()
     }
 
@@ -193,6 +197,7 @@ class StatsNewsShotsTest(private val shot: ShotsTest.Shot) {
         val dir = File(OUT).apply { mkdirs() }
         File(dir, shot.file).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         println("StatsNewsShotsTest: wrote ${File(dir, shot.file).absolutePath}")
+        ShotsTest.assertRecorded(app, shot.scene)
     }
 
     private fun applyInsets() {
