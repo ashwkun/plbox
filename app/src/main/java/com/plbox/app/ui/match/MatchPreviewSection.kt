@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -84,6 +85,7 @@ import com.plbox.app.ui.components.result
 import com.plbox.app.ui.feedViewModel
 import com.plbox.app.ui.nav.LocalNavigator
 import com.plbox.app.ui.nav.LocalSettings
+import com.plbox.app.ui.news.rememberNewsOpener
 import com.plbox.app.ui.theme.ClubColors
 import com.plbox.app.ui.theme.PlMotion
 import com.plbox.app.ui.theme.PlTheme
@@ -482,6 +484,7 @@ private fun FormLine(club: Club, matches: List<Match>) {
                         .width(52.dp)
                         .clip(RoundedCornerShape(Radii.smallTile))
                         .clickable(onClickLabel = "Open match") { nav.openMatch(f.id, from = null) }
+                        .testTag("match-row")
                         .padding(vertical = 6.dp)
                         .clearAndSetSemantics {
                             contentDescription = "${r?.name ?: ""} ${if (home) "at home to" else "away at"} ${opp.club.shortName}, ${Format.score(f) ?: ""}"
@@ -842,7 +845,7 @@ private fun officialRole(r: String): String = when {
 @Composable
 private fun ReadingRow(n: NewsItem, index: Int, count: Int, modifier: Modifier = Modifier) {
     val colors = PlTheme.colors
-    val uri = LocalUriHandler.current
+    val open = rememberNewsOpener()
     Row(
         modifier
             .padding(horizontal = Space.screen)
@@ -850,7 +853,7 @@ private fun ReadingRow(n: NewsItem, index: Int, count: Int, modifier: Modifier =
             .fillMaxWidth()
             .clip(groupShape(index, count))
             .background(colors.card)
-            .clickable(onClickLabel = "Read") { runCatching { uri.openUri(n.url) } }
+            .clickable(onClickLabel = "Read") { open(n) }
             .heightIn(min = 96.dp)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,

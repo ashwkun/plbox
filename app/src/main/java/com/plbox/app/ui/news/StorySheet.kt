@@ -19,8 +19,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.plbox.app.data.StoryLink
@@ -81,6 +83,32 @@ class StorySheetState internal constructor() {
 
 @Composable
 fun rememberStorySheetState(): StorySheetState = remember { StorySheetState() }
+
+/**
+ * The shell's story sheet (AppShell provides it and hosts it above every screen), so Today, Club and the Match
+ * centre open CONTENT items in the native reader rather than the browser. Null outside the shell.
+ */
+val LocalStories = staticCompositionLocalOf<StorySheetState?> { null }
+
+/**
+ * The tap action for a `model.NewsItem` anywhere in the app: the shell's story sheet (a pointer to a match opens the
+ * Match centre instead), or the item's web page when there is no sheet.
+ */
+@Composable
+fun rememberNewsOpener(): (NewsItem) -> Unit {
+    val stories = LocalStories.current
+    val nav = LocalNavigator.current
+    val uri = LocalUriHandler.current
+    return remember(stories, nav, uri) {
+        { n ->
+            val story = n.toPreview()
+            when {
+                stories == null -> { runCatching { uri.openUri(n.url) }; Unit }
+                else -> (story.pointer() as? StoryLink.Match)?.let { nav.openMatch(it.id) } ?: stories.open(story)
+            }
+        }
+    }
+}
 
 /**
  * The tap action for story lists: opens the sheet, except for a pointer to a match ("Man City v Leeds: Team news,

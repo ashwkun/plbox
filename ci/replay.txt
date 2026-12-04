@@ -1,6 +1,12 @@
 # Screens captured for every replayed match state. name | plbox:// link | extra screens to scroll through
-today        | plbox://tab/today                 | 2
-matches      | plbox://tab/matches               | 1
-match        | plbox://match/2645324             | 3
-match-stats  | plbox://match/2645324?section=stats   | 1
-match-lineups| plbox://match/2645324?section=lineups | 1
+# A section the state doesn't have (preview after kick-off, commentary before it) opens the state's default tab.
+today           | plbox://tab/today                         | 2
+matches         | plbox://tab/matches                       | 1
+table           | plbox://tab/table                         | 1
+match           | plbox://match/2645324                     | 3
+match-preview   | plbox://match/2645324?section=preview     | 1
+match-stats     | plbox://match/2645324?section=stats       | 1
+match-lineups   | plbox://match/2645324?section=lineups     | 1
+match-commentary| plbox://match/2645324?section=commentary  | 1
+match-table     | plbox://match/2645324?section=table       | 1
+club            | plbox://club/6                            | 2

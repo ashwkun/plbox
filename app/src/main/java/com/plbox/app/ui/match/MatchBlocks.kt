@@ -36,8 +36,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import com.plbox.app.model.NewsItem
+import com.plbox.app.model.NewsKind
+import com.plbox.app.ui.news.rememberNewsOpener
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -285,7 +289,8 @@ internal fun TableLineRow(
             .animateContentSize(PlTheme.motion.defaultSpatialSpec())
             .clickable(onClickLabel = if (onToggle != null) (if (expanded) "Collapse" else "Expand") else "Open ${l.club.shortName}") {
                 if (onToggle != null) onToggle() else nav.openClub(l.club.id)
-            },
+            }
+            .then(if (onToggle == null) Modifier.testTag("club-row") else Modifier),
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 12.dp, end = 12.dp),
@@ -333,7 +338,7 @@ internal fun TableLineRow(
                     modifier = Modifier.weight(1f),
                 )
                 Box(
-                    Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClickLabel = "Open ${l.club.shortName}") { nav.openClub(l.club.id) }.padding(horizontal = 12.dp),
+                    Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClickLabel = "Open ${l.club.shortName}") { nav.openClub(l.club.id) }.testTag("club-row").padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text("View club", style = PlTheme.typography.labelLarge, color = colors.primary) }
             }
@@ -589,7 +594,7 @@ internal fun HighlightsTile(item: ContentItem, match: Match, modifier: Modifier 
 @Composable
 internal fun ReadingList(items: List<ContentItem>) {
     val colors = PlTheme.colors
-    val uri = LocalUriHandler.current
+    val open = rememberNewsOpener()
     Column(Modifier.padding(horizontal = Space.screen), verticalArrangement = Arrangement.spacedBy(Space.groupGap)) {
         items.forEachIndexed { i, it ->
             Row(
@@ -598,7 +603,7 @@ internal fun ReadingList(items: List<ContentItem>) {
                     .heightIn(min = 88.dp)
                     .clip(groupShape(i, items.size))
                     .background(colors.card)
-                    .clickable(onClickLabel = "Read") { runCatching { uri.openUri(it.url) } }
+                    .clickable(onClickLabel = "Read") { open(NewsItem(it.id, NewsKind.Article, it.title, it.summary, it.published, it.image, it.url, null, emptyList(), emptyList())) }
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

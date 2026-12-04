@@ -173,20 +173,6 @@ class MatchViewModel(private val app: PlboxApp, val matchId: String) : FeedViewM
     val cached: Match? = app.league.cachedMatch(matchId)
 }
 
-// ---- News -------------------------------------------------------------------------------------
-
-data class NewsData(val articles: List<NewsItem>, val videos: List<NewsItem>)
-
-class NewsViewModel(private val app: PlboxApp) : FeedViewModel() {
-    val news = Feed(viewModelScope, every = { _: NewsData -> Duration.ofMinutes(10) }) { force ->
-        coroutineScope {
-            val videos = async { runCatching { app.league.videos(12, force) }.getOrDefault(emptyList()) }
-            NewsData(app.league.news(30, force = force), videos.await())
-        }
-    }
-    override val feeds = listOf(news)
-}
-
 // ---- Shell ------------------------------------------------------------------------------------
 
 /** What the app shell needs everywhere: the current matchweek and its matches (for nav badges). */

@@ -49,6 +49,7 @@ import com.plbox.app.ui.components.LocalPanelFill
 import com.plbox.app.ui.components.PlayerCutout
 import com.plbox.app.ui.components.SectionHeader
 import com.plbox.app.ui.components.Skeleton
+import com.plbox.app.ui.match.statusColor
 import com.plbox.app.ui.nav.LocalNavigator
 import com.plbox.app.ui.nav.PlayerHint
 import com.plbox.app.ui.theme.ClubColors
@@ -67,6 +68,8 @@ private const val FROM_SQUAD = "club-squad"
 @Composable
 fun ClubSquadSection(vm: ClubPageViewModel, contentPadding: PaddingValues) {
     val load by vm.squad.state.collectAsStateWithLifecycle()
+    val avail by vm.availability.state.collectAsStateWithLifecycle()
+    val flagged = avail.value?.byPlayer.orEmpty()
     val club = Clubs.get(vm.clubId)
     val squad = load.value
     val groups = remember(squad) { squad?.let(::squadGroups).orEmpty() }
@@ -98,7 +101,10 @@ fun ClubSquadSection(vm: ClubPageViewModel, contentPadding: PaddingValues) {
                 val index = order++
                 item("r-${pair.first().id}") {
                     Row(Modifier.animateItem().padding(start = Space.screen, end = Space.screen, bottom = 8.dp).entrance(index), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pair.forEach { p -> SquadCard(p, club, Modifier.weight(1f)) }
+                        pair.forEach { p ->
+                            val row = flagged[p.id]
+                            SquadCard(p, club, Modifier.weight(1f), badge = row?.let(::squadBadge), badgeColor = row?.let { statusColor(it.status) })
+                        }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
@@ -112,7 +118,7 @@ fun ClubSquadSection(vm: ClubPageViewModel, contentPadding: PaddingValues) {
  * (autoSize 15 → 12, two lines) and flag + age bottom-left; cut-out M bottom-right on an Arch halo; "On loan" chip.
  */
 @Composable
-fun SquadCard(p: Player, club: Club, modifier: Modifier = Modifier, badge: String? = null) {
+fun SquadCard(p: Player, club: Club, modifier: Modifier = Modifier, badge: String? = null, badgeColor: Color? = null) {
     val nav = LocalNavigator.current
     val fill = Color(club.palette.field)
     val on = ClubColors.onPanel(club.palette, fill)
@@ -127,7 +133,7 @@ fun SquadCard(p: Player, club: Club, modifier: Modifier = Modifier, badge: Strin
                 nav.openPlayer(p.id, from = FROM_SQUAD, hint = PlayerHint(club.id, p.ref.shirt, Format.full(name)))
             }
             .semantics(mergeDescendants = true) {
-                contentDescription = listOfNotNull(Format.full(name), p.ref.shirt?.let { "number $it" }, age?.let { "age $it" }, if (p.onLoan) "on loan" else null).joinToString(", ")
+                contentDescription = listOfNotNull(Format.full(name), p.ref.shirt?.let { "number $it" }, age?.let { "age $it" }, if (p.onLoan) "on loan" else null, badge).joinToString(", ")
             }
             .testTag("player-row"),
         shape = RoundedCornerShape(Radii.tile),
@@ -144,8 +150,11 @@ fun SquadCard(p: Player, club: Club, modifier: Modifier = Modifier, badge: Strin
                 }
                 val chip = badge ?: if (p.onLoan) "On loan" else null
                 if (chip != null) {
-                    Box(Modifier.align(Alignment.TopEnd).padding(10.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                        Text(chip, style = PlTheme.typography.labelSmall, color = on)
+                    // Availability (FPL) wears its status colour; "On loan" stays a quiet tint of the field.
+                    val chipFill = if (badge != null && badgeColor != null) badgeColor else Color.White.copy(alpha = 0.16f)
+                    val chipText = if (badge != null && badgeColor != null) ClubColors.bestOn(badgeColor) else on
+                    Box(Modifier.align(Alignment.TopEnd).padding(10.dp).clip(RoundedCornerShape(50)).background(chipFill).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                        Text(chip, style = PlTheme.typography.labelSmall, color = chipText, maxLines = 1)
                     }
                 }
                 Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 12.dp).width(104.dp)) {

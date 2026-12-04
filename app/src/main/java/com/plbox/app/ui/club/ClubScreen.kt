@@ -244,7 +244,7 @@ private fun StatusPill(core: ClubCore, on: Color) {
                 .background(bg)
                 .clickable(onClickLabel = "Open the match") { nav.openMatch(m.id, from = FROM_FOCUS) }
                 .padding(horizontal = 12.dp)
-                .testTag("club-status"),
+                .testTag("match-row"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {

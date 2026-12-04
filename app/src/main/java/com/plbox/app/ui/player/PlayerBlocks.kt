@@ -388,7 +388,7 @@ internal fun RecentMatchRow(r: RecentRow, clubId: String, shape: Shape, modifier
             .clickable(role = Role.Button, onClickLabel = "Open match") { nav.openMatch(m.id, from = FROM_RECENT) }
             .heightIn(min = 64.dp)
             .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
-            .testTag("recent-row"),
+            .testTag("match-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ClubCrest(
@@ -538,7 +538,7 @@ internal fun CareerRowView(row: CareerRow, shape: Shape, modifier: Modifier = Mo
             .then(if (club != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open ${club.shortName}") { nav.openClub(club.id, from = from) } else Modifier)
             .heightIn(min = 60.dp)
             .padding(horizontal = 16.dp, vertical = 10.dp)
-            .testTag("career-row"),
+            .testTag(if (club != null) "club-row" else "career-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when {

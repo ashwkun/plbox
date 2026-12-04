@@ -497,7 +497,8 @@ private fun LiveCompactCard(card: FocusCardUi, modifier: Modifier) {
             .padding(horizontal = Space.screen)
             .pressScale(interaction)
             .clip(RoundedCornerShape(28.dp))
-            .clickable(interaction, indication = null, role = Role.Button) { nav.openMatch(m.id, from = FROM_HERO) },
+            .clickable(interaction, indication = null, role = Role.Button) { nav.openMatch(m.id, from = FROM_HERO) }
+            .testTag("match-row"),
         shape = RoundedCornerShape(28.dp),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

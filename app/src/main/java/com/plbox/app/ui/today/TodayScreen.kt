@@ -53,6 +53,8 @@ import com.plbox.app.ui.nav.SharedKeys
 import com.plbox.app.ui.nav.Tab
 import com.plbox.app.ui.nav.rememberRootScroll
 import com.plbox.app.ui.nav.rootPadding
+import com.plbox.app.ui.news.LocalStories
+import com.plbox.app.ui.news.rememberNewsOpener
 import com.plbox.app.ui.theme.PlTheme
 import com.plbox.app.ui.theme.Radii
 import com.plbox.app.ui.theme.Space
@@ -91,7 +93,10 @@ fun TodayScreen() {
     val ui = state.ui
     val main = ui?.mainClub ?: settings.main?.let { Clubs.get(it) }
     var comingOpen by rememberSaveable { mutableStateOf(false) }
+    // Stories open in the shell's native reader (News' StorySheet); the local sheet is the fallback outside it.
     var story by remember { mutableStateOf<NewsItem?>(null) }
+    val stories = LocalStories.current
+    val openNews = rememberNewsOpener()
     // The entrance plays once, on the first frame with content; later list changes animate per item.
     var entered by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(ui != null) {
@@ -131,7 +136,7 @@ fun TodayScreen() {
                         TodayListCallbacks(
                             comingOpen = comingOpen,
                             onComingToggle = { comingOpen = !comingOpen },
-                            onStory = { item, _ -> story = item },
+                            onStory = { item, _ -> if (stories != null) openNews(item) else story = item },
                             entrance = !entered,
                         ),
                     )

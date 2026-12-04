@@ -222,6 +222,7 @@ private fun PlayerHeader(
                                 .clickable(role = Role.Button, onClickLabel = "Open ${currentClub.shortName}") {
                                     nav.openClub(currentClub.id, from = FROM_PLAYER_HEADER)
                                 }
+                                .testTag("club-row")
                                 .padding(end = 8.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -257,6 +258,7 @@ private fun PlayerBody(vm: PlayerPageViewModel, padding: PaddingValues) {
     val matchesLoad by vm.matches.state.collectAsStateWithLifecycle()
     val careerLoad by vm.career.state.collectAsStateWithLifecycle()
     val newsLoad by vm.news.state.collectAsStateWithLifecycle()
+    val availLoad by vm.availability.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
     val data = seasonLoad.value
     val matches = matchesLoad.value
@@ -271,7 +273,10 @@ private fun PlayerBody(vm: PlayerPageViewModel, padding: PaddingValues) {
     ) {
         if (seasonLoad.stale) item("stale") { StaleBanner(seasonLoad.updatedAt, Modifier.animateItem().padding(horizontal = Space.screen).padding(bottom = Space.s)) }
 
-        // 2. Availability (FPL_BOOT, BanWatch) attaches here: `data/Fpl.kt` owns it.
+        // 2. Availability (FPL_BOOT, BanWatch), only when he is not fully available.
+        availLoad.value?.row?.takeIf { club != null }?.let { row ->
+            item("availability") { AvailabilityBanner(row, Modifier.animateItem().padding(bottom = Space.cardGap).entrance(0)) }
+        }
 
         // 3. This match (S3 to the hold end).
         val thisMatch = matches?.thisMatch

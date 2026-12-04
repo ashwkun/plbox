@@ -45,6 +45,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -228,6 +229,7 @@ private fun LazyListScope.otherItems(s: OtherClubsSection, cb: TodayListCallback
                     .clip(groupShape(n, s.rows.size))
                     .background(colors.card)
                     .clickable(role = Role.Button) { if (row.matchId != null) nav.openMatch(row.matchId, from = FROM_OTHER) else nav.openClub(row.club.id, from = FROM_OTHER) }
+                    .testTag(if (row.matchId != null) "match-row" else "club-row")
                     .heightIn(min = 56.dp)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -350,6 +352,7 @@ private fun TableLine(row: TableRowUi, shape: androidx.compose.ui.graphics.Shape
             .background(bg)
             .drawBehind { edge?.let { drawRect(it, Offset.Zero, Size(3.dp.toPx(), size.height)) } }
             .clickable(role = Role.Button, onClickLabel = "Open club") { nav.openClub(row.club.id, from = FROM_TABLE) }
+            .testTag("club-row")
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -405,6 +408,7 @@ private fun LeaderRow(row: TableRowUi) {
             .clip(RoundedCornerShape(Radii.groupOuter))
             .background(fill)
             .clickable(role = Role.Button) { nav.openClub(row.club.id, from = FROM_TABLE) }
+            .testTag("club-row")
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -474,6 +478,7 @@ private fun ResultRow(row: MatchRowUi, shape: androidx.compose.ui.graphics.Shape
             .clip(shape)
             .background(bg)
             .clickable(interaction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClickLabel = "Open match") { nav.openMatch(m.id, from = FROM_RESULTS) }
+            .testTag("match-row")
             .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -620,7 +625,8 @@ private fun BigGameCard(big: BigGameUi, modifier: Modifier) {
             .clip(RoundedCornerShape(Radii.card))
             .background(colors.volt)
             .onGloballyPositioned { if (!reduced) y = it.positionInRoot().y }
-            .clickable(interaction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClickLabel = "Open match") { nav.openMatch(m.id, from = FROM_BIG) },
+            .clickable(interaction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClickLabel = "Open match") { nav.openMatch(m.id, from = FROM_BIG) }
+            .testTag("match-row"),
     ) {
         val burst = PlTheme.shapes.bigGame
         Box(
@@ -888,6 +894,7 @@ private fun SquadLine(row: SquadRow, club: com.plbox.app.model.Club, shape: andr
             .clip(shape)
             .background(colors.card)
             .clickable(role = Role.Button) { nav.openPlayer(row.playerId, from = FROM_SQUAD) }
+            .testTag("player-row")
             .heightIn(min = 64.dp)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -925,7 +932,8 @@ private fun AwardCard(s: AwardSection) {
             .padding(horizontal = Space.screen)
             .pressScale(interaction)
             .fillMaxWidth()
-            .clickable(interaction, indication = androidx.compose.material3.ripple(), role = Role.Button) { nav.openPlayer(a.personId, from = FROM_POTM) },
+            .clickable(interaction, indication = androidx.compose.material3.ripple(), role = Role.Button) { nav.openPlayer(a.personId, from = FROM_POTM) }
+            .testTag("player-row"),
         shape = RoundedCornerShape(Radii.card),
     ) {
         val on = androidx.compose.material3.LocalContentColor.current
@@ -1005,7 +1013,8 @@ private fun PodiumPanel(l: Leader, first: Boolean, height: Dp, slot: Int, modifi
         modifier
             .height(height)
             .graphicsLayer { translationY = (1f - reveal) * rise; alpha = 0.4f + 0.6f * reveal }
-            .clickable(role = Role.Button, onClickLabel = "Open player") { nav.openPlayer(l.player.id, from = FROM_BOOT) },
+            .clickable(role = Role.Button, onClickLabel = "Open player") { nav.openPlayer(l.player.id, from = FROM_BOOT) }
+            .testTag("player-row"),
         shape = RoundedCornerShape(Radii.groupOuter),
     ) {
         val on = androidx.compose.material3.LocalContentColor.current
@@ -1044,6 +1053,7 @@ private fun OursRow(l: Leader) {
             .clip(RoundedCornerShape(Radii.groupOuter))
             .background(colors.followTint)
             .clickable(role = Role.Button) { nav.openPlayer(l.player.id, from = FROM_BOOT) }
+            .testTag("player-row")
             .heightIn(min = 56.dp)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

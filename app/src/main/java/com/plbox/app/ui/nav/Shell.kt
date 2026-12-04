@@ -77,7 +77,10 @@ import com.plbox.app.ui.club.ClubScreen
 import com.plbox.app.ui.debug.Gallery
 import com.plbox.app.ui.match.MatchScreen
 import com.plbox.app.ui.matches.MatchesScreen
+import com.plbox.app.ui.news.LocalStories
 import com.plbox.app.ui.news.NewsScreen
+import com.plbox.app.ui.news.StorySheetHost
+import com.plbox.app.ui.news.rememberStorySheetState
 import com.plbox.app.ui.player.PlayerScreen
 import com.plbox.app.ui.search.SearchScreen
 import com.plbox.app.ui.stats.StatsScreen
@@ -169,6 +172,7 @@ fun AppShell(
     val barPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 64.dp
     val motion = MaterialTheme.motionScheme
     val skeleton = rememberSkeletonPhase()
+    val stories = rememberStorySheetState()
 
     CompositionLocalProvider(
         LocalNavigator provides navigator,
@@ -178,6 +182,7 @@ fun AppShell(
         LocalShellData provides shell,
         LocalShellRefresh provides shellVm::refresh,
         LocalSkeletonPhase provides skeleton,
+        LocalStories provides stories,
         // Screens draw straight on the shell's surface (no M3 Surface per screen), so default text to onSurface.
         LocalContentColor provides colors.onSurface,
     ) {
@@ -224,6 +229,8 @@ fun AppShell(
                     ) {
                         BottomBar(currentTab, settings, shell.value, onSelect = navigator::openTab)
                     }
+                    // One native story reader for every screen (Today, Club, Match centre); News keeps its own.
+                    StorySheetHost(stories)
                 }
             }
         }

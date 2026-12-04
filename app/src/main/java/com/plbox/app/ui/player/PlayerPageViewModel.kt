@@ -73,7 +73,13 @@ class PlayerPageViewModel(private val app: PlboxApp, val playerId: String) : Fee
 
     val news = Feed(viewModelScope) { force -> loadNews(force) }
 
-    override val feeds = listOf(season, matches, career, news)
+    /** FPL availability for the banner (content.md 5.4 block 2); FPL is optional, so a failure shows nothing. */
+    val availability = Feed(viewModelScope, every = { _: PlayerAvailability -> Duration.ofHours(1) }) { force ->
+        val league = app.league
+        PlayerAvailability.of(com.plbox.app.data.Fpl.get(app.http).boot(force), playerId, league.season.all(), league.clock())
+    }
+
+    override val feeds = listOf(season, matches, career, news, availability)
 
     private suspend fun loadSeason(force: Boolean): PlayerSeasonData = coroutineScope {
         val league = app.league

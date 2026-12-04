@@ -275,7 +275,7 @@ private fun Expanded(line: TableLine) {
         Spacer(Modifier.height(10.dp))
         FilledTonalButton(
             onClick = { nav.openClub(line.club.id, from = FROM_TABLE) },
-            modifier = Modifier.heightIn(min = 40.dp).testTag("open-club"),
+            modifier = Modifier.heightIn(min = 40.dp).testTag("club-row"),
             colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer),
         ) {
             Text("Open ${line.club.shortName}", style = PlTheme.typography.labelLarge)
@@ -313,6 +313,7 @@ private fun NextFixture(clubId: String, m: Match) {
             .clip(RoundedCornerShape(Radii.smallTile))
             .background(colors.well)
             .clickable { nav.openMatch(m.id, from = FROM_TABLE_NEXT) }
+            .testTag("match-row")
             .padding(start = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

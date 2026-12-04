@@ -75,6 +75,7 @@ fun ClubOverviewSection(vm: ClubPageViewModel, contentPadding: PaddingValues, on
     val extrasLoad by vm.extras.state.collectAsStateWithLifecycle()
     val pathLoad by vm.path.state.collectAsStateWithLifecycle()
     val newsLoad by vm.news.state.collectAsStateWithLifecycle()
+    val availLoad by vm.availability.state.collectAsStateWithLifecycle()
     val core = coreLoad.value
     val extras = extrasLoad.value
     val news = newsLoad.value
@@ -100,9 +101,11 @@ fun ClubOverviewSection(vm: ClubPageViewModel, contentPadding: PaddingValues, on
             val blocks: List<Block> = when {
                 s == ClubState.SeasonOver -> listOf(Block.Table, Block.Numbers, Block.Path, Block.News)
                 s.live -> listOf(Block.Table, Block.Fixtures)
-                s.result -> listOf(Block.Next, Block.Table, Block.News, Block.Form, Block.Numbers, Block.Top, Block.HomeAway, Block.Path)
-                s == ClubState.Off -> listOf(Block.Next, Block.Form, Block.Table, Block.News, Block.Numbers, Block.Top, Block.HomeAway, Block.Path)
-                else -> listOf(Block.Form, Block.Table, Block.News, Block.Numbers, Block.Top, Block.HomeAway, Block.Path)
+                s.result -> listOf(Block.Next, Block.Table, Block.News, Block.Form, Block.Numbers, Block.Top, Block.HomeAway, Block.Path, Block.Watch)
+                s == ClubState.Off -> listOf(Block.Next, Block.Watch, Block.Form, Block.Table, Block.News, Block.Numbers, Block.Top, Block.HomeAway, Block.Path)
+                s == ClubState.MatchDay -> listOf(Block.Watch, Block.Form, Block.Table, Block.News, Block.Numbers, Block.Top, Block.HomeAway, Block.Path)
+                s == ClubState.LineupsOut -> listOf(Block.Form, Block.Table, Block.News, Block.Numbers, Block.Top, Block.HomeAway, Block.Path)
+                else -> listOf(Block.Watch, Block.Form, Block.Table, Block.News, Block.Numbers, Block.Top, Block.HomeAway, Block.Path)
             }
             blocks.forEachIndexed { i, b ->
                 val order = i + 1
@@ -124,6 +127,13 @@ fun ClubOverviewSection(vm: ClubPageViewModel, contentPadding: PaddingValues, on
                         }
                     }
                     Block.News -> newsBlock(newsLoad.value, newsLoad.loading, order, onSection)
+                    // S2 shows only who is missing ("More squad news"); elsewhere an empty list says the squad is full.
+                    Block.Watch -> squadWatchBlock(
+                        availLoad.value, core.club,
+                        title = if (s == ClubState.MatchDay) "Squad news" else "Squad watch",
+                        order = order,
+                        emptyText = if (s == ClubState.MatchDay) null else "Full squad available",
+                    )
                     Block.Numbers -> numbersBlock(extras, extrasLoad.loading, core.view.row?.overall?.played, order)
                     Block.Top -> extras?.leaders?.takeIf { it.isNotEmpty() }?.let { leaders ->
                         item("top-h") { SectionHeader("Top performers", Modifier.animateItem()) }
@@ -148,7 +158,7 @@ fun ClubOverviewSection(vm: ClubPageViewModel, contentPadding: PaddingValues, on
     }
 }
 
-private enum class Block { Next, Form, Table, Fixtures, News, Numbers, Top, HomeAway, Path }
+private enum class Block { Next, Watch, Form, Table, Fixtures, News, Numbers, Top, HomeAway, Path }
 
 private fun LazyListScope.overviewSkeleton() {
     item("sk-card") { Skeleton(Modifier.padding(horizontal = Space.screen).fillMaxWidth().height(236.dp), RoundedCornerShape(Radii.card)) }

@@ -1,7 +1,8 @@
 # name | screens | scenes | themes | follow   (see ci/render_all.sh)
 replay   | today,matches,table,match:2645324                                   | pre-early,pre,live1,ht,live2,ft | light | 6
-sections | match:2645324:stats,match:2645324:lineups,match:2645324:commentary | live2,ft                        | light | 6
-preview  | match:2645324:preview,match:2645324:lineups                         | pre-early,pre                   | light | 6
-dark     | today,match:2645324,match:2645324:stats                             | live2                           | dark  | 6
-live     | today,matches,table,stats,news,search,alerts,club:6,club:3,player:223340,player:154561,match:2645198 | live | light,dark | 3
+sections | match:2645324:stats,match:2645324:lineups,match:2645324:commentary,match:2645324:table | live1,ht,live2,ft | light | 6
+preview  | match:2645324:preview,match:2645324:lineups,match:2645324:table     | pre-early,pre                   | light | 6
+club     | club:6,club:6:squad,club:6:matches,player:223340                    | pre,live2,ft                    | light | 6
+dark     | today,match:2645324,match:2645324:stats,match:2645324:commentary,club:6 | live2                       | dark  | 6
+live     | today,matches,table,stats,news,search,alerts,club:6,club:6:squad,club:3,player:223340,player:154561,match:2645198,match:2645198:stats | live | light,dark | 3
 nofollow | today                                                               | live,pre                        | light |

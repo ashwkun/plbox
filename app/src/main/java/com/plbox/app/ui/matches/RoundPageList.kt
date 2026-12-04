@@ -352,7 +352,7 @@ private fun NumberTile(modifier: Modifier, onClick: (() -> Unit)? = null, conten
             .height(84.dp)
             .clip(RoundedCornerShape(Radii.tile))
             .background(PlTheme.colors.card)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick).testTag("match-row") else Modifier)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.SpaceBetween,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -407,6 +407,7 @@ private fun MovedRow(m: Match, shape: androidx.compose.ui.graphics.Shape, modifi
             .clip(shape)
             .background(colors.card)
             .clickable { nav.openMatch(m.id) }
+            .testTag("match-row")
             .padding(horizontal = Space.l, vertical = Space.s),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s),

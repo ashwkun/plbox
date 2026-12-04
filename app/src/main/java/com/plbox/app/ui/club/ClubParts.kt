@@ -61,6 +61,7 @@ import com.plbox.app.ui.components.rememberReveal
 import com.plbox.app.ui.components.result
 import com.plbox.app.ui.nav.LocalNavigator
 import com.plbox.app.ui.nav.SharedKeys
+import com.plbox.app.ui.news.rememberNewsOpener
 import com.plbox.app.ui.theme.PlTheme
 import com.plbox.app.ui.theme.PlType
 import com.plbox.app.ui.theme.Radii
@@ -180,14 +181,14 @@ fun PlayMedallion(size: Dp = 32.dp, modifier: Modifier = Modifier) {
 @Composable
 fun NewsRow(item: NewsItem, shape: Shape, modifier: Modifier = Modifier, label: String? = null, now: java.time.Instant = AppClock.now()) {
     val colors = PlTheme.colors
-    val uri = LocalUriHandler.current
+    val open = rememberNewsOpener()
     Row(
         modifier
             .padding(horizontal = Space.screen)
             .fillMaxWidth()
             .clip(shape)
             .background(colors.card)
-            .clickable { runCatching { uri.openUri(item.url) } }
+            .clickable(onClickLabel = "Read") { open(item) }
             .heightIn(min = 72.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -243,6 +244,7 @@ fun FormStrip(matches: List<Match>, clubId: String, modifier: Modifier = Modifie
                     .clip(RoundedCornerShape(Radii.smallTile))
                     .background(colors.card)
                     .clickable { nav.openMatch(m.id, from = from) }
+                    .testTag("match-row")
                     .semantics { contentDescription = "${m.resultFor(clubId)?.name ?: ""} $us–$them ${if (home) "v" else "at"} ${opp.name}" },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {

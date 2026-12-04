@@ -1,10 +1,14 @@
 # Screens captured against live data. name | plbox:// link | extra screens to scroll through
-today      | plbox://tab/today      | 3
-matches    | plbox://tab/matches    | 2
-table      | plbox://tab/table      | 2
-stats      | plbox://tab/stats      | 2
-news       | plbox://tab/news       | 2
-club       | plbox://club/3         | 3
-player     | plbox://player/223340  | 2
-match-ft   | plbox://match/2645198  | 3
-alerts     | plbox://alerts         | 1
+today        | plbox://tab/today                     | 3
+matches      | plbox://tab/matches                   | 2
+table        | plbox://tab/table                     | 2
+stats        | plbox://tab/stats                     | 2
+news         | plbox://tab/news                      | 2
+search       | plbox://search                        | 0
+club         | plbox://club/3                        | 3
+club-squad   | plbox://club/3?section=squad          | 2
+player       | plbox://player/223340                 | 2
+match-ft     | plbox://match/2645198                 | 3
+match-ft-stats | plbox://match/2645198?section=stats | 1
+match-ft-table | plbox://match/2645198?section=table | 1
+alerts       | plbox://alerts                        | 2

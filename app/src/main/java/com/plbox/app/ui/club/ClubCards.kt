@@ -227,7 +227,7 @@ fun NextMatchCard(core: ClubCore, m: Match, modifier: Modifier = Modifier, bridg
     val nav = LocalNavigator.current
     val settings = LocalSettings.current
     val actions = LocalAppActions.current
-    PageCard(modifier.testTag("next-card"), onClick = { nav.openMatch(m.id, from = FROM_NEXT) }) {
+    PageCard(modifier.testTag("match-row"), onClick = { nav.openMatch(m.id, from = FROM_NEXT) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Eyebrow("Next match · ${Format.matchweek(m.matchweek)}", Modifier.weight(1f))
             BellToggle(on = settings.alertsOn(m), onToggle = { actions.setMatchAlerts(m, it) }, size = 40.dp)
@@ -254,7 +254,7 @@ fun NextMatchCard(core: ClubCore, m: Match, modifier: Modifier = Modifier, bridg
                 Duration.between(ClubLogic.ftAt(last), core.now) < Duration.ofHours(72)
             ClubCopy.last(last, core.club.id)?.takeIf { showLast }?.let {
                 Spacer(Modifier.height(12.dp))
-                BridgeLine(it) { nav.openMatch(last.id, from = FROM_FOCUS) }
+                BridgeLine(it, tag = "match-row") { nav.openMatch(last.id, from = FROM_FOCUS) }
             }
         }
     }
@@ -262,10 +262,10 @@ fun NextMatchCard(core: ClubCore, m: Match, modifier: Modifier = Modifier, bridg
 
 /** A bridging line (A.6) in a well, tappable. */
 @Composable
-fun BridgeLine(text: String, onClick: () -> Unit) {
+fun BridgeLine(text: String, tag: String? = null, onClick: () -> Unit) {
     val colors = PlTheme.colors
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.smallTile)).background(colors.well).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.smallTile)).background(colors.well).clickable(onClick = onClick).then(if (tag != null) Modifier.testTag(tag) else Modifier).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text, style = PlTheme.typography.labelLarge, color = colors.onSurface, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -281,7 +281,7 @@ private fun MatchDayCard(core: ClubCore, m: Match, modifier: Modifier) {
     val nav = LocalNavigator.current
     val clubId = core.club.id
     val xiOut = core.focus.state == ClubState.LineupsOut
-    PageCard(modifier.testTag("matchday-card"), onClick = { nav.openMatch(m.id, section = if (xiOut) "lineups" else null, from = FROM_FOCUS) }) {
+    PageCard(modifier.testTag("match-row"), onClick = { nav.openMatch(m.id, section = if (xiOut) "lineups" else null, from = FROM_FOCUS) }) {
         Eyebrow("Match day · ${Format.matchweek(m.matchweek)}", color = colors.primary)
         Spacer(Modifier.height(8.dp))
         BigFixture(m, FROM_FOCUS) {
@@ -338,7 +338,7 @@ private fun LiveCard(core: ClubCore, m: Match, modifier: Modifier) {
             .clip(RoundedCornerShape(Radii.card))
             .background(colors.ink)
             .clickable { nav.openMatch(m.id, section = "live", from = FROM_FOCUS) }
-            .testTag("live-card")
+            .testTag("match-row")
             .padding(16.dp),
     ) {
         OnColour {
@@ -394,7 +394,7 @@ private fun ResultCard(core: ClubCore, m: Match, highlights: ClassedNews?, modif
     val clubId = core.club.id
     val sheet = core.sheet
     val r = m.resultFor(clubId)
-    PageCard(modifier.testTag("result-card"), onClick = { nav.openMatch(m.id, from = FROM_FOCUS) }) {
+    PageCard(modifier.testTag("match-row"), onClick = { nav.openMatch(m.id, from = FROM_FOCUS) }) {
         if (highlights != null) {
             HighlightsTile(highlights, "Highlights · ${m.home.club.shortName} ${Format.score(m)} ${m.away.club.shortName}")
             Spacer(Modifier.height(12.dp))
@@ -461,7 +461,7 @@ private fun HighlightsTile(n: ClassedNews, title: String) {
 private fun OffCard(core: ClubCore, m: Match, modifier: Modifier) {
     val colors = PlTheme.colors
     val nav = LocalNavigator.current
-    PageCard(modifier.testTag("off-card"), onClick = { nav.openMatch(m.id, from = FROM_FOCUS) }) {
+    PageCard(modifier.testTag("match-row"), onClick = { nav.openMatch(m.id, from = FROM_FOCUS) }) {
         Eyebrow(Format.matchweek(m.matchweek))
         Spacer(Modifier.height(8.dp))
         BigFixture(m, FROM_FOCUS) {
@@ -488,7 +488,7 @@ fun OffRow(core: ClubCore, m: Match, modifier: Modifier = Modifier) {
         m.state == com.plbox.app.model.MatchState.Postponed -> "$day v $opp postponed · new date TBC"
         else -> "$day v $opp · not played · awaiting update"
     }
-    Box(modifier.padding(horizontal = Space.screen)) { BridgeLine(text) { nav.openMatch(m.id, from = FROM_FOCUS) } }
+    Box(modifier.padding(horizontal = Space.screen)) { BridgeLine(text, tag = "match-row") { nav.openMatch(m.id, from = FROM_FOCUS) } }
 }
 
 // ---- Close season ---------------------------------------------------------------------------------

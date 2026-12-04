@@ -395,7 +395,9 @@ object PlMappers {
                 position = Position.of(p.position),
             )
         }
-        return (dto.players.mapNotNull { map(it, AwardKind.PlayerOfTheMonth) } + dto.managers.mapNotNull { map(it, AwardKind.ManagerOfTheMonth) })
+        // player_awards mixes Player, Goal and Save of the Month: only POTM (or untyped, older payloads) is a player award here.
+        val potm = dto.players.filter { it.type == null || it.type.equals("POTM", ignoreCase = true) }
+        return (potm.mapNotNull { map(it, AwardKind.PlayerOfTheMonth) } + dto.managers.mapNotNull { map(it, AwardKind.ManagerOfTheMonth) })
             .sortedWith(compareByDescending<Award> { it.month }.thenBy { it.kind })
     }
 

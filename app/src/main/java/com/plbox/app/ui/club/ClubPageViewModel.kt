@@ -126,7 +126,15 @@ class ClubPageViewModel(private val app: PlboxApp, val clubId: String) : FeedVie
         NewsLogic.order(league.clubNews(clubId, matchId, force), focus.match, focus.state)
     }
 
-    override val feeds = listOf(core, extras, path, squad, news)
+    /** FPL availability (Squad watch, Squad badges); FPL is optional, so a failure is [ClubAvailability.None]. */
+    val availability = Feed(viewModelScope, every = { _: ClubAvailability -> Duration.ofHours(1) }) { force ->
+        val league = app.league
+        val boot = com.plbox.app.data.Fpl.get(app.http).boot(force)
+        val squad = runCatching { league.squad(clubId) }.getOrNull()
+        ClubAvailability.of(boot, clubId, squad, league.season.all(), league.clock())
+    }
+
+    override val feeds = listOf(core, extras, path, squad, news, availability)
 
     private suspend fun loadCore(force: Boolean): ClubCore = coroutineScope {
         val league = app.league

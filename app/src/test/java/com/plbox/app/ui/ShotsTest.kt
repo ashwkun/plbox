@@ -157,6 +157,7 @@ class ShotsTest(private val shot: Shot) {
 
     @Before fun setUp() {
         assumeTrue("Set -Dplbox.shots=<dir> to render", OUT.isNotBlank())
+        assumeTrue("Only StatsNewsShotsTest screens were asked for", shot.screen != NONE)
         // Robolectric doesn't drive Dispatchers.Main while Compose waits, so view-models would never load.
         Dispatchers.setMain(Dispatchers.Unconfined)
         SingletonImageLoader.setUnsafe(
@@ -270,6 +271,7 @@ class ShotsTest(private val shot: Shot) {
         private const val CROSSFADE_WAIT_MS = 400L
         private const val GALLERY_DP = 13_200
         private const val DEFAULT_SCREENS = "today,matches,table,stats,news,alerts,gallery"
+        private const val NONE = "none"
 
         private val OUT = System.getProperty("plbox.shots").orEmpty()
         /** Fake status and navigation bar heights in dp (`plbox.insets`), or null. */
@@ -287,6 +289,9 @@ class ShotsTest(private val shot: Shot) {
 
         private fun heightDp(screen: String): Int =
             System.getProperty("plbox.height")?.toIntOrNull() ?: if (screen == "gallery") GALLERY_DP else 2400
+
+        /** Screens StatsNewsShotsTest renders instead: the story reader (`story:<id>`) and a typed search (`search:<q>`). */
+        fun ownsScreen(screen: String): Boolean = !(screen.startsWith("story:") || screen.startsWith("search:"))
 
         /** `match:2645324:stats` → `plbox://match/2645324?section=stats`, and so on. */
         fun link(screen: String): DeepLink {
@@ -307,7 +312,8 @@ class ShotsTest(private val shot: Shot) {
         fun shots(): List<Array<Any>> {
             // Without an output directory, one placeholder that skips itself keeps JUnit happy.
             if (OUT.isBlank()) return listOf(arrayOf(Shot("today", null, false)))
-            val screens = list("plbox.screens", DEFAULT_SCREENS)
+            val screens = list("plbox.screens", DEFAULT_SCREENS).filter(::ownsScreen)
+            if (screens.isEmpty()) return listOf(arrayOf(Shot(NONE, null, false)))
             val scenes = list("plbox.scenes", "live").map { it.takeUnless { s -> s == "live" } }
             val themes = list("plbox.themes", "light,dark").map { it == "dark" }
             return screens.flatMap { screen ->

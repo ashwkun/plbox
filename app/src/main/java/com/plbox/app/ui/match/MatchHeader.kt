@@ -51,6 +51,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -536,6 +537,7 @@ private fun OtherMatchStrip(others: List<Match>) {
                 .clip(RoundedCornerShape(50))
                 .background(colors.card)
                 .clickable(onClickLabel = "Open match") { nav.openMatch(o.id, from = "strip") }
+                .testTag("match-row")
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),

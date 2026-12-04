@@ -119,6 +119,7 @@ class StatsNewsShotsTest(private val shot: ShotsTest.Shot) {
 
     @Before fun setUp() {
         assumeTrue("Set -Dplbox.shots=<dir> to render", OUT.isNotBlank())
+        assumeTrue("No story or search:<query> screen asked for", shot.screen != "story-none")
         Dispatchers.setMain(Dispatchers.Unconfined)
         SingletonImageLoader.setUnsafe(
             ImageLoader.Builder(app)
@@ -249,7 +250,10 @@ class StatsNewsShotsTest(private val shot: ShotsTest.Shot) {
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun shots(): List<Array<Any>> {
             if (OUT.isBlank()) return listOf(arrayOf(ShotsTest.Shot("stats", null, false)))
-            val screens = list("plbox.screens", "stats,news,search")
+            // Only what ShotsTest can't reach (the reader sheet, a typed search); everything else is ShotsTest's,
+            // which `--tests '*ShotsTest*'` also runs, so rendering it here too would only overwrite the same files.
+            val screens = list("plbox.screens", "stats,news,search").filter { ShotsTest.ownsScreen(it).not() }
+            if (screens.isEmpty()) return listOf(arrayOf(ShotsTest.Shot("story-none", null, false)))
             val scenes = list("plbox.scenes", "live").map { it.takeUnless { s -> s == "live" } }
             val themes = list("plbox.themes", "light,dark").map { it == "dark" }
             return screens.flatMap { screen ->
