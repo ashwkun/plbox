@@ -1,0 +1,126 @@
+{
+ "pageInfo": {
+  "page": 0,
+  "numPages": 0,
+  "pageSize": 30,
+  "numEntries": 0
+ },
+ "content": [
+  {
+   "id": 4781845,
+   "type": "text",
+   "title": "LATE DRAMA AT THE GTECH! \ud83d\udc1d Brentford 1-1 Arsenal | Dango Ouattara's HUGE Equaliser! | Highlights",
+   "date": "2026-12-03T00:17:00Z",
+   "references": [
+    {
+     "label": null,
+     "id": 2645317,
+     "type": "SDP_FOOTBALL_MATCH",
+     "sid": "2645317"
+    }
+   ],
+   "tags": [
+    {
+     "id": 13644,
+     "label": "label:Match highlights"
+    },
+    {
+     "id": 825,
+     "label": "Highlights"
+    }
+   ]
+  },
+  {
+   "id": 4781844,
+   "type": "text",
+   "title": "Chelsea 2-1 Crystal Palace | HIGHLIGHTS",
+   "date": "2026-12-03T00:16:00Z",
+   "references": [
+    {
+     "label": null,
+     "id": 2645318,
+     "type": "SDP_FOOTBALL_MATCH",
+     "sid": "2645318"
+    },
+    {
+     "label": null,
+     "id": 8,
+     "type": "SDP_FOOTBALL_TEAM",
+     "sid": "8"
+    }
+   ],
+   "tags": [
+    {
+     "id": 13062,
+     "label": "Match Highlights"
+    },
+    {
+     "id": 847,
+     "label": "External"
+    },
+    {
+     "id": 12142,
+     "label": "matchweek:13"
+    },
+    {
+     "id": 1052,
+     "label": "OptaID_t8"
+    },
+    {
+     "id": 825,
+     "label": "Highlights"
+    },
+    {
+     "id": 13644,
+     "label": "label:Match highlights"
+    },
+    {
+     "id": 12485,
+     "label": "club-produced-content:chelsea"
+    }
+   ]
+  },
+  {
+   "id": 4781804,
+   "type": "text",
+   "title": "Highlights: Liverpool 2-1 Sunderland | LATE Bradley Barcola Winner!",
+   "date": "2026-12-03T00:03:00Z",
+   "references": [
+    {
+     "label": null,
+     "id": 2645321,
+     "type": "SDP_FOOTBALL_MATCH",
+     "sid": "2645321"
+    }
+   ],
+   "tags": [
+    {
+     "id": 13644,
+     "label": "label:Match highlights"
+    },
+    {
+     "id": 825,
+     "label": "Highlights"
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "type": "text",
+   "title": "No match reference",
+   "date": "2026-12-03T00:00:00Z",
+   "references": [
+    {
+     "type": "SDP_FOOTBALL_TEAM",
+     "sid": "6",
+     "id": 6
+    }
+   ],
+   "tags": [
+    {
+     "label": "Highlights"
+    }
+   ]
+  }
+ ]
+}
