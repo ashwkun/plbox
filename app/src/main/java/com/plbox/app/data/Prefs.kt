@@ -38,13 +38,22 @@ private object EspnToPlIds : DataMigration<Preferences> {
     override suspend fun cleanUp() = Unit
 }
 
-enum class Alert(val key: String, val title: String, val subtitle: String, val default: Boolean) {
-    Goals("alert_goals", "Goals", "Scorer, assist and the new score", true),
-    Cards("alert_cards", "Red cards", "Sendings-off only", true),
-    Kickoff("alert_kickoff", "Kick-off", "When the match starts", true),
-    Results("alert_results", "Half-time and full-time", "Score at the break and the result", true),
-    Lineups("alert_lineups", "Line-ups", "About an hour before kick-off", false),
-    Reminder("alert_reminder", "Reminder", "15 minutes before kick-off", false),
+/**
+ * The Alerts rows (content.md 6.1, Appendix C #10): each one independent switch, on by default. Which matches a
+ * row reaches (main club, other followed clubs, belled matches) is decided by `live.AlertEngine.allowed`.
+ * [Lineups] keeps its 0.1 key but is on by default now: the line-ups alert replaces the removed reminder.
+ */
+enum class Alert(val key: String, val title: String, val subtitle: String, val default: Boolean = true) {
+    Goals("alert_goals", "Goals", "Scorer, assist and the new score; a goal ruled out"),
+    Cards("alert_cards", "Red cards", "Sendings-off only"),
+    Penalties("alert_penalties", "Penalties", "Awarded, saved, missed or overturned"),
+    Lineups("alert_lineups_v2", "Line-ups", "About an hour before kick-off, with the changes"),
+    Kickoff("alert_kickoff", "Kick-off", "When the match starts"),
+    Results("alert_results", "Half-time and full-time", "Score at the break, and the result with scorers"),
+    Fixtures("alert_fixtures", "Fixture changes", "Kick-off moved, postponed, abandoned"),
+    TeamNews("alert_team_news", "Team news", "Injury news for your main club; bans for all your clubs"),
+    Highlights("alert_highlights", "Highlights", "When the match video is up"),
+    Awards("alert_awards", "Awards", "Player and Manager of the Month"),
 }
 
 /** The app theme the user picked in Alerts and settings. */

@@ -22,9 +22,10 @@ import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /**
- * Looks ten days ahead and sets exact alarms for the matches you follow:
- * one to start live polling before kick-off and, optionally, a reminder.
- * Runs every few hours, at boot, and whenever you follow a club or bell a match.
+ * Looks ten days ahead and sets exact alarms that start live polling before each watched kick-off (the
+ * pre-match reminder is gone: the line-ups alert and the Live Update replace it, content.md 6.1). Also diffs the
+ * season schedule for fixture changes and checks the monthly awards (6.3). Runs every few hours, at boot, and
+ * whenever you follow a club or bell a match.
  */
 class ScheduleWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -38,6 +39,11 @@ class ScheduleWorker(context: Context, params: WorkerParameters) : CoroutineWork
         AlarmPlanner(applicationContext).plan(matches, settings)
         app.prefs.clearSeen(except = matches.map { it.id }.toSet())
         Muted.retain(applicationContext, matches.filter { it.isLive }.map { it.id }.toSet())
+        AlertStore(applicationContext).retain(
+            matches.filter { Duration.between(it.kickoff, now) < Duration.ofHours(12) }.map { it.id }.toSet(),
+        )
+        runCatching { FixtureWatch(applicationContext).check(settings, now) }
+        runCatching { TeamNewsWorker.plan(applicationContext, settings, matches, now) }
         return Result.success()
     }
 
@@ -66,17 +72,14 @@ class AlarmPlanner(private val context: Context) {
         val now = com.plbox.app.model.AppClock.now()
         val wanted = mutableMapOf<String, Pair<Instant, Match>>()
         for (m in matches) {
-            if (!settings.watches(m.id, m.home.club.id, m.away.club.id)) continue
+            if (!settings.followsEither(m) && m.id !in settings.belled) continue
             when {
                 m.isLive -> wanted["${AlarmReceiver.ACTION_START}|${m.id}"] = now.plusSeconds(2) to m
                 m.state == MatchState.Scheduled && m.kickoff.isAfter(now.minus(Duration.ofHours(1))) -> {
-                    val lead = if (settings.alert(Alert.Lineups)) LiveMatchService.LEAD else Duration.ofMinutes(5)
+                    // Line-ups land about 65 min before kick-off; the Live Update's Pre phase starts at 15.
+                    val lead = if (settings.alert(Alert.Lineups)) LiveMatchService.LEAD else Duration.ofMinutes(20)
                     val start = m.kickoff.minus(lead).let { if (it.isBefore(now)) now.plusSeconds(2) else it }
                     wanted["${AlarmReceiver.ACTION_START}|${m.id}"] = start to m
-                    val remind = m.kickoff.minus(Duration.ofMinutes(15))
-                    if (settings.alert(Alert.Reminder) && remind.isAfter(now)) {
-                        wanted["${AlarmReceiver.ACTION_REMINDER}|${m.id}"] = remind to m
-                    }
                 }
             }
         }
@@ -93,13 +96,9 @@ class AlarmPlanner(private val context: Context) {
         sp.edit().putStringSet("keys", wanted.keys).apply()
     }
 
+    @Suppress("UNUSED_PARAMETER")
     private fun pending(action: String, id: String, match: Match?): PendingIntent {
         val intent = AlarmReceiver.intent(context, action, id)
-        if (match != null) {
-            intent.putExtra(AlarmReceiver.EXTRA_ID, id)
-                .putExtra(AlarmReceiver.EXTRA_TITLE, "${match.home.club.name} v ${match.away.club.name}")
-                .putExtra(AlarmReceiver.EXTRA_KICKOFF, match.kickoff.toEpochMilli())
-        }
         return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
