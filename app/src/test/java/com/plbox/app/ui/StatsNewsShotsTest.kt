@@ -257,7 +257,7 @@ class StatsNewsShotsTest(private val shot: ShotsTest.Shot) {
             if (OUT.isBlank()) return listOf(arrayOf(ShotsTest.Shot("stats", null, false)))
             // Only what ShotsTest can't reach (the reader sheet, a typed search); everything else is ShotsTest's,
             // which `--tests '*ShotsTest*'` also runs, so rendering it here too would only overwrite the same files.
-            val screens = list("plbox.screens", "stats,news,search").filter { ShotsTest.ownsScreen(it).not() }
+            val screens = list("plbox.screens", "stats,news,search").filter { it.startsWith("story:") || it.startsWith("search:") }
             if (screens.isEmpty()) return listOf(arrayOf(ShotsTest.Shot("story-none", null, false)))
             val scenes = list("plbox.scenes", "live").map { it.takeUnless { s -> s == "live" } }
             val themes = list("plbox.themes", "light,dark").map { it == "dark" }

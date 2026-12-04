@@ -2,20 +2,20 @@
 # Renders every screen with the Robolectric harness (ShotsTest) in batches, then crops the tall
 # canvases into ~2400 px chunks a reviewer can read, skipping blank ones, and writes an index.
 #   ci/render_all.sh <out dir> [batches file]   (default batches: ci/render-batches.txt)
-# Batch line: name | screens | scenes | themes | follow
+# Batch line: name | screens | scenes | themes | follow [| height in dp, default 2400]
 set -u
 OUT=${1:?out dir}
 BATCHES=${2:-ci/render-batches.txt}
 cd "$(dirname "$0")/.."
 mkdir -p "$OUT/raw" "$OUT/chunks"
 fail=0
-while IFS='|' read -r name screens scenes themes follow <&3; do
-  name=$(echo $name); screens=$(echo $screens); scenes=$(echo $scenes); themes=$(echo $themes); follow=$(echo $follow)
+while IFS='|' read -r name screens scenes themes follow height <&3; do
+  name=$(echo $name); screens=$(echo $screens); scenes=$(echo $scenes); themes=$(echo $themes); follow=$(echo $follow); height=$(echo ${height:-})
   mkdir -p "$OUT/raw/$name"
   echo "== $name: $screens | $scenes | $themes | follow=${follow:-none}"
   ./gradlew :app:testDebugUnitTest --tests '*ShotsTest*' -q \
     -Dplbox.shots="$OUT/raw/$name" -Dplbox.screens="$screens" -Dplbox.scenes="$scenes" \
-    -Dplbox.themes="$themes" -Dplbox.follow="$follow" -Dplbox.insets=true 2>&1 \
+    -Dplbox.themes="$themes" -Dplbox.follow="$follow" -Dplbox.insets=true ${height:+-Dplbox.height=$height} 2>&1 \
     | grep -vE 'JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|^w:' | tail -5 || fail=1
 done 3< <(grep -vE '^\s*(#|$)' "$BATCHES")
 

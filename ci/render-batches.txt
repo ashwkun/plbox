@@ -1,9 +1,10 @@
-# name | screens | scenes | themes | follow   (see ci/render_all.sh)
+# name | screens | scenes | themes | follow [| height dp]   (see ci/render_all.sh)
 replay   | today,matches,table,match:2645324                                                         | pre-early,pre,live1,ht,live2,ft | light | 6
-sections | match:2645324:stats,match:2645324:lineups,match:2645324:commentary,match:2645324:table,match:2645324:summary | live2,ft | light | 6
-preview  | match:2645324:preview,match:2645324:lineups,match:2645324:info                             | pre-early,pre                   | light | 6
+sections | match:2645324:stats,match:2645324:lineups,match:2645324:commentary,match:2645324:table,match:2645324:summary | live2,ft | light | 6 | 4200
+preview  | match:2645324:preview,match:2645324:lineups,match:2645324:info                             | pre-early,pre                   | light | 6 | 4200
 club6    | club:6,club:6:matches,club:6:squad,club:6:news                                            | live1,ft                        | light | 6
 dark     | today,match:2645324,match:2645324:stats,club:6                                            | live2                           | dark  | 6
 live     | today,matches,table,stats,news,search,alerts,club:3,player:223340,player:154561,match:2645198 | live                     | light,dark | 3
 extra    | stats:clubs-xg,table:5,matches:20,search:sal,story:4771167                                | live                            | light | 3
 nofollow | today                                                                                     | live,pre                        | light |
+media    | video:6:4756727,photos:2645324:0,media-tiles:6 | ft | light,dark | 6 | 915

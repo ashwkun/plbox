@@ -310,8 +310,12 @@ class ShotsTest(private val shot: Shot) {
         private fun heightDp(screen: String): Int =
             System.getProperty("plbox.height")?.toIntOrNull() ?: if (screen == "gallery") GALLERY_DP else 2400
 
-        /** Screens StatsNewsShotsTest renders instead: the story reader (`story:<id>`) and a typed search (`search:<q>`). */
-        fun ownsScreen(screen: String): Boolean = !(screen.startsWith("story:") || screen.startsWith("search:"))
+        /**
+         * Screens other harnesses render instead: StatsNewsShotsTest takes the story reader (`story:<id>`) and a typed
+         * search (`search:<q>`); MediaShotsTest takes the player, photo pager and media tiles (`video:`, `photos:`, `media-tiles:`).
+         */
+        fun ownsScreen(screen: String): Boolean =
+            listOf("story:", "search:", "video:", "photos:", "media-tiles:").none { screen.startsWith(it) }
 
         /** `match:2645324:stats` → `plbox://match/2645324?section=stats`, and so on. */
         fun link(screen: String): DeepLink {
