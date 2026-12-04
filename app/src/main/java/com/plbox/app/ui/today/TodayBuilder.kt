@@ -1,0 +1,952 @@
+package com.plbox.app.ui.today
+
+import com.plbox.app.model.Clubs
+import com.plbox.app.model.Half
+import com.plbox.app.model.Match
+import com.plbox.app.model.MatchEvent
+import com.plbox.app.model.MatchPeriod
+import com.plbox.app.model.MatchState
+import com.plbox.app.model.Result
+import com.plbox.app.model.StandingRow
+import com.plbox.app.model.Table
+import com.plbox.app.ui.Format
+import com.plbox.app.ui.today.TodayRules.Sec
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** Picks each followed club's focus match, the card order and the no-club hero (content.md §2.4). */
+internal class FocusPicker(
+    private val all: List<Match>,
+    table: Table?,
+    private val now: Instant,
+    private val zone: ZoneId,
+    private val xi: Map<String, XiOut>,
+    private val periods: Map<String, List<MatchPeriod>>,
+) {
+    private val positions = table?.rows.orEmpty().associate { it.club.id to it.position }
+
+    fun ftAt(m: Match): Instant = TodayRules.fullTimeAt(m, periods[m.id]?.filter { it.id >= 2 }?.mapNotNull { it.end }?.maxOrNull())
+
+    fun phase(m: Match): Phase = TodayRules.phaseOf(m, now, xi[m.id], if (m.isFinished) ftAt(m) else null, zone)
+
+    /** The club's next match that isn't called off, from now (a delayed match still counts until KO + 3 h). */
+    fun next(clubId: String): Match? = all.filter { it.involves(clubId) && !it.started && it.state != MatchState.Postponed }
+        .filter { phase(it) != Phase.NotPlayed }.minByOrNull { it.kickoff }
+
+    fun last(clubId: String): Match? = all.filter { it.involves(clubId) && it.isFinished }.maxByOrNull { it.kickoff }
+
+    fun focus(clubId: String): Focus? {
+        val ms = all.filter { it.involves(clubId) }.sortedBy { it.kickoff }
+        val phases = ms.associateWith(::phase)
+        phases.entries.firstOrNull { it.value in setOf(Phase.S3, Phase.S4, Phase.S5, Phase.S6, Phase.S7) }?.let { return Focus(clubId, it.key, it.value) }
+        phases.entries.firstOrNull { it.value == Phase.S2 }?.let { return Focus(clubId, it.key, it.value) }
+        val next = next(clubId)
+        val last = last(clubId)
+        if (last != null && now.isBefore(TodayRules.holdEnd(ftAt(last), next?.kickoff, zone))) return Focus(clubId, last, Phase.S8)
+        phases.entries.firstOrNull { (m, p) ->
+            (p == Phase.Postponed || p == Phase.Abandoned) && m.kickoff.isAfter(now.minus(Duration.ofHours(24))) &&
+                m.kickoff.isBefore(now.plus(Duration.ofDays(7))) && (next == null || m.kickoff.isBefore(next.kickoff))
+        }?.let { return Focus(clubId, it.key, it.value) }
+        return next?.let { Focus(clubId, it, phases[it] ?: phase(it)) }
+    }
+
+    /** Several followed clubs: main first in S2–S7/S9; others by tier then kick-off; one may go above the main club. */
+    fun ordered(byClub: Map<String, Focus?>, main: String?): List<Focus> {
+        val list = byClub.values.filterNotNull().groupBy { it.match.id }.map { (_, fs) ->
+            fs.firstOrNull { it.clubId == main } ?: fs.firstOrNull { it.clubId == it.match.home.club.id } ?: fs.first()
+        }
+        val mine = list.firstOrNull { it.clubId == main }
+        val others = list.filter { it !== mine }.sortedWith(compareBy({ it.phase.tier }, { it.match.kickoff }))
+        if (mine == null) return others
+        if (mine.phase.matchDay) return listOf(mine) + others
+        val above = others.firstOrNull()?.takeIf { it.phase.tier < mine.phase.tier }
+        return listOfNotNull(above, mine) + others.filter { it !== above }
+    }
+
+    private fun combined(m: Match) = (positions[m.home.club.id] ?: 20) + (positions[m.away.club.id] ?: 20)
+
+    /** No followed club: live lowest combined position; finished under 3 h; else the next round's unplayed. */
+    fun hero(): Focus? {
+        all.filter { it.isLive }.minByOrNull(::combined)?.let { return Focus(null, it, phase(it)) }
+        all.filter { it.isFinished && phase(it) == Phase.S7 }.minByOrNull(::combined)?.let { return Focus(null, it, Phase.S7) }
+        val rounds = TodayRules.rounds(all)
+        val round = TodayRules.nextRound(rounds, now.atZone(LONDON).toLocalDate()) ?: return null
+        val pick = round.matches.filter { !it.started && it.state != MatchState.Postponed && phase(it) != Phase.NotPlayed }
+            .minWithOrNull(compareBy<Match>({ if (positions.isEmpty()) 0 else combined(it) }, { it.kickoff }, { it.home.club.shortName }))
+            ?: return null
+        return Focus(null, pick, phase(pick))
+    }
+}
+
+/** Assembles [TodayUi] from the loaded data (content.md §3). Pure apart from reading [now]. */
+internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, private val now: Instant, private val zone: ZoneId) {
+    /** Extras without CONTENT items dated after now (a replay scene reads today's live feeds; a clock skew). */
+    private val e = extras?.let { x ->
+        val past = { t: com.plbox.app.data.TaggedItem -> !t.item.published.isAfter(now.plusSeconds(300)) }
+        x.copy(clubNews = x.clubNews.filter(past), matchNews = x.matchNews.mapValues { it.value.filter(past) }, highlights = x.highlights.filterValues(past))
+    }
+    private val all = c.all
+    private val rows = c.table?.rows.orEmpty()
+    private val settings = c.settings
+    private val followed = settings.followed
+    private val main = settings.main
+    private val noFollow = followed.isEmpty()
+    private val picker = FocusPicker(all, c.table, now, zone, c.xi, c.periods)
+    private val rounds = TodayRules.rounds(all)
+    private val londonToday = now.atZone(LONDON).toLocalDate()
+    private val windowDate = TodayRules.windowDate(all, now)
+    private val rowOf = rows.associateBy { it.club.id }
+    private val seasonStart = rows.isEmpty() || rows.all { it.overall.played == 0 }
+    private val baseline by lazy { TodayRules.baseline(rows, all, now) }
+    private val ais by lazy { TodayRules.asItStands(rows, all) }
+    private val phases = HashMap<String, Phase>()
+    private fun phase(m: Match) = phases.getOrPut(m.id) { picker.phase(m) }
+    private fun london(m: Match) = Format.date(m.kickoff, LONDON)
+
+    fun build(updatedAt: Instant?): TodayUi {
+        val focus = c.focus
+        val full = focus.filter { noFollow || it.clubId == main || it.phase.matchDay }
+        val fIds = full.map { it.match.id }.toSet()
+        val live = liveRows(fIds, focus.filter { it !in full }.map { it.match.id }.toSet())
+        val window = TodayRules.windowOpen(all, now, live.isNotEmpty())
+        val first = full.firstOrNull()?.phase
+        val mainFocus = focus.firstOrNull { it.clubId == main }
+        val closeSeason = !noFollow && main != null && mainFocus == null
+        val compact = live.isNotEmpty() && first in setOf(Phase.S0, Phase.S1, Phase.S8)
+
+        val cards = full.mapIndexed { i, f ->
+            val above = full.getOrNull(i - 1)
+            val form = when {
+                f.phase.live && i > 0 && (above?.phase?.live == true || (above?.clubId == main && above?.phase in setOf(Phase.S2, Phase.S3))) -> CardForm.LiveCompact
+                compact && i == 0 -> CardForm.Strip
+                f.phase in setOf(Phase.S0, Phase.S1, Phase.S8) && live.isNotEmpty() && i > 0 -> CardForm.Strip
+                else -> CardForm.Full
+            }
+            card(f, form)
+        }
+        val offRows = full.mapNotNull { f -> f.clubId?.let { offRow(it, f.match) } }
+
+        val sections = ArrayList<TodaySection>()
+        val order = TodayRules.order(first, window, closeSeason).toMutableList()
+        val award = awardSection()
+        if (award != null && award.second && first in setOf(Phase.S0, Phase.S1, Phase.S8, Phase.Postponed, Phase.Abandoned) && Sec.P in order) {
+            order.remove(Sec.P)
+            order.add(order.indexOf(Sec.O) + 1, Sec.P)
+        }
+        val aSection = if (noFollow) null else asItStandsSection(fIds)
+        val shown = HashSet(fIds).apply { addAll(live.map { it.match.id }) }
+        for (s in order) {
+            when (s) {
+                Sec.F -> sections += FocusSection(cards, offRows, chooseClub = noFollow)
+                Sec.O -> otherClubs(focus.filter { it !in full }).takeIf { it.rows.isNotEmpty() }?.let { sections += it }
+                Sec.L -> if (live.isNotEmpty()) sections += LiveSection(live.take(6 + live.count { it.tag == FOLLOWED }), (live.size - 6 - live.count { it.tag == FOLLOWED }).coerceAtLeast(0))
+                Sec.A -> aSection?.let { sections += it }
+                Sec.D -> results(shown, first)?.let { sections += it; shown += it.groups.flatMap { g -> g.rows.map { r -> r.match.id } } }
+                Sec.C -> coming(first, full.firstOrNull(), window, shown)?.let { sections += it }
+                Sec.T -> if (aSection == null) tableSnapshot(first, mainFocus, window)?.let { sections += it }
+                Sec.N -> if (!noFollow) clubNews(first, mainFocus)?.let { sections += it }
+                Sec.M -> matchReading(first, full.firstOrNull())?.let { sections += it }
+                Sec.W -> if (!noFollow && first == Phase.S0 && !closeSeason) squadWatch()?.let { sections += it }
+                Sec.P -> award?.first?.let { sections += it }
+                Sec.G -> boot()?.let { sections += it }
+            }
+        }
+        sections += FooterSection(listOfNotNull(updatedAt?.let { "Updated ${Format.time(it, zone)}" }, "Data: Premier League").joinToString(" · "))
+        val liveCount = all.count { it.isLive }
+        val mainOff = mainFocus?.takeIf { it.phase == Phase.Postponed || it.phase == Phase.Abandoned }?.match
+        val offLabel = mainOff?.let {
+            val word = if (it.abandoned) "abandoned" else if (liveCount > 0) "off" else "postponed"
+            "${it.home.club.shortName} v ${it.away.club.shortName} $word"
+        }
+        val round = TodayRules.roundFor(rounds, londonToday)?.takeIf { it.contains(londonToday) } ?: TodayRules.nextRound(rounds, londonToday)
+        val subtitle = TodayRules.subtitle(
+            today = Format.date(now, zone), live = liveCount, matchweek = round?.matchweek, offLabel = offLabel,
+            breakUntil = TodayRules.breakUntil(all, londonToday), seasonOver = closeSeason && all.none { !it.isFinished },
+        )
+        return TodayUi(subtitle, sections, updatedAt, main?.let(Clubs::get))
+    }
+
+    // ---- F ---------------------------------------------------------------------------------------
+
+    private fun posLine(r: StandingRow?): String? =
+        if (r == null || seasonStart || r.overall.played == 0) null else "${Format.ordinal(r.position)} · ${r.overall.points} pts"
+
+    private fun formOf(clubId: String): List<Result> = if (seasonStart) emptyList() else rowOf[clubId]?.form.orEmpty().takeLast(5)
+
+    private fun events(m: Match): List<MatchEvent> = (c.details[m.id]?.events ?: c.events[m.id]).orEmpty()
+
+    private fun scorerLine(m: Match, clubId: String, ev: List<MatchEvent>): String? =
+        (listOfNotNull(TodayFacts.scorers(ev, clubId)) + TodayFacts.reds(ev, clubId)).joinToString(" · ").ifEmpty { null }
+
+    /** The club's top scorer for the key-player zone (pre-match), hidden while he has 0 goals. */
+    private fun topScorer(clubId: String): KeyPlayer? {
+        val l = e?.scorers?.byClub?.get(clubId)?.takeIf { it.value > 0 } ?: return null
+        val fpl = e.fpl?.byPl?.get(l.player.id)
+        val caption = when (fpl?.status) {
+            "i" -> "Injured"
+            "s" -> "Suspended"
+            "d" -> fpl.chance?.let { "Doubtful $it%" } ?: "Doubtful"
+            else -> null
+        }
+        return KeyPlayer(l.player.id, l.player.name.brief, l.value.toInt().toString(), Glyph.Ball, caption, l.player.shirt)
+    }
+
+    private fun latestScorer(ev: List<MatchEvent>, clubId: String): KeyPlayer? =
+        ev.filter { it.isGoal && it.kind != com.plbox.app.model.EventKind.OwnGoal && it.clubId == clubId && it.playerId != null }
+            .sortedWith(compareBy({ it.half }, { it.minute })).lastOrNull()
+            ?.let { KeyPlayer(it.playerId!!, it.player?.brief ?: return null) }
+
+    /**
+     * Live and half-time key-player zones (§3.4): the followed side's latest scorer, with the opponent's latest
+     * scorer beside him so the two panels stay balanced. Until the followed side scores, the zone collapses on
+     * both panels (no lone opponent cut-out over an empty panel). The no-club hero shows whichever side scored.
+     */
+    private fun liveScorers(ev: List<MatchEvent>, homeId: String, awayId: String, club: String?): Pair<KeyPlayer?, KeyPlayer?> {
+        if (club != null && latestScorer(ev, club) == null) return null to null
+        return latestScorer(ev, homeId) to latestScorer(ev, awayId)
+    }
+
+    private fun card(f: Focus, form: CardForm): FocusCardUi {
+        val m = f.match
+        val club = f.clubId
+        val p = f.phase
+        val d = c.details[m.id]
+        val ev = events(m)
+        val home = m.home.club
+        val away = m.away.club
+        val us = club?.let { m.sideOf(it)?.club }
+        val them = club?.let { m.opponentOf(it).club }
+        val lines = ArrayList<FactLine>()
+        var lead = Lead.None
+        var status: String? = null
+        var detail: String? = null
+        var eyebrow: String? = null
+        var hLine = posLine(rowOf[home.id])
+        var aLine = posLine(rowOf[away.id])
+        var hForm = formOf(home.id)
+        var aForm = formOf(away.id)
+        var hPlayer: KeyPlayer? = topScorer(home.id)
+        var aPlayer: KeyPlayer? = topScorer(away.id)
+        var highlights: HighlightsUi? = null
+        var added: String? = null
+        val fpl = e?.fpl
+        val matchNo = club?.let { id -> all.count { it.involves(id) && !it.kickoff.isAfter(m.kickoff) } } ?: 0
+
+        fun clubLines(includeBan: Boolean) {
+            if (club == null || us == null || them == null) return
+            if (fpl != null) {
+                val ours = TodayFacts.teamNews(fpl, club, matchNo)
+                lines += FactLine(LineKind.TeamNews, (if (p == Phase.S2 || p == Phase.S3) "${us.shortName}: " else "") + TodayFacts.teamNewsLine(ours, ban = includeBan))
+                if (p == Phase.S2 || p == Phase.S3) {
+                    val theirs = TodayFacts.teamNews(fpl, them.id, matchNo)
+                    val line = TodayFacts.teamNewsLine(theirs, ban = false, outAndSuspendedOnly = true)
+                    lines += FactLine(LineKind.TheirNews, "${them.shortName}: $line")
+                }
+                if (p == Phase.S1) TodayFacts.banWarnings(ours).forEach { lines += FactLine(LineKind.Ban, it) }
+            }
+        }
+        fun stakes() {
+            if (club == null || seasonStart) return
+            val round = rounds.firstOrNull { r -> r.matches.any { it.id == m.id } }?.matches ?: all.filter { it.matchweek == m.matchweek }
+            TodayRules.stakes(rows, all, m, club, round, now)?.let { lines += FactLine(LineKind.Stakes, it) }
+        }
+        fun nextLine() {
+            if (club == null) return
+            picker.next(club)?.takeIf { it.id != m.id }?.let { lines += FactLine(LineKind.Next, TodayRules.nextLine(it, club, zone)) }
+        }
+        fun impact() {
+            if (club == null) return
+            val day = london(m)
+            val dayMatches = all.filter { london(it) == day && it.state != MatchState.Postponed }
+            val dayOpen = dayMatches.any { !it.isFinished && !it.abandoned }
+            val first = dayMatches.minOfOrNull { it.kickoff } ?: m.kickoff
+            val base = TodayRules.tableAt(rows, all, first)
+            val after = if (!dayOpen && day.isBefore(windowDate)) TodayRules.tableAt(rows, all, day.plusDays(1).atStartOfDay(LONDON).toInstant()) else ais
+            val ended = if (!dayOpen && p == Phase.S8 && day.isBefore(londonToday)) day else null
+            TodayRules.tableImpact(after, base, club, dayOpen, ended)?.let { lines += FactLine(LineKind.Impact, it, strong = true) }
+        }
+        fun resultLines() {
+            highlights = e?.highlights?.get(m.id)?.let { HighlightsUi("Highlights · ${home.shortName} ${Format.score(m)} ${away.shortName}", it.link ?: it.item.url, it.item.image) }
+            hLine = scorerLine(m, home.id, ev)
+            aLine = scorerLine(m, away.id, ev)
+            hForm = emptyList(); aForm = emptyList()
+            // Key player: the followed side's top performer (FPL), else its scorer with most goals.
+            val side = club ?: listOf(m.home, m.away).maxByOrNull { it.score ?: 0 }?.club?.id
+            val fix = e?.fixtures?.firstOrNull { it.matchId == m.id }
+            val perf = if (fix != null && fpl != null && side != null) {
+                val sheet = (m.opponentOf(side).score ?: 1) == 0
+                TodayFacts.topPerformer(fix, fpl, side, sheet)
+            } else null
+            val player = perf?.let { performerPlate(it, fix, ev, m) } ?: side?.let { mostGoals(ev, it) }
+            // The other panel: that side's scorer with most goals, surname only (its scorer line has the minutes).
+            val other = side?.let { if (it == home.id) away.id else home.id }
+            val otherPlayer = other?.let { mostGoals(ev, it) }
+            hPlayer = if (side == home.id) player else otherPlayer
+            aPlayer = if (side == away.id) player else otherPlayer
+            if (club != null) {
+                impact()
+                TodayFacts.banLines(ev, club, fpl, matchNo, picker.next(club), ev.filter { it.isRed }).forEach { lines += FactLine(LineKind.Ban, it) }
+                injuries(d, club)?.let { lines += FactLine(LineKind.Injury, it) }
+                if (player == null && perf != null) lines += FactLine(LineKind.Performer, "Top performer: ${perf.name} · ${perf.reason}")
+            }
+            if (p == Phase.S7) xg(d)?.let { lines += FactLine(LineKind.Stats, it) }
+            nextLine()
+        }
+
+        when (p) {
+            Phase.S0 -> {
+                eyebrow = when {
+                    TodayRules.breakUntil(all, londonToday) != null -> "International break"
+                    club != null && noMatchThisRound(club) -> "No Premier League match this round"
+                    else -> null
+                }
+                status = TodayRules.when_(m, zone)
+                detail = if (m.tbc) null else TodayRules.inDays(m.kickoff, now, zone)
+                if (club != null) {
+                    gapLine(club)?.let { lines += FactLine(LineKind.Info, it) }
+                    picker.last(club)?.let { last -> TodayRules.lastShort(last, club)?.let { lines += FactLine(LineKind.Last, it) } }
+                }
+            }
+            Phase.S1 -> {
+                eyebrow = if (club != null && noMatchThisRound(club)) "No Premier League match this round" else null
+                status = TodayRules.s1When(m, now, zone)
+                detail = club?.let { "v ${TodayRules.opponent(m, it)} · ${Format.matchweek(m.matchweek)}" }
+                clubLines(includeBan = false)
+                lastMet(m, d)?.let { lines += FactLine(LineKind.Last, it) }
+                if (club != null) picker.last(club)?.takeIf { Duration.between(it.kickoff, now) < Duration.ofHours(72) }
+                    ?.let { last -> TodayRules.lastShort(last, club)?.let { lines += FactLine(LineKind.Last, it) } }
+            }
+            Phase.S2, Phase.S3 -> {
+                lead = Lead.Time
+                status = TodayRules.kickoffStatus(m, now) ?: TodayRules.countdown(m.kickoff, now)
+                val xi = c.xi[m.id]
+                val ourXi = xi != null && (if (club == null) xi.any else xi.of(m, club))
+                if (p == Phase.S3 && ourXi) {
+                    val hx = d?.homeLineup
+                    val ax = d?.awayLineup
+                    detail = listOfNotNull(hx?.formation, ax?.formation).takeIf { it.size == 2 }?.joinToString(" v ")
+                    hForm = emptyList(); aForm = emptyList(); hPlayer = null; aPlayer = null
+                    val sides = if (club == null) listOfNotNull(hx, ax) else listOfNotNull(d?.lineupOf(club))
+                    sides.forEach { x ->
+                        val name = Clubs.get(x.clubId).shortName
+                        val ch = TodayFacts.xiChanges(x, e?.lastXi?.get(x.clubId), fpl)
+                        val head = "$name XI" + (ch.count?.let { n -> " · $n change" + if (n == 1) "" else "s" } ?: "")
+                        lines += FactLine(LineKind.Xi, head, strong = true)
+                        lines += FactLine(LineKind.Xi, TodayFacts.xiText(x), emphasis = ch.ins)
+                        if (x.clubId == club) {
+                            val outs = ch.outs.map { (n, r) -> "$n ($r)" }
+                            if (outs.isNotEmpty()) lines += FactLine(LineKind.NotStarting, "Not starting: " + outs.joinToString(", "))
+                        }
+                    }
+                    if (club != null && them != null) {
+                        val theirs = d?.lineupOf(them.id)
+                        lines += FactLine(
+                            LineKind.Opponent,
+                            if (theirs == null) "${them.shortName} XI not out yet"
+                            else listOfNotNull("${them.shortName} ${theirs.formation.orEmpty()}".trim(), opponentChanges(theirs, fpl)).joinToString(" · "),
+                        )
+                    }
+                    stakes()
+                } else {
+                    detail = Format.ground(m.venue)
+                    d?.referee?.let { lines += FactLine(LineKind.Referee, "Ref $it") }
+                    if (now.isBefore(m.kickoff)) {
+                        val due = m.kickoff.minus(Duration.ofMinutes(65))
+                        lines += FactLine(
+                            LineKind.LineupsDue,
+                            if (now.isBefore(due)) "Line-ups due about ${Format.time(due, zone)}" else "${us?.shortName ?: "Line-ups"}${if (us != null) " XI" else ""} not out yet",
+                        )
+                    }
+                    clubLines(includeBan = true)
+                    if (club != null && them != null && xi?.of(m, them.id) == true) {
+                        d?.lineupOf(them.id)?.let { lines += FactLine(LineKind.Opponent, "${them.shortName} XI out" + (it.formation?.let { f -> " · $f" } ?: "")) }
+                    }
+                    stakes()
+                }
+            }
+            Phase.S4, Phase.S6 -> {
+                lead = Lead.Score
+                val early = TodayRules.early(m)
+                val late = TodayRules.lateAndClose(m)
+                val com = (c.commentary[m.id] ?: d?.commentary).orEmpty()
+                val periods = c.periods[m.id].orEmpty()
+                val now0 = TodayFacts.nowLine(m, ev, com, periods, now, late)
+                // Without a Now line (no commentary newer than the last goal yet), the momentum caption takes
+                // the strip rather than repeating a panel's scorer line; the last event is the final fallback.
+                val mom = if (!early) momentum(m, d) else null
+                detail = now0 ?: (if (early) kickedOff(m, d, periods) else null) ?: mom ?: latestEvent(ev)
+                hLine = scorerLine(m, home.id, ev); aLine = scorerLine(m, away.id, ev)
+                hForm = emptyList(); aForm = emptyList()
+                // Each panel: that side's latest scorer, surname only; both collapse in Late and close (§3.4).
+                if (!late) liveScorers(ev, home.id, away.id, club).let { (h, a) -> hPlayer = h; aPlayer = a }
+                else { hPlayer = null; aPlayer = null }
+                added = addedTime(m, com, periods)
+                if (club != null) {
+                    val swing = if (late && us != null && them != null) TodayRules.swing(rows, all, m, club, baseline, us.shortName, them.shortName) else null
+                    (swing ?: TodayRules.asItStandsLine(ais, baseline, club))?.let { lines += FactLine(LineKind.AsItStands, it, strong = true) }
+                }
+                if (mom != null && detail != mom) lines += FactLine(LineKind.Momentum, mom)
+            }
+            Phase.S5 -> {
+                lead = Lead.Score
+                val periods = c.periods[m.id].orEmpty()
+                val end = periods.firstOrNull { it.id == 1 }?.end
+                detail = end?.let { "Back about ${Format.time(it.plus(Duration.ofMinutes(15)), zone)}" }
+                hLine = scorerLine(m, home.id, ev); aLine = scorerLine(m, away.id, ev)
+                hForm = emptyList(); aForm = emptyList()
+                liveScorers(ev, home.id, away.id, club).let { (h, a) -> hPlayer = h; aPlayer = a }
+                if (club != null) injuries(d, club)?.let { lines += FactLine(LineKind.Injury, it) }
+                htStats(d)?.let { lines += FactLine(LineKind.Stats, it) }
+                if (club != null) TodayRules.asItStandsLine(ais, baseline, club)?.let { lines += FactLine(LineKind.AsItStands, it, strong = true) }
+            }
+            Phase.S7, Phase.S8 -> {
+                lead = Lead.Score
+                status = if (p == Phase.S7) "Full time" else TodayRules.ftDay(m.kickoff, now, zone)
+                detail = listOfNotNull(
+                    club?.let { m.resultFor(it) }?.let(TodayRules::resultWord),
+                    if (p == Phase.S7) Format.halfTime(m) else null,
+                ).joinToString(" · ").ifEmpty { null }
+                resultLines()
+            }
+            Phase.Postponed -> {
+                status = "Postponed"
+                detail = "Was ${TodayRules.when_(m, zone)} · new date to be confirmed"
+                hPlayer = null; aPlayer = null
+                e?.matchNews?.get(m.id)?.firstOrNull { TodayFacts.classify(it, m, null) == TodayFacts.Kind.Postponement }
+                    ?.let { lines += FactLine(LineKind.Why, it.item.title) }
+            }
+            Phase.Abandoned -> {
+                lead = Lead.Score
+                status = listOfNotNull("Abandoned", m.stoppedAt?.let { "after $it" }).joinToString(" ")
+                detail = "Awaiting a decision"
+                hLine = scorerLine(m, home.id, ev); aLine = scorerLine(m, away.id, ev)
+                hPlayer = null; aPlayer = null
+            }
+            Phase.NotPlayed -> status = "Not played · awaiting update"
+        }
+
+        val stripText = when {
+            p.result && club != null -> listOfNotNull(
+                m.resultFor(club)?.letter?.let { "$it ${m.sideOf(club)?.score}${Format.DASH}${m.opponentOf(club).score}" },
+                "v ${m.opponentOf(club).club.shortName}",
+                TodayRules.ftDay(m.kickoff, now, zone),
+            ).joinToString(" · ")
+            club != null -> "v ${TodayRules.opponent(m, club)} · ${TodayRules.when_(m, zone)}"
+            else -> "${home.shortName} v ${away.shortName} · ${TodayRules.when_(m, zone)}"
+        }
+        val stripPosition = club?.let { id ->
+            if (TodayRules.windowOpen(all, now, all.any { it.isLive })) TodayRules.asItStandsLine(ais, baseline, id) ?: rowOf[id]?.position?.let(Format::ordinal)
+            else rowOf[id]?.position?.let(Format::ordinal)
+        }
+        val bell = club == null && (p.preMatch || p.live)
+        return FocusCardUi(
+            match = m, clubId = club, phase = p, form = form, eyebrow = eyebrow, lead = lead, status = status, detail = detail,
+            home = PanelUi(home, hLine, hForm, hPlayer, m.home.redCards), away = PanelUi(away, aLine, aForm, aPlayer, m.away.redCards),
+            lines = lines, highlights = highlights, bell = bell, stripText = stripText, stripPosition = stripPosition,
+            added = added, stopped = m.suspended,
+        )
+    }
+
+    /** S7/S8 key player (content.md §3.4 line 7): goals on the plate with the ball glyph; the rest in the caption. */
+    private fun performerPlate(perf: TodayFacts.Performer, fix: com.plbox.app.data.FplFixture?, ev: List<MatchEvent>, m: Match): KeyPlayer {
+        val goals = fix?.goals?.entries?.firstOrNull { e?.fpl?.byFpl?.get(it.key)?.plId == perf.plId }?.value ?: 0
+        val caption = buildString {
+            append("Top performer")
+            if (goals == 0) append(" · ").append(perf.reason)
+            perf.bonus?.takeIf { it > 0 }?.let { append(" · FPL bonus ").append(it) }
+            if (fix?.finished != true) append(" (provisional)")
+        }
+        return KeyPlayer(
+            perf.plId, surnameFor(perf.plId, perf.name, ev, m),
+            value = goals.takeIf { it > 0 }?.toString(), glyph = if (goals > 0) Glyph.Ball else Glyph.None, caption = caption,
+        )
+    }
+
+    /** A side's scorer with most goals (latest on a tie), surname only; own goals don't count. */
+    private fun mostGoals(ev: List<MatchEvent>, clubId: String): KeyPlayer? =
+        ev.filter { it.isGoal && it.clubId == clubId && it.playerId != null && it.kind != com.plbox.app.model.EventKind.OwnGoal }
+            .groupBy { it.playerId }
+            .maxWithOrNull(compareBy({ it.value.size }, { g -> g.value.maxOf { it.half.ordinal * 1000 + it.minute } }))
+            ?.let { (id, gs) -> KeyPlayer(id!!, gs.first().player?.brief ?: return null) }
+
+    /** The strip's second line while live, when there is no Now line: the latest goal or card. */
+    private fun latestEvent(ev: List<MatchEvent>): String? {
+        val last = ev.filter { it.isGoal || it.isCard }.sortedWith(compareBy({ it.half }, { it.minute })).lastOrNull() ?: return null
+        val who = last.player?.brief ?: return null
+        val what = when {
+            last.isGoal -> if (last.kind == com.plbox.app.model.EventKind.OwnGoal) "Own goal" else "Goal"
+            last.isRed -> "Red card"
+            else -> "Yellow card"
+        }
+        return "$what · $who ${last.label}"
+    }
+
+    /** S3 opponent line: "1 change: Iwobi in" against its last XI (A.2 LastXI); null without one. */
+    private fun opponentChanges(xi: com.plbox.app.model.Lineup, fpl: com.plbox.app.data.FplBoot?): String? {
+        val last = e?.lastXi?.get(xi.clubId) ?: return null
+        val ch = TodayFacts.xiChanges(xi, last, fpl)
+        val n = ch.count ?: return null
+        if (n == 0) return "unchanged"
+        val names = ch.ins.take(3).joinToString(", ") + if (ch.ins.size > 3) " +${ch.ins.size - 3}" else ""
+        return "$n change${if (n == 1) "" else "s"}: $names in"
+    }
+
+    private fun surnameFor(plId: String, fallback: String, ev: List<MatchEvent>, m: Match): String =
+        ev.firstOrNull { it.playerId == plId }?.player?.brief
+            ?: c.details[m.id]?.let { d -> (d.homeLineup?.find(plId) ?: d.awayLineup?.find(plId))?.ref?.name?.brief }
+            ?: fallback
+
+    private fun noMatchThisRound(clubId: String): Boolean {
+        val round = TodayRules.roundFor(rounds, londonToday) ?: return false
+        return round.matches.none { it.involves(clubId) }
+    }
+
+    private fun gapLine(clubId: String): String? {
+        val r = rowOf[clubId] ?: return null
+        if (seasonStart) return null
+        val leader = rows.firstOrNull { it.position == 1 } ?: return null
+        return if (r.position == 1) {
+            val second = rows.firstOrNull { it.position == 2 } ?: return null
+            "${r.overall.points - second.overall.points} pts clear at the top"
+        } else "${leader.overall.points - r.overall.points} pts behind ${leader.club.shortName} in 1st"
+    }
+
+    /** "Last met: Spurs 3–1 Fulham · Apr 2026", "Reverse fixture: …", or "First Premier League meeting". */
+    private fun lastMet(m: Match, d: com.plbox.app.model.MatchDetail?): String? {
+        val prev = d?.preview?.previousMeetings?.filter { it.id != m.id && it.isFinished }?.maxByOrNull { it.kickoff }
+        if (d?.preview == null) return null
+        if (prev == null) return "First Premier League meeting"
+        val season = all.any { it.id == prev.id }
+        val label = if (season) "Reverse fixture" else "Last met"
+        val date = prev.kickoff.atZone(zone).let { java.time.format.DateTimeFormatter.ofPattern(if (season) "MMM" else "MMM yyyy", java.util.Locale.UK).format(it) }
+        return "$label: ${prev.home.club.shortName} ${Format.score(prev)} ${prev.away.club.shortName} · $date"
+    }
+
+    private fun kickedOff(m: Match, d: com.plbox.app.model.MatchDetail?, periods: List<MatchPeriod>): String {
+        val start = periods.firstOrNull { it.id == 1 }?.start ?: m.kickoff
+        val forms = listOfNotNull(d?.homeLineup?.formation, d?.awayLineup?.formation).takeIf { it.size == 2 }?.joinToString(" v ")
+        return listOfNotNull("Kicked off ${Format.time(start, zone)}", forms).joinToString(" · ")
+    }
+
+    /** "+4" from the commentary's added-time entry in this half, else MOMENTUM's announced injury time. */
+    private fun addedTime(m: Match, com: List<com.plbox.app.model.Commentary>, periods: List<MatchPeriod>): String? {
+        val half = TodayRules.half(m)
+        val clock = m.clockMinutes ?: return null
+        if (half == Half.First && clock < 45 || half == Half.Second && clock < 90) return null
+        val start = periods.firstOrNull { it.id == if (half == Half.First) 1 else 2 }?.start
+        com.filter { it.type.equals("added time", true) && (start == null || it.at?.isAfter(start) == true) }.maxByOrNull { it.at ?: Instant.MIN }
+            ?.let { Regex("""(\d+) minute""").find(it.text)?.groupValues?.get(1) }?.let { return "+$it" }
+        return periods.firstOrNull { it.id == if (half == Half.First) 1 else 2 }?.injuryMinutes?.takeIf { it > 0 }?.let { "+$it" }
+    }
+
+    /** Momentum rule (A.2): "Fulham on top · last 10 min" when 7 of the last 10 entries favour one side. */
+    private fun momentum(m: Match, d: com.plbox.app.model.MatchDetail?): String? {
+        val pts = d?.momentum.orEmpty()
+        if (pts.size < 10) return null
+        val last = pts.takeLast(10)
+        val home = last.count { it.value > 0 }
+        val away = last.count { it.value < 0 }
+        return when {
+            home >= 7 -> "${m.home.club.shortName} on top · last 10 min"
+            away >= 7 -> "${m.away.club.shortName} on top · last 10 min"
+            else -> null
+        }
+    }
+
+    /** "Off injured: Odobert 34'" from the commentary's substitutions "because of an injury". */
+    private fun injuries(d: com.plbox.app.model.MatchDetail?, clubId: String): String? {
+        val club = Clubs.get(clubId)
+        val subs = d?.commentary.orEmpty().filter { it.type.equals("substitution", true) && "injury" in it.text.lowercase() }
+            .mapNotNull { c ->
+                val r = Regex("""Substitution, (.+?)\. (.+?) replaces (.+?)\.""").find(c.text) ?: return@mapNotNull null
+                val team = r.groupValues[1]
+                if (!team.equals(club.name, true) && !team.equals(club.shortName, true)) return@mapNotNull null
+                "${TodayFacts.surname(r.groupValues[3])} ${TodayFacts.minute(c.time).orEmpty()}".trim()
+            }
+        return subs.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "Off injured: ")
+    }
+
+    private fun stat(d: com.plbox.app.model.MatchDetail?, key: String) = d?.stats?.firstOrNull { it.key == key }
+
+    private fun xg(d: com.plbox.app.model.MatchDetail?): String? =
+        stat(d, "expectedGoals")?.let { "xG ${Format.xgMatch(it.home)}${Format.DASH}${Format.xgMatch(it.away)}" }
+
+    /** "xG 1.24–0.31 · on target 4–1 · possession 58–42" (S5 line 4; missing reads as 0). */
+    private fun htStats(d: com.plbox.app.model.MatchDetail?): String? {
+        if (d == null || d.stats.isEmpty()) return null
+        val xg = stat(d, "expectedGoals")
+        val on = stat(d, "ontargetScoringAtt")
+        val poss = stat(d, "possessionPercentage")
+        return listOfNotNull(
+            "xG ${Format.xgMatch(xg?.home ?: 0.0)}${Format.DASH}${Format.xgMatch(xg?.away ?: 0.0)}",
+            "on target ${(on?.home ?: 0.0).toInt()}${Format.DASH}${(on?.away ?: 0.0).toInt()}",
+            poss?.let { "possession ${Math.round(it.home)}${Format.DASH}${Math.round(it.away)}" },
+        ).joinToString(" · ")
+    }
+
+    /** The S9 one-line row for a called-off match inside its window that isn't the focus. */
+    private fun offRow(clubId: String, focus: Match): String? {
+        val m = all.filter { it.involves(clubId) && it.id != focus.id }.firstOrNull { o ->
+            val p = phase(o)
+            (p == Phase.Postponed || p == Phase.Abandoned || p == Phase.NotPlayed) &&
+                o.kickoff.isAfter(now.minus(Duration.ofHours(24))) && o.kickoff.isBefore(now.plus(Duration.ofDays(7)))
+        } ?: return null
+        val day = m.kickoff.atZone(zone).dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.UK)
+        val opp = m.opponentOf(clubId).club.shortName
+        return when (phase(m)) {
+            Phase.Postponed -> "$day v $opp postponed · new date TBC"
+            Phase.Abandoned -> "$day v $opp abandoned · awaiting a decision"
+            else -> "$day v $opp · not played · awaiting update"
+        }
+    }
+
+    // ---- O ---------------------------------------------------------------------------------------
+
+    private fun otherClubs(rest: List<Focus>): OtherClubsSection {
+        val list = rest.mapNotNull { f ->
+            val id = f.clubId ?: return@mapNotNull null
+            val club = Clubs.get(id)
+            val m = f.match
+            val text = if (m.isFinished) TodayRules.lastShort(m, id)?.removePrefix("Last · ") ?: return@mapNotNull null
+            else "${TodayRules.when_(m, zone)} · ${TodayRules.opponent(m, id)}"
+            OtherRow(club, "${club.shortName} · $text", m.id)
+        }
+        val season = followed.filter { id -> c.focusByClub[id] == null && id != main }.map { id -> OtherRow(Clubs.get(id), "${Clubs.get(id).shortName} · season over", null) }
+        return OtherClubsSection(list + season)
+    }
+
+    // ---- L ---------------------------------------------------------------------------------------
+
+    private fun affectsYou(m: Match): Boolean {
+        val id = main ?: return false
+        val p = TodayRules.pos(baseline, id) ?: return false
+        val near = baseline.filter { kotlin.math.abs(it.position - p) <= 3 && it.clubId != id }.map { it.clubId }.toSet()
+        val nextOpp = picker.next(id)?.opponentOf(id)?.club?.id
+        return m.home.club.id in near || m.away.club.id in near || (nextOpp != null && m.involves(nextOpp))
+    }
+
+    private fun race(m: Match): Boolean {
+        fun r(id: String) = rowOf[id]?.position?.let { it in 3..6 || it in 16..19 } == true
+        return r(m.home.club.id) || r(m.away.club.id)
+    }
+
+    /** "Goal · Saka 71'" / "Red card · Rice 58'" for 3 minutes after it (§3.5). */
+    private fun subLine(m: Match): String? {
+        val ev = events(m)
+        val key = ev.filter { it.isGoal || it.isRed }.sortedWith(compareBy({ it.half }, { it.minute })).lastOrNull()
+        if (key == null) {
+            return null
+        }
+        val at = TodayFacts.wallTime(key.half, key.minute, c.periods[m.id].orEmpty(), m.kickoff)
+        if (Duration.between(at, now) >= Duration.ofMinutes(3) || at.isAfter(now.plusSeconds(60))) return null
+        val who = key.player?.brief ?: Clubs.get(key.clubId).shortName
+        return (if (key.isRed) "Red card · " else "Goal · ") + "$who ${key.label}"
+    }
+
+    private fun liveRows(fIds: Set<String>, followedNoCard: Set<String>): List<MatchRowUi> {
+        val live = all.filter { it.isLive && it.id !in fIds }
+        val held = all.filter { m -> m.isFinished && m.id !in fIds && live.any { it.kickoff == m.kickoff } }
+        return (live + held).groupBy { it.kickoff }.toSortedMap().values.flatMap { slot ->
+            slot.sortedWith(
+                compareBy<Match>(
+                    { m ->
+                        when {
+                            m.id in followedNoCard || followed.any { m.involves(it) } -> 0
+                            m.id in settings.belled -> 1
+                            !noFollow && affectsYou(m) -> 2
+                            race(m) -> 3
+                            else -> 4
+                        }
+                    },
+                    { it.home.club.shortName },
+                ),
+            ).map { m ->
+                val tag = when {
+                    followed.any { m.involves(it) } -> FOLLOWED
+                    m.id in settings.belled -> null
+                    !noFollow && affectsYou(m) -> "Affects you"
+                    else -> null
+                }
+                MatchRowUi(m, tag = tag, subLine = subLine(m), belled = m.id in settings.belled)
+            }
+        }
+    }
+
+    // ---- A / T -------------------------------------------------------------------------------------
+
+    private fun liveChip(id: String): String? = all.firstOrNull { it.isLive && it.involves(id) }?.let { m ->
+        listOfNotNull(Format.score(m), m.clockLabel).joinToString(" ")
+    }
+
+    private fun tableRows(lines: List<TodayRules.Line>, against: List<TodayRules.Line>?, range: IntRange, live: Boolean): List<TableRowUi> =
+        lines.filter { it.position in range }.map { l ->
+            TableRowUi(
+                position = l.position, club = Clubs.get(l.clubId),
+                arrow = against?.let { TodayRules.arrow(l.position, TodayRules.pos(it, l.clubId)) }.orEmpty(),
+                played = l.played, gd = l.gd, points = l.points,
+                form = if (live && liveChip(l.clubId) != null) emptyList() else formOf(l.clubId),
+                live = if (live) liveChip(l.clubId) else null,
+                followed = l.clubId in followed,
+            )
+        }
+
+    private fun around(p: Int): IntRange = if (p <= 3) 1..5 else if (p >= 19) 16..20 else (p - 2)..(p + 2)
+
+    private fun asItStandsSection(fIds: Set<String>): TableSection? {
+        val id = main ?: return null
+        val p = TodayRules.pos(baseline, id) ?: return null
+        val relevant = all.any { m ->
+            m.isLive && followed.none { m.involves(it) } && m.id !in fIds &&
+                listOf(m.home.club.id, m.away.club.id).any { cid -> TodayRules.pos(baseline, cid)?.let { kotlin.math.abs(it - p) <= 3 } == true }
+        }
+        if (!relevant) return null
+        val now = TodayRules.pos(ais, id) ?: return null
+        val range = around(now)
+        val rowsUi = tableRows(ais, baseline, range, live = true)
+        if (rowsUi.none { it.arrow.isNotEmpty() }) return null
+        val liveCount = all.count { it.isLive }
+        return TableSection("As it stands", "$liveCount live", null, rowsUi, asItStands = true, key = "A")
+    }
+
+    private fun tableSnapshot(first: Phase?, mainFocus: Focus?, window: Boolean): TableSection? {
+        if (rows.isEmpty()) return null
+        val mainPos = main?.let { rowOf[it]?.position }
+        val title = if (main == null || (mainPos ?: 99) <= 5) "Title race" else "Around ${Clubs.get(main).shortName}"
+        val (table, against, caption) = when {
+            window -> Triple(ais, baseline, if (all.any { it.isLive }) "As it stands" else "Today")
+            first == Phase.S8 && mainFocus?.phase == Phase.S8 -> {
+                val day = london(mainFocus.match)
+                val firstKo = all.filter { london(it) == day }.minOf { it.kickoff }
+                Triple(TodayRules.asItStands(rows, emptyList()), TodayRules.tableAt(rows, all, firstKo), "Since ${Format.shortDate(day)}")
+            }
+            else -> {
+                val (start, at) = TodayRules.roundStart(rows, all, rounds, now)
+                Triple(TodayRules.asItStands(rows, emptyList()), start, at?.let { "Since ${Format.shortDate(it, LONDON)}" })
+            }
+        }
+        val p = main?.let { TodayRules.pos(table, it) }
+        return if (title == "Title race") {
+            val list = tableRows(table, against, 1..4, live = window)
+            TableSection(title, caption, list.firstOrNull(), list.drop(1), asItStands = window, key = "T")
+        } else {
+            val range = around(p ?: 10)
+            TableSection(title, caption, null, tableRows(table, against, range, live = window), asItStands = window, key = "T")
+        }
+    }
+
+    // ---- D -------------------------------------------------------------------------------------------
+
+    private fun results(shown: Set<String>, first: Phase?): ResultsSection? {
+        val done = all.filter { m ->
+            m.isFinished && m.id !in shown && Duration.between(picker.ftAt(m), now) < Duration.ofHours(36) && !picker.ftAt(m).isAfter(now)
+        }
+        if (done.isEmpty()) return null
+        val groups = done.groupBy(::london).toSortedMap(compareByDescending { it }).map { (date, ms) ->
+            // A followed club's result lands here once F has moved on to its next match: first, per Principle 2.
+            val sorted = ms.sortedWith(order())
+            DayGroup(date, dayLabel(date), sorted.map { m ->
+                val ev = events(m)
+                MatchRowUi(
+                    m, homeScorers = scorerLine(m, m.home.club.id, ev), awayScorers = scorerLine(m, m.away.club.id, ev),
+                    highlights = e?.highlights?.get(m.id)?.let { it.link ?: it.item.url }, belled = m.id in settings.belled,
+                    tag = if (!noFollow && affectsYou(m)) "Affects you" else null,
+                )
+            })
+        }
+        val subtitle = if (first == Phase.S8) {
+            val round = rounds.firstOrNull { r -> r.matches.any { it.id == done.first().id } }
+            round?.let { r -> "${Format.matchweek(r.matchweek)} · ${r.matches.filter { it.isFinished }.sumOf { (it.home.score ?: 0) + (it.away.score ?: 0) }} goals" }
+        } else null
+        return ResultsSection(subtitle, groups)
+    }
+
+    private fun dayLabel(date: LocalDate): String = when (date) {
+        londonToday -> "Today"
+        londonToday.minusDays(1) -> if (now.atZone(LONDON).hour >= 17) "Last night" else "Yesterday"
+        londonToday.plusDays(1) -> "Tomorrow"
+        else -> Format.dayHeader(date)
+    }
+
+    // ---- C -------------------------------------------------------------------------------------------
+
+    private fun coming(first: Phase?, lead: Focus?, window: Boolean, shown: Set<String>): ComingSection? {
+        val upcoming = { m: Match -> m.isUpcoming && m.id !in shown && phase(m) != Phase.NotPlayed }
+        val focusRound = lead?.match?.let { m -> rounds.firstOrNull { r -> r.matches.any { it.id == m.id } } }
+        val todayRound = TodayRules.roundFor(rounds, londonToday)?.takeIf { it.contains(londonToday) }
+        val next = TodayRules.nextRound(rounds, londonToday)
+        val today = all.filter { upcoming(it) && london(it) == londonToday }
+        fun groups(ms: List<Match>): List<DayGroup> = ms.sortedWith(order()).groupBy(::london).toSortedMap().map { (d, l) ->
+            DayGroup(d, dayLabel(d), l.sortedWith(order()).map { MatchRowUi(it, tag = tagFor(it), belled = it.id in settings.belled) })
+        }
+        fun rest(r: TodayRules.Round?, except: Set<String>) = r?.matches.orEmpty().filter { upcoming(it) && it.id !in except }
+        val p = first ?: return null
+        val section = when {
+            p == Phase.S0 -> {
+                val r = next ?: return null
+                if (Duration.between(now, r.matches.minOf { it.kickoff }) > Duration.ofDays(4)) return null
+                val ms = rest(r, emptySet()) + if (window) today else emptyList()
+                ComingSection(if (window) "Coming up" else Format.matchweek(r.matchweek), null, groups(ms.distinctBy { it.id }), null, emptyList(), r.matchweek)
+            }
+            p == Phase.S1 || p == Phase.Postponed || p == Phase.Abandoned -> {
+                val r = focusRound ?: next ?: return null
+                if (window) {
+                    val restMs = rest(r, today.map { it.id }.toSet())
+                    ComingSection("Coming up", null, groups(today), label(restMs.size), groups(restMs), r.matchweek)
+                } else {
+                    val big = bigGame(r.matches.filter(upcoming))
+                    val restMs = rest(r, setOfNotNull(big?.match?.id))
+                    ComingSection(Format.matchweek(r.matchweek), big, emptyList(), label(restMs.size), groups(restMs), r.matchweek)
+                }
+            }
+            p == Phase.S2 || p == Phase.S3 -> {
+                val r = focusRound ?: todayRound
+                val restMs = rest(r, today.map { it.id }.toSet())
+                ComingSection("Later today", null, groups(today), restMs.size.takeIf { it > 0 }?.let { "$it more this matchweek" }, groups(restMs), r?.matchweek)
+            }
+            p.live || p == Phase.S7 -> ComingSection("Later today", null, groups(today), null, emptyList(), todayRound?.matchweek)
+            p == Phase.S8 -> {
+                val r = todayRound ?: next
+                if (window) {
+                    val restMs = rest(r, today.map { it.id }.toSet())
+                    ComingSection("Coming up", null, groups(today), label(restMs.size), groups(restMs), r?.matchweek)
+                } else {
+                    // The rest of the round; once it has all been played, the next round (headed with its own number).
+                    val own = rest(r, emptySet())
+                    val shown = if (own.isNotEmpty()) r else next
+                    val pool = own.ifEmpty { rest(next, emptySet()) }
+                    val big = bigGame(pool)
+                    val ms = pool.filter { it.id != big?.match?.id }
+                    ComingSection(shown?.matchweek?.let(Format::matchweek) ?: "Coming up", big, groups(ms), null, emptyList(), shown?.matchweek)
+                }
+            }
+            else -> return null
+        }
+        return section.takeIf { it.big != null || it.groups.isNotEmpty() || it.collapsed.isNotEmpty() }
+    }
+
+    private fun label(n: Int) = n.takeIf { it > 0 }?.let { "This matchweek · $it match" + if (it == 1) "" else "es" }
+
+    /** Principle 2: followed clubs, then belled, then AffectsYou, then kick-off and home name. */
+    private fun order(): Comparator<Match> = compareBy<Match>(
+        { if (followed.any(it::involves)) 0 else 1 }, { if (it.id in settings.belled) 0 else 1 }, { if (!noFollow && affectsYou(it)) 0 else 1 }, { it.kickoff }, { it.home.club.shortName },
+    )
+
+    private fun tagFor(m: Match): String? = when {
+        followed.any { m.involves(it) } -> null
+        !noFollow && affectsYou(m) -> "Affects you"
+        else -> null
+    }
+
+    private fun bigGame(pool: List<Match>): BigGameUi? {
+        if (seasonStart) return null
+        val m = TodayBuilder.pickBig(pool, rowOf) ?: return null
+        return BigGameUi(
+            m, rowOf[m.home.club.id]!!.position, rowOf[m.away.club.id]!!.position, formOf(m.home.club.id), formOf(m.away.club.id),
+            e?.h2h?.get(m.id),
+        )
+    }
+
+    // ---- N / M / W / P / G ------------------------------------------------------------------------------
+
+    private fun clubNews(first: Phase?, f: Focus?): NewsSection? {
+        val items = e?.clubNews.orEmpty()
+        if (items.isEmpty()) return null
+        val m = f?.match
+        val ft = m?.takeIf { it.isFinished }?.let(picker::ftAt)
+        val (lead, count) = when (first) {
+            Phase.S1 -> listOf(TodayFacts.Kind.TeamNews, TodayFacts.Kind.Preview) to 3
+            Phase.S8 -> listOf(TodayFacts.Kind.Report, TodayFacts.Kind.Reaction) to 3
+            Phase.Postponed, Phase.Abandoned -> listOf(TodayFacts.Kind.Postponement) to 3
+            else -> emptyList<TodayFacts.Kind>() to 5
+        }
+        val list = TodayFacts.clubNews(items, m, ft, lead, count).map { presented(it, m, ft) }
+        return list.takeIf { it.isNotEmpty() }?.let { NewsSection("${main?.let { Clubs.get(it).shortName } ?: "Club"} news", it, more = true, key = "N") }
+    }
+
+    /**
+     * The filled "Report" item keeps its bare title and the date its shell was made (a week before kick-off):
+     * show it as "Match report · Spurs 1–1 Fulham", dated at the whistle.
+     */
+    private fun presented(t: com.plbox.app.data.TaggedItem, m: Match?, ft: Instant?): com.plbox.app.model.NewsItem {
+        if (m == null || TodayFacts.classify(t, m, ft) != TodayFacts.Kind.Report || !t.item.title.trim().equals("Report", ignoreCase = true)) return t.item
+        return t.item.copy(
+            title = "Match report · ${m.home.club.shortName} ${Format.score(m).orEmpty()} ${m.away.club.shortName}",
+            published = maxOf(t.item.published, ft ?: m.kickoff.plus(Duration.ofMinutes(115))),
+        )
+    }
+
+    private fun matchReading(first: Phase?, f: Focus?): NewsSection? {
+        val m = f?.match ?: return null
+        val items = e?.matchNews?.get(m.id).orEmpty()
+        val order = when (first) {
+            Phase.S2 -> listOf(TodayFacts.Kind.TeamNews, TodayFacts.Kind.Preview)
+            Phase.S7 -> listOf(TodayFacts.Kind.Report, TodayFacts.Kind.Reaction)
+            else -> return null
+        }
+        val ft = m.takeIf { it.isFinished }?.let(picker::ftAt)
+        val list = TodayFacts.matchReading(items, m, ft, order).map { presented(it, m, ft) }
+        return list.takeIf { it.isNotEmpty() }?.let { NewsSection(if (first == Phase.S2) "Match reading" else "Report and reaction", it, more = false, key = "M") }
+    }
+
+    private fun squadWatch(): SquadSection? {
+        val id = main ?: return null
+        val fpl = e?.fpl ?: return null
+        val matchNo = all.count { it.involves(id) && it.isFinished } + 1
+        val n = TodayFacts.teamNews(fpl, id, matchNo)
+        fun upd(p: com.plbox.app.data.FplPlayer) = p.newsAdded?.let { "updated ${Format.ago(it, now, zone).lowercase()}" }
+        val list = n.suspended.map { SquadRow(it.plId, it.name, "Suspended", it.news.ifBlank { "Suspended" }, upd(it)) } +
+            n.out.map { SquadRow(it.plId, it.name, "Out", it.news.ifBlank { "Out" }, upd(it)) } +
+            n.doubtful.map { SquadRow(it.plId, it.name, "Doubtful", it.news.ifBlank { "${it.chance}% chance of playing" }, upd(it)) } +
+            n.oneFromBan.map { SquadRow(it.plId, it.name, "One booking from a ban", "${it.yellows} yellow cards", null) }
+        return SquadSection(Clubs.get(id), list)
+    }
+
+    /** P with whether it is promoted (the winner plays for a followed club, first 3 days). */
+    private fun awardSection(): Pair<AwardSection?, Boolean>? {
+        val awards = e?.awards.orEmpty()
+        val potm = awards.filter { it.kind == com.plbox.app.model.AwardKind.PlayerOfTheMonth }.maxByOrNull { it.month } ?: return null
+        // A new award is last month's, first seen under 10 days ago (a fresh install counts it from now).
+        val lastMonth = java.time.YearMonth.from(londonToday).minusMonths(1)
+        if (potm.month < lastMonth) return null
+        val seen = e?.awardSeen?.get("award:${potm.kind}:${potm.month}") ?: now
+        val age = Duration.between(seen, now)
+        if (age > Duration.ofDays(10)) return null
+        val manager = awards.firstOrNull { it.kind == com.plbox.app.model.AwardKind.ManagerOfTheMonth && it.month == potm.month }
+        val ours = potm.clubId in followed || manager?.clubId in followed
+        return AwardSection(potm, manager) to (ours && age < Duration.ofDays(3))
+    }
+
+    private fun boot(): BootSection? {
+        val board = e?.scorers
+        if (board != null && board.leaders.isNotEmpty()) {
+            val top = board.leaders.take(3)
+            if ((top.firstOrNull()?.value ?: 0.0) <= 0.0) return null
+            val ours = main?.let { board.byClub[it] }?.takeIf { l -> top.none { it.player.id == l.player.id } }
+            return BootSection(top, ours)
+        }
+        return null
+    }
+
+    companion object {
+        const val FOLLOWED = "followed"
+
+        /** The Big game: both clubs in the top 8, lowest combined position. */
+        fun pickBig(pool: List<Match>, rowOf: Map<String, StandingRow>): Match? = pool.filter { m ->
+            val h = rowOf[m.home.club.id]?.position ?: 99
+            val a = rowOf[m.away.club.id]?.position ?: 99
+            h <= 8 && a <= 8
+        }.minWithOrNull(compareBy({ (rowOf[it.home.club.id]?.position ?: 0) + (rowOf[it.away.club.id]?.position ?: 0) }, { it.kickoff }))
+
+        /** The match the Big game card would show, for loading its H2H with the extras. */
+        fun bigGameCandidate(c: TodayCore, now: Instant): Match? {
+            val rowOf = c.table?.rows.orEmpty().associateBy { it.club.id }
+            val rounds = TodayRules.rounds(c.all)
+            val today = now.atZone(LONDON).toLocalDate()
+            val pool = (TodayRules.roundFor(rounds, today)?.matches.orEmpty() + TodayRules.nextRound(rounds, today)?.matches.orEmpty())
+                .filter { it.isUpcoming }
+            return pickBig(pool, rowOf)
+        }
+    }
+}

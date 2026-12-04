@@ -1,0 +1,9 @@
+{
+  "events": [{"id": 12, "is_current": false, "finished": true}, {"id": 13, "is_current": true, "finished": false}],
+  "teams": [{"id": 18, "code": 6, "name": "Spurs"}, {"id": 9, "code": 54, "name": "Fulham"}],
+  "elements": [
+    {"id": 101, "code": 223094, "team": 18, "team_code": 6, "web_name": "Marmoush", "status": "a", "chance_of_playing_next_round": null, "news": "", "news_added": null, "goals_scored": 9, "yellow_cards": 2, "red_cards": 0, "minutes": 1080, "total_points": 80},
+    {"id": 102, "code": 441190, "team": 18, "web_name": "Odobert", "status": "i", "chance_of_playing_next_round": 0, "news": "Hamstring injury - Expected back 19 Dec ", "news_added": "2026-11-30T10:15:00.000000Z", "goals_scored": 1, "yellow_cards": 0, "red_cards": 0, "minutes": 300},
+    {"id": 103, "code": 244042, "team": 9, "team_code": 54, "web_name": "Muniz", "status": "d", "chance_of_playing_next_round": "75", "news": "Knock - 75% chance of playing", "news_added": "2026-12-01T18:00:00Z", "goals_scored": 6, "yellow_cards": 4, "red_cards": 0, "minutes": 990}
+  ]
+}
