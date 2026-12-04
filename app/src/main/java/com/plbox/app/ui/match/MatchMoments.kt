@@ -225,7 +225,11 @@ private fun GoalBanner(g: GoalMoment, match: Match, club: Club, names: MatchName
         fill = fill,
     ) {
         Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(76.dp).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
+            // E4: the scorer's "scores"/"celebrates" photo replaces the cut-out once the PL has one.
+            val photo = com.plbox.app.ui.media.LocalMatchMedia.current?.goalPhoto(g, names)
+            if (photo != null) {
+                com.plbox.app.ui.media.GoalPhotoThumb(photo, MediaFrom.MOMENTS, Modifier.padding(end = 12.dp).width(96.dp).fillMaxHeight())
+            } else Box(Modifier.width(76.dp).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
                 PlayerCutout(
                     g.scorerId, CutoutSize.M,
                     name = person,

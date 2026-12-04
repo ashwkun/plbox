@@ -418,6 +418,7 @@ object PlMappers {
             durationSeconds = if (video) dto.duration else null,
             clubIds = dto.references.filter { it.type == "SDP_FOOTBALL_TEAM" }.mapNotNull { it.sid },
             matchIds = dto.references.filter { it.type == "SDP_FOOTBALL_MATCH" }.mapNotNull { it.sid },
+            streamUrl = if (video) com.plbox.app.data.ext.VideoRules.streamOf(dto.additionalInfo) else null,
         )
     }
 }

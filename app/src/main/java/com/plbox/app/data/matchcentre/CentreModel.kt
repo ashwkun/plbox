@@ -211,6 +211,8 @@ data class CentreModel(
     val otherFollowed: List<Match> = emptyList(),
     /** Built with MATCH detail (line-ups, events): the tabs and default are final. */
     val detailLoaded: Boolean = false,
+    /** Ground, attendance (from S7), officials and managers in every state: the Info tab's card (content.md E5). */
+    val matchInfo: MatchInfo? = null,
 )
 
 /** An Elsewhere row: the match and its tag ("Affects you"), if any. */
@@ -301,6 +303,7 @@ object CentreBuilder {
             elsewhere = elsewhere,
             otherFollowed = otherFollowed,
             detailLoaded = d != null,
+            matchInfo = info,
         )
     }
 

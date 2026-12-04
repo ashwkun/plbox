@@ -34,6 +34,8 @@ data class Story(
     val playerIds: List<String>,
     /** Tag labels as the API gives them (`label:News`, `External`, …). */
     val tags: List<String>,
+    /** A video's HLS master (`additionalInfo.mediaKindStreamingUrl`): it plays in-app (content.md E6). */
+    val streamUrl: String? = null,
 ) {
     val hasBody: Boolean get() = !body.isNullOrBlank()
 

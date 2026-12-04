@@ -384,6 +384,8 @@ data class ContentDto(
     val thumbnailUrl: String? = null,
     val leadMedia: LeadMediaDto? = null,
     val references: List<ReferenceDto> = emptyList(),
+    /** Videos: `{"mediaKindStreamingUrl": …}` (E6); any shape tolerated. */
+    val additionalInfo: kotlinx.serialization.json.JsonElement? = null,
 )
 
 @Serializable

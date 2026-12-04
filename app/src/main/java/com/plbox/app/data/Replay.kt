@@ -133,6 +133,7 @@ class Replay(private val assets: AssetManager) : Interceptor {
          * - CONTENT (`footballapi.pulselive.com`): `content_text_EN@pageSize=30&tagNames=News`.
          * - FPL (`fantasy.premierleague.com`): `fpl_bootstrap-static`, `fpl_fixtures@event=13`.
          * - The site config (`resources.premierleague.com/…/config/`): `config_current-gameweek`.
+         * - TheSportsDB and MET Norway (media enrichments): [com.plbox.app.data.ext.MediaReplayKeys].
          */
         fun key(url: HttpUrl): String? {
             val host = url.host
@@ -160,6 +161,9 @@ class Replay(private val assets: AssetManager) : Interceptor {
                 }
                 host == "resources.premierleague.com" && "/config/" in url.encodedPath ->
                     "config_" + url.pathSegments.last().removeSuffix(".json")
+                // Media enrichments (E5 venue, E7 weather): data/ext/MediaReplayKeys.kt.
+                host == com.plbox.app.data.ext.SportsDb.HOST || host == com.plbox.app.data.ext.MetNo.HOST ->
+                    com.plbox.app.data.ext.MediaReplayKeys.key(url)
                 else -> extKey(url)
             }
         }

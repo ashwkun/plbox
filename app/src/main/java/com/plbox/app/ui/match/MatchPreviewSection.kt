@@ -121,6 +121,7 @@ fun MatchPreviewSection(detail: MatchDetail?, contentPadding: PaddingValues) {
     val fplPending = fplLoad.loading && fplLoad.value == null
     // E2: block 8 gains a first row "On Sky Sports Main Event · also Sky Sports Premier League".
     val tv = LocalMatchExtras.current.tv?.takeIf { com.plbox.app.data.ext.MatchEnrich.tvShown(m) }
+    val press = com.plbox.app.ui.media.LocalMatchMedia.current?.pressConference
 
     SectionList(contentPadding) {
         var i = 0
@@ -214,10 +215,11 @@ fun MatchPreviewSection(detail: MatchDetail?, contentPadding: PaddingValues) {
                 OfficialsCard(p.officials, p.managers, Modifier.entrance(e), tv)
             }
         }
-        // 9. Reading.
-        if (p.reading.isNotEmpty()) {
+        // 9. Reading (E6: may lead with one press conference).
+        if (p.reading.isNotEmpty() || press != null) {
             item(key = "reading-header") { SectionHeader("Reading") }
             val e = i++
+            press?.let { v -> item(key = "press-${v.id}") { PressConferenceRow(v, Modifier.entrance(e)) } }
             p.reading.forEachIndexed { k, n ->
                 item(key = "read-${n.id}") { ReadingRow(n, k, p.reading.size, Modifier.entrance(e)) }
             }

@@ -1,5 +1,6 @@
 package com.plbox.app.ui.match
 
+import com.plbox.app.ui.media.goalMoments
 import androidx.compose.runtime.CompositionLocalProvider
 import com.plbox.app.ui.components.rememberEntranceWindow
 import com.plbox.app.ui.components.LocalEntranceWindow
@@ -96,7 +97,7 @@ fun MatchScreen(matchId: String, section: String?, from: String? = null) {
     val ready = model?.let { it.detailLoaded || load.failed } == true
     val hint = rememberSaveable { section?.takeIf { it in MatchTabs.ALL } ?: MatchTabs.hint(match) }
     var shown by remember { mutableStateOf<List<String>?>(null) }
-    val wanted = model?.tabs?.takeIf { ready }
+    val wanted = model?.let { com.plbox.app.ui.media.MediaTabs.withInfo(it, it.tabs) }?.takeIf { ready }
     val keys = remember(wanted, shown) {
         if (wanted == null) listOf(hint) else MatchTabs.merge(shown, wanted)
     }
@@ -133,6 +134,10 @@ fun MatchScreen(matchId: String, section: String?, from: String? = null) {
     val centreLoads = listOf(centre.live.state, centre.content.state, centre.tables.state).map { it.collectAsStateWithLifecycle().value.refreshing }
     val refreshing = load.refreshing || centreLoads.any { it }
 
+    // Media enrichments (content.md E4–E7): photos, venue, videos, weather; each absent when its source fails.
+    val mediaLoad = com.plbox.app.ui.media.rememberMatchMedia(app, match)
+    val media = remember(mediaLoad, model) { mediaLoad.copy(goals = model?.goalMoments.orEmpty(), names = model?.names) }
+
     // E1–E3 (ratings, UK TV, shot map) for the header and every tab; absent until loaded or when a source fails.
     ProvideMatchExtras(app, matchId, vm.detail.state) {
     TintedToward(homeFill) {
@@ -149,7 +154,7 @@ fun MatchScreen(matchId: String, section: String?, from: String? = null) {
             } else null,
             onSectionChange = { requested = it },
         ) { s, padding ->
-          CompositionLocalProvider(LocalEntranceWindow provides rememberEntranceWindow()) {
+          CompositionLocalProvider(LocalEntranceWindow provides rememberEntranceWindow(), com.plbox.app.ui.media.LocalMatchMedia provides media) {
             when (s.key) {
                 CentreBuilder.LIVE, CentreBuilder.SUMMARY -> MatchLiveSection(model, padding, keptLive, onSection)
                 CentreBuilder.STATS -> MatchStatsSection(detail, padding)

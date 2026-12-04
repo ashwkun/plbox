@@ -383,4 +383,6 @@ data class NewsItem(
     val durationSeconds: Int?,
     val clubIds: List<String>,
     val matchIds: List<String>,
+    /** A video's HLS master (`additionalInfo.mediaKindStreamingUrl`): it plays in-app (content.md E6). */
+    val streamUrl: String? = null,
 )

@@ -180,6 +180,8 @@ fun AppShell(
     val motion = MaterialTheme.motionScheme
     val skeleton = rememberSkeletonPhase()
     val stories = rememberStorySheetState()
+    val media = remember { com.plbox.app.ui.media.MediaOverlayState() }
+    androidx.compose.runtime.SideEffect { stories.player = media::playStory }
     val motionScale by com.plbox.app.ui.theme.rememberMotionScale()
     val liveDot = com.plbox.app.ui.components.rememberLiveDotPhase()
     val goalHaptics = remember { com.plbox.app.ui.components.GoalHaptics() }
@@ -196,7 +198,8 @@ fun AppShell(
         com.plbox.app.ui.components.LocalLiveDotPhase provides liveDot,
         com.plbox.app.ui.components.LocalGoalHaptics provides goalHaptics,
         LocalStories provides stories,
-        com.plbox.app.ui.components.LocalPhotoInSheet provides stories::showsPhoto,
+        com.plbox.app.ui.components.LocalPhotoInSheet provides { key -> stories.showsPhoto(key) || media.showsPhoto(key) },
+        com.plbox.app.ui.media.LocalMediaOverlay provides media,
         // Screens draw straight on the shell's surface (no M3 Surface per screen), so default text to onSurface.
         LocalContentColor provides colors.onSurface,
     ) {
@@ -236,7 +239,7 @@ fun AppShell(
                         detail<GalleryRoute> { Gallery() }
                     }
                     AnimatedVisibility(
-                        visible = showBar,
+                        visible = showBar && !media.isOpen,
                         modifier = Modifier.align(Alignment.BottomCenter).aboveSharedElements(),
                         enter = slideInVertically(PlTheme.motion.defaultSpatialSpec()) { it },
                         exit = slideOutVertically(PlTheme.motion.defaultSpatialSpec()) { it },
@@ -245,6 +248,8 @@ fun AppShell(
                     }
                     // One native story reader for every screen (Today, Club, Match centre); News keeps its own.
                     StorySheetHost(stories)
+                    // The full-screen player and photo pager (content.md E4, E6), above the story sheet.
+                    com.plbox.app.ui.media.MediaOverlayHost(media)
                 }
             }
         }
