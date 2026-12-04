@@ -489,12 +489,12 @@ object NewsLogic {
 // ---- Fetching -------------------------------------------------------------------------------------
 
 /** One PLAYER_LB sort fetched page by page as far as a caller needed (ClubLeaders, rank chips). */
-internal class Board(val rows: List<LeaderDto>, val next: String?, val at: Instant)
+internal class BoardPages(val rows: List<LeaderDto>, val next: String?, val at: Instant)
 
 internal class PageCaches(clock: () -> Instant) {
     val managers = TtlCache<Unit, List<ManagerRowDto>>(clock) { Duration.ofHours(12) }
     val clubNews = TtlCache<String, List<TaggedNews>>(clock) { Duration.ofMinutes(10) }
-    val boards = ConcurrentHashMap<String, Board>()
+    val boards = ConcurrentHashMap<String, BoardPages>()
     val boardLocks = ConcurrentHashMap<String, Mutex>()
     val sheets = TtlCache<String, MatchSheet>(clock) { s -> if (s.final) null else Duration.ofMinutes(2) }
     val careers = TtlCache<String, List<CareerRow>>(clock) { Duration.ofDays(1) }
@@ -521,13 +521,13 @@ suspend fun League.board(stat: LeaderStat, maxPages: Int = 6, until: (List<Leade
         var b = pages.boards[key]?.takeIf { Duration.between(it.at, clock()) < Duration.ofMinutes(30) }
         if (b == null) {
             val p = api.leadersPage(stat.sort, 100)
-            b = Board(p.data, p.pagination?.next, clock())
+            b = BoardPages(p.data, p.pagination?.next, clock())
         }
         var leaders = PlMappers.leaders(b.rows, stat.key)
         var n = (b.rows.size + 99) / 100
         while (!until(leaders) && b!!.next != null && n < maxPages) {
             val p = runCatching { api.leadersPage(stat.sort, 100, b.next) }.getOrNull() ?: break
-            b = Board(b.rows + p.data, p.pagination?.next, b.at)
+            b = BoardPages(b.rows + p.data, p.pagination?.next, b.at)
             leaders = PlMappers.leaders(b.rows, stat.key)
             n++
         }
