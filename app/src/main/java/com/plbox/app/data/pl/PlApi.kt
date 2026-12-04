@@ -96,6 +96,25 @@ class PlApi(private val client: OkHttpClient, val season: Int = SEASON) {
     suspend fun commentaryPage(id: String, next: String? = null, limit: Int = 60): Page<CommentaryDto> =
         get("v2/matches/$id/commentary", "lang" to "en", "_limit" to "$limit", "_next" to next)
 
+    // ---- Club and Player pages (ClubPlayerDtos.kt) ---------------------------------------------
+
+    /** PLAYER(p) raw: one profile per competition and season, in no useful order (pick with `id`). */
+    suspend fun playerProfiles(id: String): List<kotlinx.serialization.json.JsonObject> = get("v2/players/$id")
+
+    /** MANAGERS: this season's managers, one row per spell. */
+    suspend fun managers(): Page<ManagerRowDto> = get("v1/$comp/managers", "_limit" to "100")
+
+    /** PLAYER_LB one page; pass the previous page's `_next` for the next 100. */
+    suspend fun leadersPage(sort: String, limit: Int = 100, next: String? = null): Page<LeaderDto> =
+        get("v3/$comp/players/stats/leaderboard", "_sort" to "$sort:desc", "_limit" to "$limit", "_next" to next)
+
+    /** CONTENT with tags and body kept (a [RawContentPageDto]). */
+    suspend fun content(pageSize: Int, reference: String?, type: String = "text"): RawContentPageDto =
+        getUrl("$CONTENT/$type/EN/", "pageSize" to "$pageSize", "references" to reference)
+
+    /** MOMENTUM(id) for sub and card reasons and the managers (`teamOfficial`). */
+    suspend fun momentumReasons(id: String): MomentumReasonsDto = get("v1/matches/$id/momentum")
+
     private suspend inline fun <reified T> get(path: String, vararg params: Pair<String, String?>): T =
         getUrl("$BASE/$path", *params)
 

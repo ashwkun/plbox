@@ -1,38 +1,165 @@
 package com.plbox.app.ui.club
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.plbox.app.R
-import com.plbox.app.ui.ClubData
+import com.plbox.app.model.Match
+import com.plbox.app.ui.Format
 import com.plbox.app.ui.components.EmptyState
+import com.plbox.app.ui.components.ErrorCard
 import com.plbox.app.ui.components.ScoreLineRow
 import com.plbox.app.ui.components.Skeleton
+import com.plbox.app.ui.nav.LocalNavigator
+import com.plbox.app.ui.theme.PlTheme
+import com.plbox.app.ui.theme.Radii
 import com.plbox.app.ui.theme.Space
 import com.plbox.app.ui.theme.groupShape
+import java.time.YearMonth
+
+private const val FROM_MATCHES = "club-matches"
 
 /**
- * Club Matches section (design.md 3.6 "Matches section"). Foundation stub: the season's fixtures as
- * ScoreLineRows (not shared elements: the overview may show the same match). Owner: the Club builder.
+ * Club Matches (3.6): a ButtonGroup Fixtures | Results (Results by default once the season is over), the club's
+ * season grouped by month. Live matches sit at the top of Fixtures; the next match carries a "Next" tag; result rows
+ * carry a 4 dp W/D/L bar on the club's side. Switching animates the rows in place.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ClubMatchesSection(data: ClubData?, contentPadding: PaddingValues) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = Space.l, bottom = contentPadding.calculateBottomPadding())) {
-        if (data == null) {
-            item { Skeleton(Modifier.padding(Space.screen).fillMaxSize()) }
+fun ClubMatchesSection(vm: ClubPageViewModel, contentPadding: PaddingValues) {
+    val load by vm.core.state.collectAsStateWithLifecycle()
+    val core = load.value
+    val colors = PlTheme.colors
+    val nav = LocalNavigator.current
+    val haptics = LocalHapticFeedback.current
+    val seasonOver = core != null && core.matches.isNotEmpty() && core.matches.none { it.isUpcoming || it.isLive }
+    var results by rememberSaveable(seasonOver) { mutableStateOf(seasonOver) }
+    val clubId = vm.clubId
+    val groups = remember(core?.matches, results) {
+        val ms = core?.matches.orEmpty()
+        val list = if (results) ms.filter { it.isFinished || it.abandoned }.sortedByDescending { it.kickoff }
+        else ms.filter { it.isLive } + ms.filter { !it.isLive && !it.isFinished && !it.abandoned }.sortedBy { it.kickoff }
+        list.groupBy { YearMonth.from(it.kickoff.atZone(Format.zone())) }.toList()
+    }
+    val nextId = core?.matches?.filter { it.isUpcoming }?.minByOrNull { it.kickoff }?.id
+    val tbc = remember(core?.season) { core?.season?.let(com.plbox.app.data.ClubLogic::placeholders).orEmpty() }
+    LazyColumn(
+        Modifier.fillMaxSize().testTag("club-matches"),
+        state = rememberLazyListState(),
+        contentPadding = PaddingValues(top = Space.l, bottom = contentPadding.calculateBottomPadding()),
+    ) {
+        item("toggle") {
+            Row(Modifier.padding(horizontal = Space.screen).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                listOf(false to "Fixtures", true to "Results").forEachIndexed { i, (value, label) ->
+                    ToggleButton(
+                        checked = results == value,
+                        onCheckedChange = {
+                            if (results != value) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            results = value
+                        },
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("toggle-${label.lowercase()}"),
+                        shapes = if (i == 0) ButtonGroupDefaults.connectedLeadingButtonShapes() else ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                        colors = ToggleButtonDefaults.colors(
+                            containerColor = colors.card,
+                            contentColor = colors.onSurface,
+                            checkedContainerColor = colors.ink,
+                            checkedContentColor = colors.onInk,
+                        ),
+                    ) { Text(label, style = PlTheme.typography.labelLarge) }
+                }
+            }
+        }
+        if (core == null) {
+            if (load.failed) item("error") { ErrorCard(load.error ?: "Couldn't load the fixtures", onRetry = vm::refresh, Modifier.padding(Space.screen)) }
+            else items(6) { i -> Skeleton(Modifier.padding(start = Space.screen, end = Space.screen, top = if (i == 0) Space.xxl else Space.groupGap).fillMaxWidth().height(64.dp), groupShape(i, 6)) }
             return@LazyColumn
         }
-        val fixtures = data.profile.fixtures.sortedBy { it.kickoff }
-        if (fixtures.isEmpty()) item { EmptyState(R.drawable.ic_sports_soccer, "Fixtures land here once they are published.") }
-        items(fixtures.size, key = { fixtures[it].id }) { i ->
-            ScoreLineRow(
-                fixtures[i],
-                shape = groupShape(i, fixtures.size),
-                modifier = Modifier.padding(horizontal = Space.screen).padding(bottom = Space.groupGap),
-            )
+        if (groups.isEmpty()) {
+            item("empty") {
+                EmptyState(
+                    if (results) R.drawable.ic_sports_soccer else R.drawable.ic_emoji_events,
+                    if (results) "No results yet: the season starts soon" else "Season complete",
+                    Modifier.animateItem(),
+                )
+            }
+        }
+        groups.forEach { (month, ms) ->
+            item("m-$month-$results") {
+                Text(
+                    Format.month(month),
+                    style = PlTheme.typography.titleSmall,
+                    color = colors.onSurface,
+                    modifier = Modifier.animateItem().padding(start = Space.screen + 4.dp, end = Space.screen, top = Space.xxl, bottom = Space.s).semantics { heading() },
+                )
+            }
+            ms.forEachIndexed { i, m ->
+                item(m.id) {
+                    Column(Modifier.animateItem()) {
+                        if (i > 0) Spacer(Modifier.height(Space.groupGap))
+                        MatchRow(m, clubId, groupShape(i, ms.size), next = m.id == nextId, tbc = m.id in tbc) { nav.openMatch(m.id, from = FROM_MATCHES) }
+                    }
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun MatchRow(m: Match, clubId: String, shape: androidx.compose.ui.graphics.Shape, next: Boolean, tbc: Boolean, onClick: () -> Unit) {
+    val colors = PlTheme.colors
+    val bar = resultColor(m, clubId)
+    val home = m.isHome(clubId)
+    ScoreLineRow(
+        // A placeholder kick-off reads "TBC" in the bug; the date under it stays (it is the matchweek's).
+        if (tbc && !m.tbc) m.copy(tbc = true) else m,
+        Modifier
+            .padding(horizontal = Space.screen)
+            .clip(shape)
+            .drawWithContent {
+                drawContent()
+                // The result bar sits on the club's own side (over a followed club's edge there).
+                if (bar != null) {
+                    val w = 4.dp.toPx()
+                    drawRect(bar, topLeft = androidx.compose.ui.geometry.Offset(if (home) 0f else size.width - w, 0f), size = Size(w, size.height))
+                }
+            },
+        shape = shape,
+        container = colors.card,
+        sharedFrom = FROM_MATCHES,
+        tag = if (next) "Next" else null,
+        // Every row carries its date ("Sun 6 Dec"); live rows keep their clock and S9 rows their status.
+        subLine = com.plbox.app.ui.components.BugText.subLine(m) ?: if (m.isLive) null else Format.shortDate(m.kickoff),
+        onClick = onClick,
+    )
 }

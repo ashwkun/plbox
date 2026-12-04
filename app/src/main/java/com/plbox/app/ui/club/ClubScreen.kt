@@ -1,6 +1,13 @@
 package com.plbox.app.ui.club
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,130 +17,257 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.plbox.app.R
 import com.plbox.app.app
+import com.plbox.app.data.ClubState
 import com.plbox.app.model.Club
 import com.plbox.app.model.Clubs
-import com.plbox.app.ui.ClubData
-import com.plbox.app.ui.ClubViewModel
+import com.plbox.app.model.MatchState
 import com.plbox.app.ui.Format
 import com.plbox.app.ui.components.ClubCrest
 import com.plbox.app.ui.components.ClubPanel
 import com.plbox.app.ui.components.CrestPlate
+import com.plbox.app.ui.components.CutoutSize
 import com.plbox.app.ui.components.FormPills
+import com.plbox.app.ui.components.LiveDot
+import com.plbox.app.ui.components.LocalPanelFill
+import com.plbox.app.ui.components.LowerThirdPlate
 import com.plbox.app.ui.components.PlIcon
+import com.plbox.app.ui.components.PlayerAvatar
+import com.plbox.app.ui.components.PlayerCutout
 import com.plbox.app.ui.feedViewModel
 import com.plbox.app.ui.nav.ClubCompactBar
 import com.plbox.app.ui.nav.DetailScaffold
 import com.plbox.app.ui.nav.ImmersiveHeader
 import com.plbox.app.ui.nav.LocalAppActions
+import com.plbox.app.ui.nav.LocalNavigator
 import com.plbox.app.ui.nav.LocalSettings
 import com.plbox.app.ui.nav.Sections
 import com.plbox.app.ui.nav.SharedKeys
 import com.plbox.app.ui.theme.ClubColors
 import com.plbox.app.ui.theme.PlTheme
 import com.plbox.app.ui.theme.PlType
+import com.plbox.app.ui.theme.rememberReducedMotion
 
 /**
  * Club page (design.md 3.6), route `club/{teamId}?section=`.
  *
  * Fixed signature (the shell calls it): [teamId] is the PL team id; [section] is `overview`, `matches`, `squad`,
  * `news` or null (overview). [from] is the shared-element origin (null for deep links): the header crest's key is
- * `SharedKeys.clubCrest(teamId, from)`. The header renders instantly from `Clubs.get(teamId)`.
- *
- * Foundation version: header (field, stripes, watermark, crest plate, name, ground, position/points/form,
- * Follow), compact bar and section stubs. The Club builder owns this package.
+ * `SharedKeys.clubCrest(teamId, from)`. The header renders instantly from `Clubs.get(teamId)` and fills in.
  */
 @Composable
 fun ClubScreen(teamId: String, section: String?, from: String? = null) {
     val app = LocalContext.current.app
-    val vm = feedViewModel(key = teamId) { ClubViewModel(app, teamId) }
-    val load by vm.club.state.collectAsStateWithLifecycle()
-    val data = load.value
-    val club = data?.profile?.club ?: Clubs.get(teamId)
+    val vm = feedViewModel(key = "club-page:$teamId") { ClubPageViewModel(app, teamId) }
+    val core by vm.core.state.collectAsStateWithLifecycle()
+    val extras by vm.extras.state.collectAsStateWithLifecycle()
+    val club = core.value?.club ?: Clubs.get(teamId)
     val fill = Color(club.palette.field)
+    // In-page links ("More" news, Fixtures) move the pager through the route the scaffold already follows.
+    var route by rememberSaveable { mutableStateOf(section) }
+    LaunchedEffect(section) { if (section != null) route = section }
     DetailScaffold(
         sections = Sections.club,
-        section = section,
-        header = { ClubHeader(club, data, from) },
+        section = route,
+        onSectionChange = { route = it },
+        header = { ClubHeader(club, core.value, extras.value, from) },
         compactBarFill = fill,
         compactBar = { ClubCompactBar(club, fill) },
         headerLuminanceLight = ClubColors.lightStatusIcons(fill),
     ) { s, padding ->
         when (s.key) {
-            Sections.matches.key -> ClubMatchesSection(data, padding)
-            Sections.squad.key -> ClubSquadSection(data, padding)
-            Sections.news.key -> ClubNewsSection(data, padding)
-            else -> ClubOverviewSection(data, padding)
+            Sections.matches.key -> ClubMatchesSection(vm, padding)
+            Sections.squad.key -> ClubSquadSection(vm, padding)
+            Sections.news.key -> ClubNewsSection(vm, padding)
+            else -> ClubOverviewSection(vm, padding) { route = it }
         }
     }
 }
 
+/**
+ * Header (3.6 + content.md 5.3): field, stripes and crest watermark; Follow and the status chip on the top row;
+ * crest plate 88, full name, ground and manager; "11th · 18 pts · GD −1" and form 5; the top scorer's cut-out on an
+ * Arch halo with "Top scorer · Son 7" (hidden while no club player has scored).
+ */
 @Composable
-private fun ClubHeader(club: Club, data: ClubData?, from: String?) {
-    val row = data?.table?.rows?.firstOrNull { it.club.id == club.id }
-    val ground = data?.profile?.fixtures?.firstOrNull { it.home.club.id == club.id }?.venue
+private fun ClubHeader(club: Club, core: ClubCore?, extras: ClubExtras?, from: String?) {
+    val row = core?.view?.row
+    val ground = core?.matches?.firstOrNull { it.isHome(club.id) }?.venue
+    val scorer = extras?.leaders?.firstOrNull { it.label == "Top scorer" }?.leader
+    val fill = Color(club.palette.field)
+    val on = ClubColors.onPanel(club.palette, fill)
     ImmersiveHeader(
         background = { ClubPanel(club.palette, Modifier.matchParentSize(), watermark = club, stroke = false) {} },
     ) {
-        val on = ClubColors.onPanel(club.palette, Color(club.palette.field))
-        Box(Modifier.fillMaxWidth().height(56.dp).padding(end = 16.dp), contentAlignment = Alignment.CenterEnd) {
-            FollowToggle(club)
-        }
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp)) {
-            ClubCrest(club, 68.dp, plate = CrestPlate.Club, reservePlate = true, clickable = false, sharedKey = SharedKeys.clubCrest(club.id, from))
-            Spacer(Modifier.height(12.dp))
-            Text(
-                club.name,
-                style = PlTheme.typography.headlineMedium,
-                color = on,
-                maxLines = 2,
-                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(22.sp, 28.sp, 1.sp),
-            )
-            Format.ground(ground)?.let { Text(it, style = PlTheme.typography.bodyMedium, color = on.copy(alpha = 0.8f)) }
-            if (row != null) {
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(row.position.toString(), style = PlType.scoreL, color = on)
-                        Text(Format.ordinal(row.position).dropWhile(Char::isDigit), style = PlTheme.typography.labelMedium, color = on, modifier = Modifier.padding(start = 2.dp, bottom = 4.dp))
+        CompositionLocalProvider(LocalPanelFill provides fill, LocalContentColor provides on) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 272.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().height(56.dp).padding(start = 64.dp, end = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                ) {
+                    if (core != null) StatusPill(core, on)
+                    FollowToggle(club)
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = scorer != null,
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                    enter = fadeIn(PlTheme.motion.defaultEffectsSpec()) + scaleIn(PlTheme.motion.defaultSpatialSpec(), initialScale = 0.92f),
+                    exit = fadeOut(PlTheme.motion.fastEffectsSpec()),
+                ) {
+                    if (scorer != null) {
+                        Box(Modifier.width(240.dp).height(150.dp)) {
+                            PlayerCutout(
+                                scorer.player.id, CutoutSize.XL, name = scorer.player.name, shirt = scorer.player.shirt,
+                                sharedFrom = "club-header", clubId = club.id,
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp),
+                            )
+                            LowerThirdPlate(
+                                "Top scorer · ${scorer.player.name.surname}",
+                                ring = Color(club.palette.ring),
+                                value = scorer.value.toInt().toString(),
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 14.dp).widthIn(max = 232.dp),
+                            )
+                        }
                     }
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(row.overall.points.toString(), style = PlType.scoreL, color = on)
-                        Text("pts", style = PlTheme.typography.labelMedium, color = on, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+                }
+                Column(Modifier.padding(start = 20.dp, top = 64.dp, bottom = 20.dp).width(if (scorer != null) 224.dp else 348.dp)) {
+                    ClubCrest(club, 68.dp, plate = CrestPlate.Club, reservePlate = true, clickable = false, sharedKey = SharedKeys.clubCrest(club.id, from))
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        club.name,
+                        style = PlTheme.typography.headlineMedium,
+                        color = on,
+                        maxLines = 2,
+                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(22.sp, 28.sp, 1.sp),
+                    )
+                    Format.ground(ground)?.let { Text(it, style = PlTheme.typography.bodyMedium, color = on.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    core?.manager?.let { m ->
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PlayerAvatar(m.id, 24.dp, club.palette, name = m.name, clickable = false, contentDescription = null)
+                            Text("Manager · ${Format.full(m.name)}", style = PlTheme.typography.bodyMedium, color = on.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                    FormPills(row.form, Modifier.padding(bottom = 6.dp), size = 18.dp)
+                    if (row != null) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Number(row.position.toString(), Format.ordinal(row.position).dropWhile(Char::isDigit), on, "${Format.ordinal(row.position)} in the table")
+                            Number(row.overall.points.toString(), "pts", on, "${row.overall.points} points")
+                            Number(Format.signed(row.overall.goalDifference), "GD", on, "goal difference ${Format.signed(row.overall.goalDifference)}")
+                        }
+                        val results = core.view.form.mapNotNull { it.resultFor(club.id) }
+                        if (results.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            FormPills(results, size = 18.dp)
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+@Composable
+private fun Number(value: String, suffix: String, on: Color, description: String) {
+    Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = description }) {
+        Text(value, style = PlType.scoreL, color = on)
+        Text(suffix, style = PlTheme.typography.labelMedium, color = on, modifier = Modifier.padding(start = 2.dp, bottom = 5.dp))
+    }
+}
+
 /**
- * The header's Follow toggle (3.6): white 20 % + bell + "Follow", or volt + check + "Following". 40 dp tall inside
- * a 48 dp touch target.
+ * The status chip (5.3 header): "Live 1–0 67'", "HT 1–0", "FT 2–1 · W", "Next · Sun 16:30", "Postponed",
+ * "Abandoned 67'". Scores read ours first. Tap opens the match.
+ */
+@Composable
+private fun StatusPill(core: ClubCore, on: Color) {
+    val nav = LocalNavigator.current
+    val m = core.focus.state.let { s -> if (s == ClubState.SeasonOver) null else core.focus.match } ?: return
+    val clubId = core.club.id
+    val text = when {
+        m.abandoned -> "Abandoned ${m.stoppedAt ?: ""}".trim()
+        m.state == MatchState.Postponed -> "Postponed"
+        m.state == MatchState.HalfTime -> "HT ${ClubCopy.ours(m, clubId)}"
+        m.isLive -> "Live ${ClubCopy.ours(m, clubId)} ${m.clockLabel ?: ""}".trim()
+        m.isFinished -> "FT ${ClubCopy.ours(m, clubId)}" + (m.resultFor(clubId)?.let { " · ${it.letter}" } ?: "")
+        else -> "Next · ${day(m)} ${if (m.tbc) "TBC" else Format.time(m.kickoff)}"
+    }
+    val live = m.isLive
+    val bg = if (live) PlTheme.colors.live else Color.Black.copy(alpha = 0.22f)
+    val fade = PlTheme.motion.fastEffectsSpec<Float>()
+    AnimatedContent(
+        text,
+        transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) },
+        label = "status",
+    ) { t ->
+        Row(
+            Modifier
+                .minimumInteractiveComponentSize()
+                .height(32.dp)
+                .clip(RoundedCornerShape(50))
+                .background(bg)
+                .clickable(onClickLabel = "Open the match") { nav.openMatch(m.id, from = FROM_FOCUS) }
+                .padding(horizontal = 12.dp)
+                .testTag("club-status"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (live) LiveDot(size = 6.dp, color = Color.White)
+            Text(t, style = PlTheme.typography.labelLarge, color = if (live) Color.White else on, maxLines = 1)
+        }
+    }
+}
+
+/** "Sun" within a week, else "Sun 13 Dec". */
+private fun day(m: com.plbox.app.model.Match): String {
+    val d = java.time.temporal.ChronoUnit.DAYS.between(Format.today(), Format.date(m.kickoff))
+    return when {
+        d == 0L -> "Today"
+        d == 1L -> "Tomorrow"
+        d in 2..6 -> m.kickoff.atZone(Format.zone()).dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.UK)
+        else -> Format.shortDate(m.kickoff)
+    }
+}
+
+/**
+ * The header's Follow toggle (3.6): white 20 % + bell + "Follow", or volt + check + "Following"; the icon container
+ * morphs Circle → Cookie4Sided when on, with a toggle haptic. 40 dp tall inside a 48 dp touch target.
  */
 @Composable
 private fun FollowToggle(club: Club) {
@@ -141,8 +275,10 @@ private fun FollowToggle(club: Club) {
     val settings = LocalSettings.current
     val actions = LocalAppActions.current
     val haptics = LocalHapticFeedback.current
+    val reduced = rememberReducedMotion()
     val on = club.id in settings.followed
     val bg by animateColorAsState(if (on) colors.volt else Color.White.copy(alpha = 0.2f), PlTheme.motion.fastEffectsSpec(), label = "follow")
+    val morph by animateFloatAsState(if (on) 1f else 0f, if (reduced) androidx.compose.animation.core.snap() else PlTheme.motion.fastSpatialSpec(), label = "follow-morph")
     val fg = if (on) colors.onVolt else Color.White
     Row(
         Modifier
@@ -156,11 +292,27 @@ private fun FollowToggle(club: Club) {
                 haptics.performHapticFeedback(if (on) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
                 actions.toggleFollow(club.id)
             }
-            .padding(horizontal = 16.dp),
+            .padding(start = 6.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        PlIcon(if (on) R.drawable.ic_check else R.drawable.ic_notifications, null, size = 18.dp, tint = fg)
+        Box(
+            Modifier
+                .size(28.dp)
+                .graphicsLayer {
+                    shape = com.plbox.app.ui.theme.MorphShape(followMorph, morph)
+                    clip = true
+                }
+                .background(if (on) colors.onVolt.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            PlIcon(if (on) R.drawable.ic_check else R.drawable.ic_notifications, null, size = 18.dp, tint = fg)
+        }
         Text(if (on) "Following" else "Follow", style = PlTheme.typography.labelLarge, color = fg)
     }
 }
+
+private val followMorph = androidx.graphics.shapes.Morph(
+    com.plbox.app.ui.theme.PlShapes.offPolygon,
+    com.plbox.app.ui.theme.PlShapes.onPolygon,
+)
