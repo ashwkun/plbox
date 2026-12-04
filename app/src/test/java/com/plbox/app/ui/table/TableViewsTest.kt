@@ -30,6 +30,19 @@ class TableViewsTest {
     private val mw12 by lazy { table("mw12_standings.json") }
     private val now = Instant.parse("2026-12-04T09:00:00Z")
 
+    @Test fun `race chips stay unique when the main club leads the table`() {
+        val clubs = standingsFt.rows.map { it.club }
+        val leader = clubs.first().id
+        assertEquals(listOf(leader), raceDefaults(clubs, leader))
+        val chips = raceChips(clubs, raceDefaults(clubs, leader))
+        assertEquals(clubs.size, chips.size)
+        assertEquals(chips.size, chips.map { it.id }.toSet().size)
+        assertEquals(leader, chips.first().id)
+        // A different main club comes second, right after the leader.
+        val other = clubs[7].id
+        assertEquals(listOf(leader, other), raceChips(clubs, raceDefaults(clubs, other)).take(2).map { it.id })
+    }
+
     @Test fun `time machine form is the last results up to the matchweek`() {
         val tot = ft.first { it.home.club.abbr == "TOT" }.home.club.id
         val after12 = TableViews.formAfter(ft, 12)

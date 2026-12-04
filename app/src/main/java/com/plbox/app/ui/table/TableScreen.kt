@@ -74,6 +74,7 @@ import com.plbox.app.app
 import com.plbox.app.data.Rounds
 import com.plbox.app.data.Split
 import com.plbox.app.data.TableModes
+import com.plbox.app.model.Club
 import com.plbox.app.model.Clubs
 import com.plbox.app.ui.Format
 import com.plbox.app.ui.components.ClubCrest
@@ -267,13 +268,8 @@ fun TableScreen(after: Int?) {
                                 val upTo = data.official.matchweek
                                 LaunchedEffect(upTo) { vm.loadRace(upTo) }
                                 val clubs = remember(data.official) { data.official.rows.map { it.club } }
-                                val defaults = remember(data.official, main) {
-                                    listOfNotNull(data.official.rows.firstOrNull()?.club?.id, main?.takeIf { id -> clubs.any { it.id == id } })
-                                }
-                                // The highlighted clubs' chips lead the row, so the main club's is on screen.
-                                val chips = remember(clubs, defaults) {
-                                    defaults.mapNotNull { id -> clubs.firstOrNull { it.id == id } } + clubs.filter { it.id !in defaults }
-                                }
+                                val defaults = remember(data.official, main) { raceDefaults(clubs, main) }
+                                val chips = remember(clubs, defaults) { raceChips(clubs, defaults) }
                                 PointsRaceCard(race, chips, defaults, Modifier.animateItem().padding(horizontal = Space.screen).padding(top = Space.xxl), marker = m?.n)
                             }
                         }
@@ -589,3 +585,11 @@ private fun TimeMachineToolbar(
         }
     }
 }
+
+/** The points race's default highlights: the leader and the main club, once each (the main club can be the leader). */
+internal fun raceDefaults(clubs: List<Club>, main: String?): List<String> =
+    listOfNotNull(clubs.firstOrNull()?.id, main?.takeIf { id -> clubs.any { it.id == id } }).distinct()
+
+/** The race's chip row: the highlighted clubs first, so the main club's chip is on screen, then everyone else; ids unique. */
+internal fun raceChips(clubs: List<Club>, defaults: List<String>): List<Club> =
+    (defaults.mapNotNull { id -> clubs.firstOrNull { it.id == id } } + clubs.filter { it.id !in defaults }).distinctBy { it.id }
