@@ -1,5 +1,6 @@
 package com.plbox.app.ui.match
 
+import com.plbox.app.ui.components.pageEntrance
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -88,28 +89,9 @@ internal object Origins {
     const val FORM = "match-form"
 }
 
-/**
- * First-load entrance: fade in and rise 16 dp, [index] × 40 ms later (capped at 6 steps, so nothing waits more
- * than 240 ms and nothing lasts more than 520 ms). Plays once per screen visit (saved, so scrolling back does not
- * replay it); static with reduced motion.
- */
+/** The page's local first-load entrance (16 dp rise, 40 ms steps, the first 8, once, after the page settles). */
 @Composable
-internal fun Modifier.entrance(index: Int): Modifier {
-    val reduced = rememberReducedMotion()
-    var done by rememberSaveable { mutableStateOf(reduced) }
-    val p = remember { Animatable(if (done) 1f else 0f) }
-    LaunchedEffect(Unit) {
-        if (done) return@LaunchedEffect
-        // The stagger is the spec's start delay (frame-driven), not a coroutine delay.
-        p.animateTo(1f, tween(280, delayMillis = index.coerceIn(0, 6) * 40, easing = FastOutSlowInEasing))
-        done = true
-    }
-    return graphicsLayer {
-        val v = p.value
-        alpha = v
-        translationY = (1f - v) * 16.dp.toPx()
-    }
-}
+internal fun Modifier.entrance(index: Int): Modifier = pageEntrance(index)
 
 /** A neutral card (design.md 1.2): card colour, radius 28, 16 dp padding. */
 @Composable
@@ -187,7 +169,8 @@ internal fun PlayerNewsRow(row: MatchCentre.NewsRow, club: Club, modifier: Modif
         PlayerAvatar(row.ref.id, AvatarSize.L, club.palette, shirt = row.ref.shirt, name = row.ref.name, sharedFrom = sharedFrom, clubId = club.id)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            AutoName(Format.full(row.ref.name), style = PlTheme.typography.titleSmall, color = colors.onSurface, min = NameFloor.row)
+            // The PL short form, as the Today card ("van de Ven", "Bruno Fernandes").
+            AutoName(row.ref.name.surname, style = PlTheme.typography.titleSmall, color = colors.onSurface, min = NameFloor.row)
             if (detail.isNotEmpty()) {
                 Text(detail, style = PlTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2)
             }

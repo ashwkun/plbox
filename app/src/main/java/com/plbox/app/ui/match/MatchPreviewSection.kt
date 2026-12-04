@@ -1,5 +1,8 @@
 package com.plbox.app.ui.match
 
+import com.plbox.app.data.matchcentre.TeamNewsRules
+import com.plbox.app.ui.nav.sharedScoreBug
+import com.plbox.app.ui.nav.SharedKeys
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -35,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -84,7 +86,6 @@ import com.plbox.app.ui.components.rememberReveal
 import com.plbox.app.ui.components.result
 import com.plbox.app.ui.feedViewModel
 import com.plbox.app.ui.nav.LocalNavigator
-import com.plbox.app.ui.nav.LocalSettings
 import com.plbox.app.ui.news.rememberNewsOpener
 import com.plbox.app.ui.theme.ClubColors
 import com.plbox.app.ui.theme.PlMotion
@@ -262,7 +263,7 @@ private class PreviewModel(
             val news = if (boot == null) emptyList() else newsSides.map { club ->
                 val full = MatchCentre.isNextMatch(m, extras?.forms?.get(club.id)?.next, now)
                 val played = rows.firstOrNull { it.club.id == club.id }?.overall?.played
-                club to MatchCentre.teamNews(club.id, boot, full, now, extras?.squads?.get(club.id).orEmpty(), played?.plus(1))
+                club to TeamNewsRules.arrange(MatchCentre.teamNews(club.id, boot, full, now, extras?.squads?.get(club.id).orEmpty(), played?.plus(1)), boot)
             }
             val stakes = if (followed != null && standings != null && isMatchDay(m) && extras?.table != null) {
                 MatchCentre.stakes(extras.table, m, followed.id, extras.round, now)?.takeIf { !it.allEqual }
@@ -353,8 +354,10 @@ private fun TeamNewsCard(club: Club, news: MatchCentre.TeamNews, modifier: Modif
                 modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
             )
         } else {
-            news.rows.take(6).forEach { PlayerNewsRow(it, club) }
-            val rest = news.rows.drop(6)
+            // One booking from a ban is its own group after the rest, never folded into "+n more".
+            val (flagged, ban) = TeamNewsRules.split(news.rows)
+            flagged.take(6).forEach { PlayerNewsRow(it, club) }
+            val rest = flagged.drop(6)
             if (rest.isNotEmpty()) {
                 AnimatedVisibility(
                     visible = more,
@@ -379,6 +382,10 @@ private fun TeamNewsCard(club: Club, news: MatchCentre.TeamNews, modifier: Modif
                     )
                     Chevron(more)
                 }
+            }
+            if (ban.isNotEmpty()) {
+                if (flagged.isNotEmpty()) Spacer(Modifier.height(8.dp))
+                ban.forEach { PlayerNewsRow(it, club) }
             }
         }
     }
@@ -473,6 +480,8 @@ private fun FormLine(club: Club, matches: List<Match>) {
             Spacer(Modifier.height(4.dp))
             Text(club.shortName, style = PlTheme.typography.labelMedium, color = colors.onSurface, maxLines = 1)
         }
+        // Each line its own origin: a meeting of the two clubs can sit in both lines, and shared keys must be unique.
+        val from = "${Origins.FORM}-${club.id}"
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
             matches.takeLast(5).forEachIndexed { k, f ->
                 val r = f.resultFor(club.id)
@@ -483,7 +492,7 @@ private fun FormLine(club: Club, matches: List<Match>) {
                     Modifier
                         .width(52.dp)
                         .clip(RoundedCornerShape(Radii.smallTile))
-                        .clickable(onClickLabel = "Open match") { nav.openMatch(f.id, from = null) }
+                        .clickable(onClickLabel = "Open match") { nav.openMatch(f.id, from = from) }
                         .testTag("match-row")
                         .padding(vertical = 6.dp)
                         .clearAndSetSemantics {
@@ -503,7 +512,8 @@ private fun FormLine(club: Club, matches: List<Match>) {
                     }
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        ClubCrest(opp.club, 16.dp, clickable = false)
+                        // The opponent's crest flies to its place in the match header; the score to the ScoreBlock.
+                        ClubCrest(opp.club, 16.dp, clickable = false, sharedKey = SharedKeys.matchCrest(f.id, !home, from))
                         Spacer(Modifier.width(3.dp))
                         Text(if (home) "H" else "A", style = PlTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                     }
@@ -511,6 +521,7 @@ private fun FormLine(club: Club, matches: List<Match>) {
                         Format.score(f.home.score, f.away.score) ?: "",
                         style = PlTheme.typography.labelSmall,
                         color = colors.onSurface,
+                        modifier = Modifier.sharedScoreBug(SharedKeys.scoreBug(f.id, from)),
                     )
                 }
             }
@@ -523,14 +534,8 @@ private fun FormLine(club: Club, matches: List<Match>) {
 @Composable
 private fun MeetingRow(meeting: Match, index: Int, count: Int, modifier: Modifier = Modifier) {
     val colors = PlTheme.colors
-    val settings = LocalSettings.current
-    val homeFollowed = meeting.home.club.id in settings.followed
-    val awayFollowed = meeting.away.club.id in settings.followed
-    val bg = if (homeFollowed || awayFollowed) colors.followTint else colors.card
-    // ScoreLineRow marks a followed side with a 3 dp data-colour bar on its outer edge; carry it up the eyebrow
-    // so the card reads as one piece.
-    val homeEdge = if (homeFollowed) ClubColors.dataColor(meeting.home.club.palette, bg, colors.isDark) else null
-    val awayEdge = if (awayFollowed) ClubColors.dataColor(meeting.away.club.palette, bg, colors.isDark) else null
+    // Every meeting involves both clubs: no follow tint or edge bars here (they would mark every row).
+    val bg = colors.card
     val d = meeting.kickoff.atZone(Format.zone()).toLocalDate()
     val eyebrow = listOfNotNull(Format.monthYear(d), Format.ground(meeting.venue)).joinToString(" · ")
     Column(
@@ -539,12 +544,7 @@ private fun MeetingRow(meeting: Match, index: Int, count: Int, modifier: Modifie
             .padding(bottom = Space.groupGap)
             .fillMaxWidth()
             .clip(groupShape(index, count))
-            .background(bg)
-            .drawBehind {
-                val w = 3.dp.toPx()
-                homeEdge?.let { drawRect(it, Offset.Zero, Size(w, size.height)) }
-                awayEdge?.let { drawRect(it, Offset(size.width - w, 0f), Size(w, size.height)) }
-            },
+            .background(bg),
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(eyebrow, style = PlTheme.typography.labelSmall, color = colors.caption, modifier = Modifier.weight(1f))
@@ -554,7 +554,7 @@ private fun MeetingRow(meeting: Match, index: Int, count: Int, modifier: Modifie
                 }
             }
         }
-        ScoreLineRow(meeting, shape = RectangleShape, container = bg, sharedFrom = Origins.MEETINGS)
+        NoFollowTint(meeting) { ScoreLineRow(meeting, shape = RectangleShape, container = bg, sharedFrom = Origins.MEETINGS) }
     }
 }
 
@@ -563,7 +563,7 @@ private fun MeetingRow(meeting: Match, index: Int, count: Int, modifier: Modifie
 @Composable
 private fun VenueCard(m: Match, v: MatchCentre.VenueForm, modifier: Modifier = Modifier) {
     val colors = PlTheme.colors
-    val (hc, ac) = remember(m, colors) { ClubColors.dataPair(m.home.club.palette, m.away.club.palette, colors.card, colors.isDark, colors.onSurfaceVariant) }
+    val (hc, ac) = rememberMatchColors(m)
     DetailCard(modifier) {
         Row(Modifier.fillMaxWidth()) {
             VenueRecord(m.home.club, "at home", v.home, Modifier.weight(1f), end = false)

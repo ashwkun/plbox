@@ -1,5 +1,6 @@
 package com.plbox.app.ui.club
 
+import com.plbox.app.ui.components.pageEntrance
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -25,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -71,16 +73,9 @@ import com.plbox.app.ui.theme.Space
  * Parts shared by the Club and Player pages: cards, tiles, news rows, the form strip and the club-centred table.
  */
 
-/** First-load entrance (once per item): fade and rise 16 dp, [index] × 40 ms apart, capped at 8 steps. */
+/** The page's local first-load entrance (16 dp rise, 40 ms steps, the first 8, once, after the page settles). */
 @Composable
-fun Modifier.entrance(index: Int): Modifier {
-    val p by rememberReveal(delayMs = index.coerceIn(0, 8) * 40)
-    val rise = with(LocalDensity.current) { 16.dp.toPx() }
-    return graphicsLayer {
-        alpha = p
-        translationY = (1f - p) * rise
-    }
-}
+fun Modifier.entrance(index: Int): Modifier = pageEntrance(index)
 
 /** A page card: card fill, radius 28, padding 16. */
 @Composable
@@ -224,7 +219,7 @@ fun resultColor(match: Match, clubId: String): Color? = match.resultFor(clubId)?
 
 /**
  * FormStrip (3.6): five FormTiles 68 × 88, newest on the right. Each: a 4 dp W/D/L top bar, the opponent crest 28,
- * the score (ours first) and H/A. Tap opens the match.
+ * the score home–away (Principle 11) and "A · L" (our venue and result, for perspective). Tap opens the match.
  */
 @Composable
 fun FormStrip(matches: List<Match>, clubId: String, modifier: Modifier = Modifier, from: String = "club-form") {
@@ -234,9 +229,8 @@ fun FormStrip(matches: List<Match>, clubId: String, modifier: Modifier = Modifie
         matches.forEachIndexed { i, m ->
             val opp = m.opponentOf(clubId).club
             val home = m.isHome(clubId)
-            val us = (if (home) m.home.score else m.away.score) ?: 0
-            val them = (if (home) m.away.score else m.home.score) ?: 0
             val bar = resultColor(m, clubId) ?: colors.chip
+            val r = m.resultFor(clubId)
             Column(
                 Modifier
                     .weight(1f)
@@ -246,19 +240,33 @@ fun FormStrip(matches: List<Match>, clubId: String, modifier: Modifier = Modifie
                     .background(colors.card)
                     .clickable { nav.openMatch(m.id, from = from) }
                     .testTag("match-row")
-                    .semantics { contentDescription = "${m.resultFor(clubId)?.name ?: ""} $us–$them ${if (home) "v" else "at"} ${opp.name}" },
+                    .semantics { contentDescription = formDescription(m, clubId) },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.fillMaxWidth().height(4.dp).background(bar))
                 Spacer(Modifier.height(8.dp))
                 ClubCrest(opp, 28.dp, clickable = false, contentDescription = null, sharedKey = SharedKeys.matchCrest(m.id, home = !home, from = from))
                 Spacer(Modifier.height(4.dp))
-                Text("$us${Format.DASH}$them", style = PlType.scoreS, color = colors.onSurface)
-                Text(if (home) "H" else "A", style = PlTheme.typography.labelSmall, color = colors.caption)
+                Text(ClubCopy.score(m), style = PlType.scoreS, color = colors.onSurface)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (home) "H · " else "A · ", style = PlTheme.typography.labelSmall, color = colors.caption)
+                    if (r != null) Text(r.letter, style = PlTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = colors.result(r))
+                }
             }
         }
         repeat(5 - matches.size) { Spacer(Modifier.weight(1f)) }
     }
+}
+
+/** "Leeds 1–0 Spurs, away, defeat": the score home–away, then our venue and result. */
+fun formDescription(m: Match, clubId: String): String {
+    val word = when (m.resultFor(clubId)) {
+        com.plbox.app.model.Result.Win -> "win"
+        com.plbox.app.model.Result.Draw -> "draw"
+        com.plbox.app.model.Result.Loss -> "defeat"
+        null -> null
+    }
+    return listOfNotNull("${m.home.club.shortName} ${ClubCopy.score(m)} ${m.away.club.shortName}", if (m.isHome(clubId)) "home" else "away", word).joinToString(", ")
 }
 
 /**
@@ -271,9 +279,9 @@ fun TableWindow(rows: List<TableRowView>, clubId: String, modifier: Modifier = M
     val nav = LocalNavigator.current
     Column(modifier.padding(horizontal = Space.screen).fillMaxWidth().clip(RoundedCornerShape(Radii.groupOuter)).background(colors.card).clickable { nav.openTable() }) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
-            Spacer(Modifier.width(28.dp + 12.dp + 28.dp + 12.dp))
+            Spacer(Modifier.width(24.dp + 36.dp + 24.dp + 12.dp))
             Text("Club", style = PlTheme.typography.labelSmall, color = colors.caption, modifier = Modifier.weight(1f))
-            HeaderCell("P"); HeaderCell("GD"); HeaderCell("Pts")
+            HeaderCell("P"); HeaderCell("GD"); HeaderCell("Pts", 40.dp)
         }
         rows.forEachIndexed { i, r -> TableWindowRow(r, r.line.club.id == clubId, Modifier.entrance(i)) }
         Spacer(Modifier.height(8.dp))
@@ -281,58 +289,69 @@ fun TableWindow(rows: List<TableRowView>, clubId: String, modifier: Modifier = M
 }
 
 @Composable
-private fun RowScope.HeaderCell(text: String) {
-    Text(text, style = PlTheme.typography.labelSmall, color = PlTheme.colors.caption, textAlign = TextAlign.End, modifier = Modifier.width(36.dp))
+private fun RowScope.HeaderCell(text: String, width: Dp = 36.dp) {
+    Text(text, style = PlTheme.typography.labelSmall, color = PlTheme.colors.caption, textAlign = TextAlign.End, modifier = Modifier.width(width))
 }
 
+/**
+ * One row of Table ±2 in the shared row style (the Match centre's and Today's T): 52 dp, a 3 dp edge bar in the
+ * club's data colour on the follow tint for our row, position, the inline move ("▲3" / "▼1" in win / loss, "•" in
+ * draw for no change), crest, name, P and GD as captions, Pts in scoreM.
+ */
 @Composable
 private fun TableWindowRow(r: TableRowView, mine: Boolean, modifier: Modifier) {
     val colors = PlTheme.colors
     val l: TableLine = r.line
-    val bg by androidx.compose.animation.animateColorAsState(if (mine) colors.followTint else Color.Transparent, label = "mine")
+    val bg by androidx.compose.animation.animateColorAsState(if (mine) colors.followTint else Color.Transparent, PlTheme.motion.defaultEffectsSpec(), label = "mine")
+    val edge = com.plbox.app.ui.theme.ClubColors.dataColor(l.club.palette, colors.followTint, colors.isDark)
     Row(
         modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
             .clip(RoundedCornerShape(Radii.smallTile))
             .background(bg)
-            .height(44.dp)
+            .then(if (mine) Modifier.drawBehind { drawRect(edge, size = Size(3.dp.toPx(), size.height)) } else Modifier)
+            .height(52.dp)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(l.position.toString(), style = PlType.scoreXS, color = colors.onSurface, textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
-        Box(Modifier.width(40.dp).padding(start = 6.dp), contentAlignment = Alignment.CenterStart) { MoveMark(r.move) }
+        Text(l.position.toString(), style = PlType.scoreXS, color = colors.onSurface, textAlign = TextAlign.End, modifier = Modifier.width(24.dp))
+        Box(Modifier.width(36.dp).padding(start = 6.dp), contentAlignment = Alignment.CenterStart) { MoveMark(r.move, still = true) }
         ClubCrest(l.club, 24.dp, clickable = false, contentDescription = null)
         Spacer(Modifier.width(12.dp))
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(l.club.shortName, style = if (mine) PlTheme.typography.titleSmall else PlTheme.typography.bodyMedium, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             if (r.live) LiveDot(size = 6.dp)
         }
-        Cell(l.played.toString())
-        Cell(Format.signed(l.goalDifference))
-        Cell(l.points.toString(), strong = true)
+        Cell(l.played.toString(), mine)
+        Cell(Format.signed(l.goalDifference), mine)
+        Text(l.points.toString(), style = PlType.scoreM, color = colors.onSurface, textAlign = TextAlign.End, modifier = Modifier.width(40.dp))
     }
 }
 
 @Composable
-private fun RowScope.Cell(text: String, strong: Boolean = false) {
+private fun RowScope.Cell(text: String, mine: Boolean) {
     Text(
         text,
-        style = if (strong) PlType.scoreXS else PlTheme.typography.bodyMedium,
-        color = if (strong) PlTheme.colors.onSurface else PlTheme.colors.onSurfaceVariant,
+        style = PlTheme.typography.labelMedium,
+        // Captions never sit on the follow tint (Color.kt): onSurfaceVariant there.
+        color = if (mine) PlTheme.colors.onSurfaceVariant else PlTheme.colors.caption,
         textAlign = TextAlign.End,
         modifier = Modifier.width(36.dp),
     )
 }
 
-/** ▲2 / ▼1 in win/loss colours; nothing when unmoved. */
+/** ▲2 / ▼1 in win/loss colours; with [still], "•" in the draw colour when unmoved, else nothing. */
 @Composable
-fun MoveMark(move: Int, modifier: Modifier = Modifier) {
-    if (move == 0) return
+fun MoveMark(move: Int, modifier: Modifier = Modifier, still: Boolean = false) {
     val colors = PlTheme.colors
+    if (move == 0) {
+        if (still) Text("•", style = PlType.score2XS, color = colors.draw, modifier = modifier)
+        return
+    }
     Text(
         if (move > 0) "▲$move" else "▼${-move}",
-        style = PlTheme.typography.labelSmall,
+        style = PlType.score2XS,
         color = if (move > 0) colors.win else colors.loss,
         modifier = modifier,
     )

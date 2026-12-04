@@ -73,6 +73,22 @@ data class NowLine(
     val clubId: String?,
     /** A goal or red under 2 min old, or a goal the commentary hasn't named yet: held at the top. */
     val pinned: Boolean = false,
+    /** A pinned goal's in-app banner ("GOAL · Spurs 1–1", "Spurs equalise · Bergvall 60'"). */
+    val goal: NowGoal? = null,
+)
+
+/**
+ * The Now block's goal banner: the scoring club, the score before and after (home–away, for the digit roll) and
+ * the line, worded as the goal notification is (`AlertCopy.phrase`).
+ */
+data class NowGoal(
+    val clubId: String,
+    val club: String,
+    val before: Pair<Int, Int>,
+    val after: Pair<Int, Int>,
+    val line: String,
+    /** The scorer (PL id) for the banner's cut-out; null for an own goal or a scorer not yet named. */
+    val scorerId: String? = null,
 )
 
 object NowLines {
@@ -93,10 +109,36 @@ object NowLines {
         }
         if (fresh != null) {
             lines.remove(fresh)
-            lines.add(0, fresh.copy(pinned = true))
+            val goal = if (fresh.kind == NowKind.Goal) newestFirst.indexOfFirst { it.key == fresh.key }.takeIf { it >= 0 }?.let { i -> goalNote(newestFirst, i, match, names) } else null
+            lines.add(0, fresh.copy(pinned = true, goal = goal))
         }
         if (pending != null) lines.add(0, pending)
         return lines.take(count)
+    }
+
+    private val GOALS = setOf("goal", "penalty goal", "own goal")
+
+    /** The banner for the goal at [index] of [newestFirst]: the score it made, counted from the commentary. */
+    private fun goalNote(newestFirst: List<CommentaryLine>, index: Int, match: Match, names: MatchNames): NowGoal? {
+        val c = newestFirst[index]
+        val club = clubOf(match, c.team1) ?: return null
+        val upTo = newestFirst.drop(index).filter { it.type in GOALS }
+        val home = upTo.count { it.team1 == match.home.club.id }
+        val away = upTo.count { it.team1 == match.away.club.id }
+        val homeScored = club.id == match.home.club.id
+        val before = if (homeScored) (home - 1) to away else home to (away - 1)
+        val ours = if (homeScored) before to (home to away) else (before.second to before.first) to (away to home)
+        val late = match.half == com.plbox.app.model.Half.Second && (c.minuteValue ?: 0) >= 85
+        val phrase = com.plbox.app.live.AlertCopy.phrase(club.shortName, ours.first, ours.second, late)
+        val who = names.surname(c.player1) ?: nameFromText(c.text)
+        val minute = c.minuteLabel.orEmpty()
+        val tail = when {
+            who == null -> "$minute · scorer to follow"
+            c.type == "own goal" -> "own goal, $who $minute"
+            c.type == "penalty goal" -> "$who $minute (pen)"
+            else -> "$who $minute"
+        }
+        return NowGoal(club.id, club.shortName, before, home to away, "$phrase · $tail".trim(), scorerId = c.player1?.takeIf { c.type != "own goal" })
     }
 
     /** One commentary entry in its short form, or null when it isn't meaningful (A.5). */
@@ -156,7 +198,14 @@ object NowLines {
             else -> return null
         }
         if (commentary.isEmpty()) return null
-        return NowLine("pending:${match.home.score}-${match.away.score}", match.clockLabel, "Goal · ${side.club.shortName} · scorer to follow", NowKind.Goal, side.club.id, pinned = true)
+        val after = (match.home.score ?: 0) to (match.away.score ?: 0)
+        val homeScored = side === match.home
+        val before = if (homeScored) (after.first - 1) to after.second else after.first to (after.second - 1)
+        val ours = if (homeScored) before to after else (before.second to before.first) to (after.second to after.first)
+        val late = match.half == com.plbox.app.model.Half.Second && (match.clockMinutes ?: 0) >= 85
+        val phrase = com.plbox.app.live.AlertCopy.phrase(side.club.shortName, ours.first, ours.second, late)
+        val goal = NowGoal(side.club.id, side.club.shortName, before, after, "$phrase · ${match.clockLabel?.let { "$it · " }.orEmpty()}scorer to follow")
+        return NowLine("pending:${match.home.score}-${match.away.score}", match.clockLabel, "Goal · ${side.club.shortName} · scorer to follow", NowKind.Goal, side.club.id, pinned = true, goal = goal)
     }
 
     /**
@@ -469,10 +518,17 @@ object CentreDerive {
                     val minutes = gs.joinToString(", ") { e ->
                         e.label + when (e.kind) { EventKind.PenaltyGoal -> " (pen)"; EventKind.OwnGoal -> " (og)"; else -> "" }
                     }
-                    ScorerLine(listOfNotNull(who, minutes).joinToString(" "), red = false, first = gs.first().half to gs.first().minute)
+                    ScorerLine(
+                        listOfNotNull(who, minutes).joinToString(" "), red = false, first = gs.first().half to gs.first().minute,
+                        key = "goal:$clubId:${g.playerId ?: who}:${if (g.kind == EventKind.OwnGoal) "og" else ""}", name = who, minutes = minutes,
+                    )
                 }
             val reds = es.filter { it.isRed }.map { e ->
-                ScorerLine(listOfNotNull(names.surname(e.playerId) ?: e.player?.let(MatchNames::surname), e.label).joinToString(" "), red = true, first = e.half to e.minute)
+                val who = names.surname(e.playerId) ?: e.player?.let(MatchNames::surname)
+                ScorerLine(
+                    listOfNotNull(who, e.label).joinToString(" "), red = true, first = e.half to e.minute,
+                    key = "red:$clubId:${e.playerId ?: who}", name = who, minutes = e.label,
+                )
             }
             return goals + reds
         }
@@ -491,7 +547,18 @@ object CentreDerive {
     }
 }
 
-data class ScorerLine(val text: String, val red: Boolean, val first: Pair<Half, Int>)
+/**
+ * One header line: [text] whole ("Muniz 21', 34'"), or [name] and [minutes] apart so a second goal animates only
+ * the minutes. [key] is the player and side (stable as his minutes grow).
+ */
+data class ScorerLine(
+    val text: String,
+    val red: Boolean,
+    val first: Pair<Half, Int>,
+    val key: String = text,
+    val name: String? = null,
+    val minutes: String? = null,
+)
 
 data class XiName(val surname: String, val playerId: String, val new: Boolean)
 

@@ -42,7 +42,7 @@ data class PlayerAvailability(val row: MatchCentre.NewsRow?) {
 internal fun AvailabilityBanner(row: MatchCentre.NewsRow, modifier: Modifier = Modifier) {
     val colors = PlTheme.colors
     val detail = MatchCentre.detailText(row)
-    val updated = MatchCentre.updatedText(row.updated, AppClock.now())
+    val updated = PlayerCopy.newsAge(row.updated, AppClock.now())
     DetailCard(modifier.testTag("availability"), padding = 16.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatusPill(MatchCentre.statusText(row), statusColor(row.status), outline = row.status == MatchCentre.NewsStatus.BanRisk)

@@ -71,8 +71,11 @@ class CentreDataTest {
         val fixture = load<List<FplFixtureDto>>("fpl_fixtures_13.json").single()
         val boot = load<FplBootstrapDto>("fpl_bootstrap_min.json")
         val top = CentreMappers.topPerformers(fixture, boot, SPURS, FULHAM, 1, 1)!!
-        assertEquals(3, top.players.size)
-        assertEquals(top.players.sortedByDescending { it.bps }.map { it.bps }, top.players.map { it.bps })
+        // 30, 26, then Bergvall (goal) and Charles level on 24: both are in, ranked "=3", the scorer first.
+        assertEquals(listOf(30, 26, 24, 24), top.players.map { it.bps })
+        assertEquals(listOf(1, 2, 3, 3), top.players.map { it.rank })
+        assertEquals(listOf(false, false, true, true), top.players.map { it.tied })
+        assertEquals("1 goal", top.players[2].reason)
         assertTrue(top.players.all { it.reason.isNotBlank() })
         assertEquals(!fixture.finished, top.provisional)
         val scorer = top.players.firstOrNull { it.reason == "1 goal" }

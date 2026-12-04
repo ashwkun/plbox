@@ -76,12 +76,13 @@ fun ClubOverviewSection(vm: ClubPageViewModel, contentPadding: PaddingValues, on
     val pathLoad by vm.path.state.collectAsStateWithLifecycle()
     val newsLoad by vm.news.state.collectAsStateWithLifecycle()
     val availLoad by vm.availability.state.collectAsStateWithLifecycle()
+    val topLoad by vm.top.state.collectAsStateWithLifecycle()
     val core = coreLoad.value
     val extras = extrasLoad.value
     val news = newsLoad.value
     val state = rememberLazyListState()
     val nav = com.plbox.app.ui.nav.LocalNavigator.current
-    CompositionLocalProvider(LocalClubExtras provides extras) {
+    CompositionLocalProvider(LocalClubExtras provides extras, LocalClubTop provides topLoad.value) {
         LazyColumn(
             Modifier.fillMaxSize().testTag("club-overview"),
             state = state,

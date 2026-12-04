@@ -1,6 +1,16 @@
 package com.plbox.app.ui.match
 
 import androidx.compose.animation.AnimatedContent
+import com.plbox.app.ui.nav.sharedCrest
+import com.plbox.app.ui.nav.sharedBounds
+import com.plbox.app.ui.nav.SharedResize
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.border
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -101,9 +111,11 @@ import com.plbox.app.ui.theme.PlType
 import com.plbox.app.ui.theme.rememberReducedMotion
 
 /**
- * The immersive match header (design.md 3.8, content.md 4.1): split club panels, three fixed columns (128 | 124 |
- * 128 inside 16 dp margins, so the score never touches a name), the chips row (line-ups chip, Mute this match) and
- * the info band. [model] is null until the centre's model is built; the header then draws from [match] alone.
+ * The immersive match header (design.md 3.8, content.md 4.1): split club panels; the top row (matchweek pill, and
+ * "Mute this match" in the trailing slot for a followed club's match); three columns (128 | 124 | 128 inside 16 dp
+ * margins, so the score never touches a name) with the side columns centred on the ScoreBlock; then the info band,
+ * which carries the "Line-ups out" chip. [model] is null until the centre's model is built: the header then draws
+ * from [seed] (the last header this match showed) or [match] alone, and grows into its model once.
  */
 @Composable
 internal fun MatchHeader(
@@ -113,13 +125,26 @@ internal fun MatchHeader(
     awayFill: Color,
     from: String?,
     otherLive: List<Match>,
+    seed: HeaderSeed? = null,
 ) {
-    val header = model?.header
-    val phase = model?.situation?.phase
+    val header = model?.header ?: seed?.header
+    val phase = model?.situation?.phase ?: seed?.phase
     val moment = rememberGoalMoment(match, armed = match.isLive)
     val flash = rememberGoalFlash(moment)
+    val colors = PlTheme.colors
+    // A panel that barely differs from ink (Fulham's black) gets a 1 dp onInk 14% stroke on what sits over it.
+    val homeStroke = ClubColors.contrast(homeFill, colors.ink) < STROKE_CONTRAST
+    val awayStroke = ClubColors.contrast(awayFill, colors.ink) < STROKE_CONTRAST
     // Scroll-linked collapse: the header's own position drives a gentle fade and parallax of its content.
     val collapse = remember { mutableFloatStateOf(0f) }
+    // Without a seed, the header grows into its model once (scorers, chips), then holds still.
+    var grow by remember { mutableStateOf(header == null) }
+    LaunchedEffect(header != null) {
+        if (header != null && grow) {
+            kotlinx.coroutines.delay(GROW_MS)
+            grow = false
+        }
+    }
     Column(
         Modifier.fillMaxWidth().onGloballyPositioned { c ->
             val h = c.size.height.toFloat().takeIf { it > 0f } ?: return@onGloballyPositioned
@@ -127,6 +152,7 @@ internal fun MatchHeader(
         },
     ) {
         ImmersiveHeader(
+            modifier = if (grow) Modifier.animateContentSize(PlTheme.motion.defaultSpatialSpec()) else Modifier,
             background = {
                 Row(Modifier.fillMaxSize()) {
                     ClubPanel(match.home.club.palette, Modifier.weight(1f).fillMaxSize().goalRing(flash.home), fill = homeFill, stroke = false) {}
@@ -139,27 +165,131 @@ internal fun MatchHeader(
                 alpha = 1f - 0.85f * c
                 translationY = c * 24.dp.toPx()
             }) {
-                Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) {
-                    InkPanel(Modifier.height(28.dp), shape = RoundedCornerShape(50)) {
-                        Text(
-                            "${Format.matchweek(match.matchweek)} · ${Format.shortDate(match.kickoff)}",
-                            style = PlTheme.typography.labelMedium,
-                            color = PlTheme.colors.onInk,
-                            modifier = Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
-                        )
-                    }
-                }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.Top) {
-                    SideColumn(match, match.home, home = true, header, homeFill, moment.homeGoals, from)
-                    CentreScoreBlock(match, header, phase, moment, from)
-                    SideColumn(match, match.away, home = false, header, awayFill, moment.awayGoals, from)
-                }
-                ChipsRow(match, header)
-                Spacer(Modifier.height(12.dp))
+                TopRow(match, header, awayStroke)
+                HeaderColumns(
+                    homeTop = { SideTop(match, match.home, home = true, header, homeFill, moment.homeGoals, from) },
+                    homeLines = { SideLines(match.home, home = true, header, homeFill) },
+                    score = { CentreScoreBlock(match, header, phase, moment, from, stroke = homeStroke || awayStroke) },
+                    awayTop = { SideTop(match, match.away, home = false, header, awayFill, moment.awayGoals, from) },
+                    awayLines = { SideLines(match.away, home = false, header, awayFill) },
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                // The header ends 16 dp under the ScoreBlock (or the longest scorer list).
+                Spacer(Modifier.height(16.dp))
             }
-            InfoBand(header)
+            InfoBand(header, stroke = homeStroke || awayStroke)
         }
         OtherMatchStrip(otherLive)
+    }
+}
+
+/** What the header last showed for a match, so a reopened match draws its scorers in the first frame. */
+@androidx.compose.runtime.Immutable
+internal data class HeaderSeed(val header: HeaderModel, val phase: Phase)
+
+/**
+ * The last [HeaderSeed] per match, for the life of the process (the back stack and the next visit): MatchScreen
+ * writes each model's header; the next MatchScreen for that match draws it until its own model is built.
+ */
+internal object HeaderSeeds {
+    private val seeds = object : LinkedHashMap<String, HeaderSeed>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, HeaderSeed>?) = size > 24
+    }
+
+    @Synchronized
+    operator fun get(matchId: String): HeaderSeed? = seeds[matchId]
+
+    @Synchronized
+    operator fun set(matchId: String, seed: HeaderSeed) {
+        seeds[matchId] = seed
+    }
+}
+
+private const val STROKE_CONTRAST = 1.5
+private const val GROW_MS = 700L
+
+/**
+ * The top row (56 dp): the matchweek pill, centred; with "Mute this match" it moves to the start (after the back
+ * button) and the pill takes the trailing slot. When the status chip carries the date (S8 Archived, another
+ * season), the pill reads only "Matchweek 1".
+ */
+@Composable
+private fun TopRow(match: Match, header: HeaderModel?, stroke: Boolean) {
+    val mute = header?.control == MatchControl.Mute
+    val dated = header?.status != null
+    val label = if (mute || dated) Format.matchweek(match.matchweek) else "${Format.matchweek(match.matchweek)} · ${Format.shortDate(match.kickoff)}"
+    Box(Modifier.fillMaxWidth().height(56.dp)) {
+        val pill: @Composable (Modifier) -> Unit = { m ->
+            InkPanel(m.height(28.dp), shape = RoundedCornerShape(50)) {
+                Text(
+                    label,
+                    style = PlTheme.typography.labelMedium,
+                    color = PlTheme.colors.onInk,
+                    maxLines = 1,
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
+                )
+            }
+        }
+        if (mute) {
+            Row(Modifier.fillMaxSize().padding(start = 64.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                pill(Modifier)
+                Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
+                MutePill(match, stroke)
+            }
+        } else {
+            pill(Modifier.align(Alignment.Center))
+        }
+    }
+}
+
+/**
+ * The three columns: each side's crest, name and formation centred on the ScoreBlock's height; its scorer lines
+ * hang under it. Side columns are 128 dp (narrower on small screens, never under the score).
+ */
+@Composable
+private fun HeaderColumns(
+    homeTop: @Composable () -> Unit,
+    homeLines: @Composable () -> Unit,
+    score: @Composable () -> Unit,
+    awayTop: @Composable () -> Unit,
+    awayLines: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    androidx.compose.ui.layout.Layout(
+        contents = listOf(homeTop, homeLines, score, awayTop, awayLines),
+        modifier = modifier.fillMaxWidth(),
+    ) { (ht, hl, sc, at, al), constraints ->
+        val width = constraints.maxWidth
+        val scoreW = 124.dp.roundToPx()
+        val side = minOf(128.dp.roundToPx(), (width - scoreW) / 2)
+        val gap = 12.dp.roundToPx()
+        val sideC = Constraints(minWidth = side, maxWidth = side)
+        val s = sc.map { it.measure(Constraints(maxWidth = scoreW)) }
+        val scoreH = s.maxOfOrNull { it.height } ?: 0
+        fun column(top: List<androidx.compose.ui.layout.Measurable>, lines: List<androidx.compose.ui.layout.Measurable>): Triple<List<androidx.compose.ui.layout.Placeable>, List<androidx.compose.ui.layout.Placeable>, Int> {
+            val t = top.map { it.measure(sideC) }
+            val l = lines.map { it.measure(sideC) }
+            val th = t.maxOfOrNull { it.height } ?: 0
+            val lh = l.maxOfOrNull { it.height } ?: 0
+            val y = ((scoreH - th) / 2).coerceAtLeast(0)
+            return Triple(t, l, y)
+        }
+        val (hT, hL, hY) = column(ht, hl)
+        val (aT, aL, aY) = column(at, al)
+        fun bottom(t: List<androidx.compose.ui.layout.Placeable>, l: List<androidx.compose.ui.layout.Placeable>, y: Int): Int {
+            val th = t.maxOfOrNull { it.height } ?: 0
+            val lh = l.maxOfOrNull { it.height } ?: 0
+            return y + th + if (lh > 0) gap + lh else 0
+        }
+        val height = maxOf(scoreH, bottom(hT, hL, hY), bottom(aT, aL, aY))
+        layout(width, height) {
+            val awayX = width - side
+            hT.forEach { it.place(0, hY) }
+            hL.forEach { it.place(0, hY + (hT.maxOfOrNull { p -> p.height } ?: 0) + gap) }
+            s.forEach { it.place((width - it.width) / 2, 0) }
+            aT.forEach { it.place(awayX, aY) }
+            aL.forEach { it.place(awayX, aY + (aT.maxOfOrNull { p -> p.height } ?: 0) + gap) }
+        }
     }
 }
 
@@ -202,26 +332,23 @@ private fun Modifier.goalRing(a: Animatable<Float, *>): Modifier {
 
 // ---- Side columns -------------------------------------------------------------------------------
 
+/**
+ * A side's crest (on its plate; tapping opens the club, and the badge flies to the Club header), short name, and
+ * the S3 formation. Positions are pre-match only (S1–S3), never once it kicks off.
+ */
 @Composable
-private fun SideColumn(
-    match: Match,
-    side: Side,
-    home: Boolean,
-    header: HeaderModel?,
-    fill: Color,
-    celebrate: Int,
-    from: String?,
-) {
+private fun SideTop(match: Match, side: Side, home: Boolean, header: HeaderModel?, fill: Color, celebrate: Int, from: String?) {
     val on = ClubColors.onPanel(side.club.palette, fill)
-    val position = header?.positions?.let { if (home) it.first else it.second }
+    val position = header?.positions?.let { if (home) it.first else it.second }?.takeIf { !match.started }
     val formation = header?.formations?.let { if (home) it.first else it.second }
-    val lines = header?.scorers?.let { if (home) it.first else it.second }.orEmpty()
-    Column(Modifier.width(128.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        ClubCrest(
-            side.club, 56.dp, plate = CrestPlate.Club, reservePlate = true,
-            sharedKey = SharedKeys.matchCrest(match.id, home, from), celebrate = celebrate,
-            sharedFrom = "match-header",
-        )
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.sharedCrest(SharedKeys.clubCrest(side.club.id, HEADER_ORIGIN))) {
+            ClubCrest(
+                side.club, 56.dp, plate = CrestPlate.Club, reservePlate = true,
+                sharedKey = SharedKeys.matchCrest(match.id, home, from), celebrate = celebrate,
+                sharedFrom = HEADER_ORIGIN,
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Text(
             side.club.shortName,
@@ -240,36 +367,50 @@ private fun SideColumn(
             Spacer(Modifier.height(4.dp))
             Text(formation, style = PlType.scoreXS, color = on.copy(alpha = 0.85f), maxLines = 1)
         }
-        if (lines.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            EventLines(lines, on)
-        }
-        Spacer(Modifier.height(8.dp))
     }
 }
 
-/** Scorers then reds, one line per player, up to 4 then "+2 more". New lines grow in. */
+/** The crest's origin for the header → Club page flight. */
+private const val HEADER_ORIGIN = "match-header"
+
+@Composable
+private fun SideLines(side: Side, home: Boolean, header: HeaderModel?, fill: Color) {
+    val lines = header?.scorers?.let { if (home) it.first else it.second }.orEmpty()
+    if (lines.isEmpty()) return
+    EventLines(lines, ClubColors.onPanel(side.club.palette, fill))
+}
+
+/**
+ * Scorers then reds, one line per player (keyed by player and side), up to 4 then "+2 more". Lines there at first
+ * composition simply show; a new player's line grows in; a second goal by the same player changes only his
+ * minutes, which crossfade.
+ */
 @Composable
 private fun EventLines(lines: List<ScorerLine>, on: Color) {
     val shown = lines.take(4)
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val seen = androidx.compose.runtime.saveable.rememberSaveable { java.util.HashSet(lines.map { it.key }) }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         shown.forEach { l ->
-            androidx.compose.runtime.key(l.text) {
-                val visible = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
+            androidx.compose.runtime.key(l.key) {
+                val visible = remember { androidx.compose.animation.core.MutableTransitionState(l.key in seen).apply { targetState = true } }
+                androidx.compose.runtime.SideEffect { seen.add(l.key) }
                 AnimatedVisibility(visibleState = visible, enter = fadeIn(PlTheme.motion.defaultEffectsSpec()) + expandVertically(PlTheme.motion.defaultSpatialSpec())) {
+                    val style = PlTheme.typography.bodySmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
                     Row(
                         Modifier.padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         if (l.red) CardGlyph(CardColour.Red, height = 11.dp) else BallGlyph(size = 12.dp, tint = on, contentDescription = null)
-                        Text(
-                            l.text,
-                            style = PlTheme.typography.bodySmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-                            color = on,
-                            maxLines = 2,
-                            textAlign = TextAlign.Center,
-                        )
+                        if (l.name != null && l.minutes != null) {
+                            Text(l.name, style = style, color = on, maxLines = 1)
+                            val fade = PlTheme.motion.defaultEffectsSpec<Float>()
+                            AnimatedContent(l.minutes, transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) using androidx.compose.animation.SizeTransform(clip = false) }, label = "minutes") { mins ->
+                                Text(mins, style = style, color = on, maxLines = 2)
+                            }
+                        } else {
+                            Text(l.text, style = style, color = on, maxLines = 2, textAlign = TextAlign.Center)
+                        }
                     }
                 }
             }
@@ -280,90 +421,128 @@ private fun EventLines(lines: List<ScorerLine>, on: Color) {
 
 // ---- Score block --------------------------------------------------------------------------------
 
+/** What the ScoreBlock draws from, captured per phase class so an outgoing phase keeps its own content. */
+@androidx.compose.runtime.Immutable
+private data class BlockState(val match: Match, val header: HeaderModel?, val phase: Phase?)
+
+/** The ScoreBlock's phase class: its content swaps (with a scale-in) only when this changes. */
+private fun BlockState.cls(): Int = when {
+    match.abandoned -> 3
+    match.state == MatchState.Postponed || phase == Phase.NotPlayed -> 4
+    match.isLive -> 1
+    match.isFinished -> 2
+    else -> 0
+}
+
 /**
  * The centre column (124 dp ink, radius 28): state chip, then the score, kick-off time or date, then the line under
- * it ("HT 0–1", "in 1 h 5 min", "Back about 21:02") and the live wave.
+ * it ("HT 0–1", "in 1 h 5 min", "Back about 21:02") and the live wave. Shared bounds with the tapped score bug
+ * (re-measured to the bounds); the content crossfades with a small scale-in when the phase class changes.
  */
 @Composable
-private fun CentreScoreBlock(match: Match, header: HeaderModel?, phase: Phase?, moment: GoalMoment, from: String?) {
+private fun CentreScoreBlock(match: Match, header: HeaderModel?, phase: Phase?, moment: GoalMoment, from: String?, stroke: Boolean) {
     val colors = PlTheme.colors
-    val z = Format.zone()
+    val shape = RoundedCornerShape(28.dp)
     InkPanel(
         Modifier
             .width(124.dp)
-            .sharedScoreBug(SharedKeys.scoreBug(match.id, from))
+            .sharedBounds(SharedKeys.scoreBug(match.id, from), resize = SharedResize.Remeasure)
+            .then(if (stroke) Modifier.border(1.dp, colors.onInk.copy(alpha = 0.14f), shape) else Modifier)
             .clearAndSetSemantics { contentDescription = com.plbox.app.ui.components.BugText.spoken(match) },
-        shape = RoundedCornerShape(28.dp),
+        shape = shape,
     ) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            // Top: the state chip, with the "+4" board beside the live minute once announced.
-            Row(Modifier.wrapContentWidth(unbounded = true), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                when {
-                    match.abandoned -> StatusChip("Abandoned")
-                    match.state == MatchState.Live -> {
-                        LiveChip(match.clockLabel, stopped = match.suspended)
-                        header?.added?.let { AddedBoard(it) }
-                    }
-                    match.state == MatchState.HalfTime -> StatusChip("Half-time", textColor = colors.volt)
-                    match.state == MatchState.FullTime -> StatusChip(header?.status ?: "Full time", textColor = colors.volt)
-                    match.state == MatchState.Postponed -> StatusChip("Postponed")
-                    phase == Phase.NotPlayed -> StatusChip("Not played")
-                    header?.dateLarge == true -> StatusChip(com.plbox.app.ui.components.BugText.time(match))
-                    match.tbc || header?.countdown == null && phase == null -> StatusChip(Format.relativeDay(Format.date(match.kickoff, z)))
-                    else -> StatusChip(Format.relativeDay(Format.date(match.kickoff, z)))
+        val effects = PlTheme.motion.defaultEffectsSpec<Float>()
+        val fastEffects = PlTheme.motion.fastEffectsSpec<Float>()
+        val pop = PlTheme.motion.fastSpatialSpec<Float>()
+        AnimatedContent(
+            BlockState(match, header, phase),
+            contentKey = { it.cls() },
+            transitionSpec = {
+                (fadeIn(effects) + scaleIn(pop, initialScale = 0.9f)) togetherWith fadeOut(fastEffects) using SizeTransform(clip = false)
+            },
+            label = "scoreBlock",
+        ) { st -> BlockContent(st.match, st.header, st.phase, moment) }
+    }
+}
+
+@Composable
+private fun BlockContent(match: Match, header: HeaderModel?, phase: Phase?, moment: GoalMoment) {
+    val colors = PlTheme.colors
+    val z = Format.zone()
+    Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // Top: the state chip, with the "+4" board beside the live minute once announced.
+        Row(Modifier.wrapContentWidth(unbounded = true), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            when {
+                match.abandoned -> StatusChip("Abandoned")
+                match.state == MatchState.Live -> {
+                    LiveChip(match.clockLabel, stopped = match.suspended)
+                    header?.added?.let { AddedBoard(it) }
+                }
+                match.state == MatchState.HalfTime -> StatusChip("Half-time", textColor = colors.volt)
+                match.state == MatchState.FullTime -> StatusChip(header?.status ?: "Full time", textColor = colors.volt)
+                match.state == MatchState.Postponed -> StatusChip("Postponed")
+                phase == Phase.NotPlayed -> StatusChip("Not played")
+                header?.dateLarge == true -> StatusChip(com.plbox.app.ui.components.BugText.time(match))
+                else -> StatusChip(Format.relativeDay(Format.date(match.kickoff, z)))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(
+            Modifier.fillMaxWidth().graphicsLayer { val s = 1f + (PlMotion.GOAL_SCALE - 1f) * moment.pulse; scaleX = s; scaleY = s },
+            contentAlignment = Alignment.Center,
+        ) {
+            val home = match.home.score
+            val away = match.away.score
+            val big = home != null && away != null && (home >= 10 || away >= 10)
+            val hero = if (big) PlType.scoreHero.copy(fontSize = 48.sp, lineHeight = 48.sp) else PlType.scoreHero
+            when {
+                match.abandoned && home != null && away != null -> AnimatedScore(home, away, hero, Modifier.fitWidth(), color = colors.onInkVariant)
+                match.state == MatchState.Postponed || phase == Phase.NotPlayed -> Text(
+                    com.plbox.app.ui.components.BugText.time(match),
+                    style = PlType.scoreL.copy(textDecoration = if (match.state == MatchState.Postponed) TextDecoration.LineThrough else null),
+                    color = colors.onInkVariant,
+                )
+                match.tbc -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Provisionally", style = PlTheme.typography.labelMedium, color = colors.onInkVariant)
+                    Text(Format.shortDate(match.kickoff), style = PlTheme.typography.titleLarge, color = colors.volt, textAlign = TextAlign.Center, maxLines = 2)
+                }
+                header?.dateLarge == true -> DateLarge(match)
+                match.state == MatchState.Scheduled || home == null || away == null -> Text(
+                    com.plbox.app.ui.components.BugText.time(match),
+                    style = PlType.scoreXL,
+                    color = colors.volt,
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(34.sp, 48.sp, 2.sp),
+                )
+                else -> AnimatedScore(home, away, hero, Modifier.fitWidth(), color = colors.onInk)
+            }
+        }
+        val sub = when {
+            match.abandoned -> match.stoppedAt?.let { "after $it" }
+            match.state == MatchState.HalfTime -> header?.backAbout
+            match.state == MatchState.Live && match.half == com.plbox.app.model.Half.Second -> Format.halfTime(match)
+            match.state == MatchState.FullTime -> Format.halfTime(match)
+            match.state == MatchState.Postponed -> Format.shortDate(match.kickoff)
+            phase == Phase.NotPlayed -> "awaiting update"
+            match.tbc -> "Time TBC"
+            else -> header?.countdown
+        }
+        val fade = PlTheme.motion.fastEffectsSpec<Float>()
+        AnimatedContent(sub, transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) }, label = "subline") { s ->
+            if (s != null) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(s, style = PlTheme.typography.labelSmall, color = colors.onInkVariant, maxLines = 2, textAlign = TextAlign.Center)
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Box(
-                Modifier.fillMaxWidth().graphicsLayer { val s = 1f + (PlMotion.GOAL_SCALE - 1f) * moment.pulse; scaleX = s; scaleY = s },
-                contentAlignment = Alignment.Center,
-            ) {
-                val home = match.home.score
-                val away = match.away.score
-                val big = home != null && away != null && (home >= 10 || away >= 10)
-                val hero = if (big) PlType.scoreHero.copy(fontSize = 48.sp, lineHeight = 48.sp) else PlType.scoreHero
-                when {
-                    match.abandoned && home != null && away != null -> AnimatedScore(home, away, hero, Modifier.fitWidth(), color = colors.onInkVariant)
-                    match.state == MatchState.Postponed || phase == Phase.NotPlayed -> Text(
-                        com.plbox.app.ui.components.BugText.time(match),
-                        style = PlType.scoreL.copy(textDecoration = if (match.state == MatchState.Postponed) TextDecoration.LineThrough else null),
-                        color = colors.onInkVariant,
-                    )
-                    match.tbc -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Provisionally", style = PlTheme.typography.labelMedium, color = colors.onInkVariant)
-                        Text(Format.shortDate(match.kickoff), style = PlTheme.typography.titleLarge, color = colors.volt, textAlign = TextAlign.Center, maxLines = 2)
-                    }
-                    header?.dateLarge == true -> DateLarge(match)
-                    match.state == MatchState.Scheduled || home == null || away == null -> Text(
-                        com.plbox.app.ui.components.BugText.time(match),
-                        style = PlType.scoreXL,
-                        color = colors.volt,
-                        maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(34.sp, 48.sp, 2.sp),
-                    )
-                    else -> AnimatedScore(home, away, hero, Modifier.fitWidth(), color = colors.onInk)
-                }
-            }
-            val sub = when {
-                match.abandoned -> match.stoppedAt?.let { "after $it" }
-                match.state == MatchState.HalfTime -> header?.backAbout
-                match.state == MatchState.Live && match.half == com.plbox.app.model.Half.Second -> Format.halfTime(match)
-                match.state == MatchState.FullTime -> Format.halfTime(match)
-                match.state == MatchState.Postponed -> Format.shortDate(match.kickoff)
-                phase == Phase.NotPlayed -> "awaiting update"
-                match.tbc -> "Time TBC"
-                else -> header?.countdown
-            }
-            val fade = PlTheme.motion.fastEffectsSpec<Float>()
-            AnimatedContent(sub, transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) }, label = "subline") { s ->
-                if (s != null) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(s, style = PlTheme.typography.labelSmall, color = colors.onInkVariant, maxLines = 2, textAlign = TextAlign.Center)
-                    }
-                }
-            }
-            if (match.isLive) {
+        }
+        // The live wave keeps its 20 dp while the match is on (and goes with the live phase class).
+        AnimatedVisibility(
+            match.isLive,
+            enter = fadeIn(PlTheme.motion.defaultEffectsSpec()) + expandVertically(PlTheme.motion.defaultSpatialSpec()),
+            exit = fadeOut(PlTheme.motion.fastEffectsSpec()) + shrinkVertically(PlTheme.motion.defaultSpatialSpec()),
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(10.dp))
                 val wave = header?.wave ?: 1f
                 val amp by animateFloatAsState(if (match.suspended || match.state == MatchState.HalfTime) 0f else wave, PlTheme.motion.slowEffectsSpec(), label = "wave")
@@ -414,36 +593,19 @@ private fun Modifier.fitWidth(): Modifier = layout { measurable, constraints ->
     }
 }
 
-// ---- Chips row: line-ups chip and the match control ---------------------------------------------
+// ---- Line-ups chip and the match control ----------------------------------------------------------
 
-@Composable
-private fun ChipsRow(match: Match, header: HeaderModel?) {
-    val chip = header?.chip
-    val mute = header?.control == MatchControl.Mute
-    AnimatedVisibility(
-        visible = chip != null || mute,
-        enter = fadeIn(PlTheme.motion.defaultEffectsSpec()) + expandVertically(PlTheme.motion.defaultSpatialSpec()),
-        exit = fadeOut(PlTheme.motion.defaultEffectsSpec()) + shrinkVertically(PlTheme.motion.defaultSpatialSpec()),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(top = 12.dp, start = 16.dp, end = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (chip != null) LineupsChip(chip)
-            if (mute) MutePill(match)
-        }
-    }
-}
-
+/** "Line-ups out" / "Fulham XI out": a chip inside the info band (inkRaised, volt icon). */
 @Composable
 private fun LineupsChip(text: String) {
     val colors = PlTheme.colors
-    InkPanel(Modifier.height(36.dp), shape = RoundedCornerShape(50)) {
-        Row(Modifier.align(Alignment.Center).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PlIcon(R.drawable.ic_groups, null, size = 18.dp, tint = colors.volt)
-            Text(text, style = PlTheme.typography.labelLarge, color = colors.onInk, maxLines = 1)
-        }
+    Row(
+        Modifier.height(28.dp).clip(RoundedCornerShape(50)).background(colors.inkRaised).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        PlIcon(R.drawable.ic_groups, null, size = 16.dp, tint = colors.volt)
+        Text(text, style = PlTheme.typography.labelMedium, color = colors.onInk, maxLines = 1)
     }
 }
 
@@ -452,7 +614,7 @@ private fun LineupsChip(text: String) {
  * "Muted · Undo" once set. Presses squash the pill (expressive feedback) with a toggle haptic.
  */
 @Composable
-private fun MutePill(match: Match) {
+private fun MutePill(match: Match, stroke: Boolean) {
     val colors = PlTheme.colors
     val settings = LocalSettings.current
     val actions = LocalAppActions.current
@@ -465,12 +627,14 @@ private fun MutePill(match: Match) {
         Modifier
             .heightIn(min = 36.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
+            .then(if (stroke) Modifier.border(1.dp, colors.onInk.copy(alpha = 0.14f), RoundedCornerShape(50)) else Modifier)
             .clip(RoundedCornerShape(50))
             .clickable(interactionSource = source, indication = androidx.compose.material3.ripple(), role = Role.Button, onClickLabel = if (muted) "Undo mute" else "Mute this match") {
                 haptics.performHapticFeedback(if (muted) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
                 actions.setMatchAlerts(match, muted)
             }
-            .semantics { contentDescription = if (muted) "Muted. Undo" else "Mute this match" },
+            .semantics { contentDescription = if (muted) "Muted. Undo" else "Mute this match" }
+            .testTag("bell"),
         shape = RoundedCornerShape(50),
         fill = if (muted) colors.inkRaised else colors.ink,
     ) {
@@ -492,22 +656,37 @@ private fun MutePill(match: Match) {
 
 // ---- Info band ------------------------------------------------------------------------------------
 
-/** Ground · attendance (FT only) · referee, centred, wrapping to a second line rather than clipping. */
+/**
+ * The "Line-ups out" chip (S3), then ground · attendance (FT only) · referee, centred, wrapping to a second line
+ * rather than clipping. A 1 dp onInk 14% top stroke when a panel above barely differs from ink.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InfoBand(header: HeaderModel?) {
+private fun InfoBand(header: HeaderModel?, stroke: Boolean) {
     val colors = PlTheme.colors
     val parts = header?.info.orEmpty()
-    InkPanel(Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
+    val chip = header?.chip
+    InkPanel(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .then(
+                if (stroke) Modifier.drawWithContent {
+                    drawContent()
+                    drawRect(colors.onInk.copy(alpha = 0.14f), size = Size(size.width, 1.dp.toPx()))
+                } else Modifier,
+            ),
+    ) {
         FlowRow(
-            Modifier.align(Alignment.Center).padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            Modifier.align(Alignment.Center).padding(horizontal = 16.dp, vertical = 12.dp).animateContentSize(PlTheme.motion.defaultSpatialSpec()),
+            // Each part leads with its own icon, so no "·" between them (a wrapped line never starts with one).
+            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            parts.forEachIndexed { i, p ->
+            if (chip != null) LineupsChip(chip)
+            parts.forEach { p ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (i > 0) Text("·", style = PlTheme.typography.labelMedium, color = colors.onInkVariant)
                     val icon = when (p.kind) {
                         InfoKind.Ground -> PlIcons.stadium
                         InfoKind.Attendance -> R.drawable.ic_groups
@@ -536,23 +715,24 @@ private fun OtherMatchStrip(others: List<Match>) {
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(50))
                 .background(colors.card)
-                .clickable(onClickLabel = "Open match") { nav.openMatch(o.id, from = "strip") }
+                .clickable(onClickLabel = "Open match") { nav.openMatch(o.id, from = STRIP_ORIGIN) }
                 .testTag("match-row")
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             LiveDot(size = 8.dp)
-            ClubCrest(o.home.club, 20.dp, clickable = false, contentDescription = null)
-            Text(
-                "${o.home.club.shortName} ${Format.score(o) ?: ""} ${o.away.club.shortName}",
-                style = PlTheme.typography.labelLarge,
-                color = colors.onSurface,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-            )
-            ClubCrest(o.away.club, 20.dp, clickable = false, contentDescription = null)
+            ClubCrest(o.home.club, 20.dp, clickable = false, contentDescription = null, sharedKey = SharedKeys.matchCrest(o.id, true, STRIP_ORIGIN))
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(o.home.club.shortName, style = PlTheme.typography.labelLarge, color = colors.onSurface, maxLines = 1)
+                AnimatedScore(o.home.score ?: 0, o.away.score ?: 0, PlTheme.typography.labelLarge, Modifier.sharedScoreBug(SharedKeys.scoreBug(o.id, STRIP_ORIGIN)), color = colors.onSurface)
+                Text(o.away.club.shortName, style = PlTheme.typography.labelLarge, color = colors.onSurface, maxLines = 1)
+            }
+            ClubCrest(o.away.club, 20.dp, clickable = false, contentDescription = null, sharedKey = SharedKeys.matchCrest(o.id, false, STRIP_ORIGIN))
             Text(if (o.state == MatchState.HalfTime) "HT" else o.clockLabel.orEmpty(), style = PlType.scoreXS, color = colors.live)
         }
     }
 }
+
+/** The other-match strip's origin: its crests and score fly into that match's header. */
+private const val STRIP_ORIGIN = "match-strip"

@@ -1,6 +1,12 @@
 package com.plbox.app.ui.match
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -85,25 +91,53 @@ internal data class PitchSide(
 )
 
 private val TOKEN_W = 76.dp
-private val TOKEN_H = 72.dp
-private val HALF = 380.dp
-private val SOLO_HALF = 420.dp
-private val FROM_GOAL = 44f
-private val TO_CENTRE = 48f
+private val AVATAR = 40.dp
+/** The card edge to the goal line (the markings' inset). */
+private const val INSET = 12f
+/** The goalkeeper's line centre sits at least this far in from the goal line. */
+private const val FROM_GOAL = 44f
+/** From the last line's centre to the halfway line. */
+private const val TO_CENTRE = 56f
+/** Extra space after a line whose labels wrap to two lines. */
+private const val WRAP_EXTRA = 14f
+/** The solo half (last XI) keeps 20 dp under its goal line for the formation tag. */
+private const val SOLO_EXTRA = 20f
 
-/** Distances (dp) of each line's centre from its own goal line: spread over the half, at most 88 dp apart. */
-internal fun lineDepths(lines: Int, half: Float = HALF.value): List<Float> {
-    if (lines <= 0) return emptyList()
-    if (lines == 1) return listOf(FROM_GOAL)
-    val step = min(88f, (half - FROM_GOAL - TO_CENTRE) / (lines - 1))
-    return List(lines) { FROM_GOAL + it * step }
+/** Line spacing by the number of lines: four lines spread wide, five and six closer. */
+internal fun lineStep(lines: Int): Float = when {
+    lines <= 4 -> 92f
+    lines == 5 -> 78f
+    else -> 68f
 }
+
+/**
+ * Each line's centre from the card edge at its own goal (the goalkeeper first, 44 dp in from the goal line), spaced
+ * by the line count with 14 dp more after any line whose labels wrap; and the half's height to the halfway line.
+ */
+internal fun lineDepths(wrapped: List<Boolean>): Pair<List<Float>, Float> {
+    if (wrapped.isEmpty()) return emptyList<Float>() to (INSET + FROM_GOAL + TO_CENTRE)
+    val step = lineStep(wrapped.size)
+    val out = ArrayList<Float>(wrapped.size)
+    var y = INSET + FROM_GOAL
+    wrapped.forEachIndexed { i, w ->
+        out += y
+        y += (if (i < wrapped.lastIndex) step else 0f) + if (w) WRAP_EXTRA else 0f
+    }
+    return out to (y + TO_CENTRE)
+}
+
+/** The name on the pitch: the surname as the Match centre writes it ("Muniz", "van de Ven", "Williams-Barnett"). */
+internal fun pitchName(p: LineupPlayer): String = com.plbox.app.data.matchcentre.MatchNames.surname(p.ref.name)
+
+/** Only a hyphenated or compound name may take a second line; any other ellipsises. */
+internal fun mayWrap(name: String): Boolean = '-' in name || ' ' in name.trim()
 
 /**
  * The Pitch card (design.md 3.8 "Line-ups"): radius 28, pitch gradient, 1.5 dp lines at 22 % white and 12 mow
  * bands. With [top] the full pitch: [top] attacks down from the top half, [bottom] attacks up from the bottom half.
  * Without it, one half (a single XI attacking up: the last starting XI before line-ups). Formation tags (crest + "4-3-3")
- * sit at each half's outer corner; tokens are placed by line, evenly across the width.
+ * sit at each half's outer corner; tokens are placed by line, evenly across the width, lines spaced by their count
+ * and by whether their names wrap. [animatedScope] drives the avatars' shared bounds (the Pitch / List switch).
  */
 @Composable
 internal fun PitchView(
@@ -113,30 +147,54 @@ internal fun PitchView(
     modifier: Modifier = Modifier,
     sharedFrom: String? = Origins.LINEUPS,
     shape: Shape = RoundedCornerShape(Radii.card),
+    animatedScope: androidx.compose.animation.AnimatedVisibilityScope? = com.plbox.app.ui.nav.LocalNavAnimatedScope.current,
 ) {
     val colors = PlTheme.colors
-    // One XI on its own gets a deeper half (82 dp between lines), so two-line names never touch the next line.
-    val height = if (top != null) HALF * 2 else SOLO_HALF + 20.dp
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val style = PlType.pitchName
+    val labelW = with(density) { (TOKEN_W - 4.dp).roundToPx() }
+    fun wraps(side: PitchSide?): List<Boolean> = side?.lineup?.lines.orEmpty().map { line ->
+        line.any { pl ->
+            val n = pitchName(pl)
+            mayWrap(n) && measurer.measure(n.replace("-", "-\u200B"), style, constraints = Constraints(maxWidth = labelW), maxLines = 2).lineCount > 1
+        }
+    }
+    val bottomWraps = remember(bottom.lineup, labelW) { wraps(bottom) }
+    val topWraps = remember(top?.lineup, labelW) { wraps(top) }
+    val (bottomDepths, bottomHalf) = remember(bottomWraps) { lineDepths(bottomWraps) }
+    val (topDepths, topHalf) = remember(topWraps) { lineDepths(topWraps) }
+    val half = if (top != null) maxOf(bottomHalf, topHalf) else bottomHalf
+    val height = if (top != null) half * 2 else half + SOLO_EXTRA
     OnColour {
         BoxWithConstraints(
             modifier
                 .fillMaxWidth()
-                .height(height)
+                .height(height.dp)
                 .clip(shape)
                 .background(Brush.verticalGradient(listOf(colors.pitchTop, colors.pitchBottom))),
         ) {
             val w = maxWidth
             Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) { drawPitch(colors.pitchLine, colors.pitchBand, full = top != null) }
-            val total = height.value
-            val depth = if (top != null) HALF.value else SOLO_HALF.value
-            if (top != null) Half(top, attackingUp = false, width = w, total = total, depth = depth, decor = decor, sharedFrom = sharedFrom)
-            Half(bottom, attackingUp = true, width = w, total = total, depth = depth, decor = decor, sharedFrom = sharedFrom)
+            if (top != null) Half(top, attackingUp = false, width = w, total = height, depths = topDepths, wraps = topWraps, half = half, decor = decor, sharedFrom = sharedFrom, animatedScope = animatedScope)
+            Half(bottom, attackingUp = true, width = w, total = height, depths = bottomDepths, wraps = bottomWraps, half = half, decor = decor, sharedFrom = sharedFrom, animatedScope = animatedScope)
         }
     }
 }
 
 @Composable
-private fun Half(side: PitchSide, attackingUp: Boolean, width: Dp, total: Float, depth: Float, decor: (LineupPlayer) -> TokenDecor, sharedFrom: String?) {
+private fun Half(
+    side: PitchSide,
+    attackingUp: Boolean,
+    width: Dp,
+    total: Float,
+    depths: List<Float>,
+    wraps: List<Boolean>,
+    half: Float,
+    decor: (LineupPlayer) -> TokenDecor,
+    sharedFrom: String?,
+    animatedScope: androidx.compose.animation.AnimatedVisibilityScope?,
+) {
     val lineup = side.lineup
     // Formation tag at the half's outer corner.
     val tagY = if (attackingUp) total - 20f - 28f else 18f
@@ -152,11 +210,13 @@ private fun Half(side: PitchSide, attackingUp: Boolean, width: Dp, total: Float,
     }
     if (lineup != null) {
         val lines = lineup.lines
-        val depths = lineDepths(lines.size, depth)
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (side.ghost) 0.42f else 1f }) {
             lines.forEachIndexed { li, line ->
-                val d = depths[li]
+                val d = depths.getOrElse(li) { INSET + FROM_GOAL }
                 val cy = if (attackingUp) total - d else d
+                // The line drawn just above this one: further up the pitch attacking up, nearer the top goal attacking down.
+                val above = if (attackingUp) li + 1 else li - 1
+                val newLeft = wraps.getOrElse(above) { false }
                 // A line is listed left to right attacking up; a team attacking down is mirrored.
                 val ordered = if (attackingUp) line else line.reversed()
                 ordered.forEachIndexed { i, p ->
@@ -166,14 +226,16 @@ private fun Half(side: PitchSide, attackingUp: Boolean, width: Dp, total: Float,
                         side.club,
                         decor(p),
                         sharedFrom = if (side.ghost) null else sharedFrom,
-                        modifier = Modifier.offset { IntOffset(((cx - TOKEN_W.value / 2) * density).roundToInt(), ((cy - 22f) * density).roundToInt()) },
+                        newLeft = newLeft,
+                        animatedScope = animatedScope,
+                        modifier = Modifier.offset { IntOffset(((cx - TOKEN_W.value / 2) * density).roundToInt(), ((cy - AVATAR.value / 2) * density).roundToInt()) },
                     )
                 }
             }
         }
     }
     if (side.placeholder != null) {
-        val cy = if (attackingUp) total - depth / 2 else depth / 2
+        val cy = if (attackingUp) total - half / 2 else half / 2
         Box(Modifier.fillMaxWidth().offset(y = (cy - 18f).dp), contentAlignment = Alignment.Center) {
             Box(
                 Modifier
@@ -190,54 +252,70 @@ private fun Half(side: PitchSide, attackingUp: Boolean, width: Dp, total: Float,
 }
 
 /**
- * PlayerToken (design.md 3.8): a 40 dp avatar with a 2 dp ring, the shirt badge bottom-left, the captain Gem
- * top-left, event badges top-right, the sub-off minute bottom-right and the surname (pitchName white, 2 lines,
- * 11 → 10 sp) under it. Tap → Player.
+ * PlayerToken (design.md 3.8): a 40 dp avatar with a 2 dp ring; around that avatar box, the shirt badge
+ * bottom-left, the captain Gem top-left, event badges stacked top-right (offset 4, -4), the sub-off minute
+ * bottom-right; then the surname (pitchName white; two lines only for a hyphenated or compound name, else an
+ * ellipsis). "NEW" moves to the top-left when the line above has a two-line name. Tap → Player.
  */
 @Composable
-private fun PlayerToken(p: LineupPlayer, club: Club, decor: TokenDecor, sharedFrom: String?, modifier: Modifier = Modifier) {
+private fun PlayerToken(
+    p: LineupPlayer,
+    club: Club,
+    decor: TokenDecor,
+    sharedFrom: String?,
+    newLeft: Boolean,
+    animatedScope: androidx.compose.animation.AnimatedVisibilityScope?,
+    modifier: Modifier = Modifier,
+) {
     val colors = PlTheme.colors
     val ringRaw = Color(club.palette.ring)
     val ring = if (club.palette.ring == club.palette.field) Color.White else ringRaw
     val out = decor.flag?.status == MatchCentre.NewsStatus.Out || decor.flag?.status == MatchCentre.NewsStatus.Suspended
     val m = decor.marks
+    val name = pitchName(p)
     Column(modifier.width(TOKEN_W), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(64.dp, 44.dp)) {
-            Box(Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = if (out || m?.off != null) 0.6f else 1f }) {
-                PlayerAvatar(
-                    p.ref.id,
-                    AvatarSize.L,
-                    club.palette,
-                    modifier = Modifier.border(2.dp, if (decor.isNew) colors.volt else ring, CircleShape),
-                    shirt = p.ref.shirt,
-                    name = p.ref.name,
-                    sharedFrom = sharedFrom,
-                    clubId = club.id,
-                )
+        Box(Modifier.size(AVATAR)) {
+            Box(Modifier.graphicsLayer { alpha = if (out || m?.off != null) 0.6f else 1f }) {
+                androidx.compose.runtime.CompositionLocalProvider(com.plbox.app.ui.nav.LocalNavAnimatedScope provides animatedScope) {
+                    PlayerAvatar(
+                        p.ref.id,
+                        AvatarSize.L,
+                        club.palette,
+                        modifier = Modifier.border(2.dp, if (decor.isNew) colors.volt else ring, CircleShape),
+                        shirt = p.ref.shirt,
+                        name = p.ref.name,
+                        sharedFrom = sharedFrom,
+                        clubId = club.id,
+                    )
+                }
             }
             if (p.captain) {
                 Box(
-                    Modifier.align(Alignment.TopStart).offset(x = 2.dp).size(16.dp).clip(PlTheme.shapes.captain).background(colors.volt),
+                    Modifier.align(Alignment.TopStart).offset(x = (-10).dp, y = (-2).dp).size(16.dp).clip(PlTheme.shapes.captain).background(colors.volt),
                     contentAlignment = Alignment.Center,
                 ) { Text("C", style = BadgeText, color = colors.onVolt) }
             }
+            if (decor.isNew && newLeft) {
+                NewBadge(Modifier.align(Alignment.TopStart).offset(x = (-20).dp, y = (-4).dp))
+            }
             p.ref.shirt?.let { n ->
                 Box(
-                    Modifier.align(Alignment.BottomStart).offset(x = 2.dp).size(18.dp).clip(CircleShape).background(colors.ink),
+                    Modifier.align(Alignment.BottomStart).offset(x = (-10).dp, y = 2.dp).size(18.dp).clip(CircleShape).background(colors.ink),
                     contentAlignment = Alignment.Center,
                 ) { Text("$n", style = BadgeText, color = Color.White) }
             }
-            // Event badges sit in one row on the head's top-right corner (never stacked over the face).
-            Row(
-                Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-4).dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            // Event badges stack on the head's top-right corner, anchored to the avatar (never over the face).
+            Column(
+                Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).wrapContentSize(Alignment.TopStart, unbounded = true),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalAlignment = Alignment.Start,
             ) {
-                TopBadges(decor)
+                TopBadges(decor, newHere = !newLeft)
             }
             m?.off?.let { minute ->
                 Row(
-                    Modifier.align(Alignment.BottomEnd).offset(x = 6.dp).height(16.dp).clip(RoundedCornerShape(50)).background(colors.ink).padding(start = 1.dp, end = 4.dp),
+                    Modifier.align(Alignment.BottomEnd).offset(x = 18.dp, y = 2.dp).wrapContentSize(unbounded = true).height(16.dp)
+                        .clip(RoundedCornerShape(50)).background(colors.ink).padding(start = 1.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SubGlyph(on = false, size = 14.dp)
@@ -245,22 +323,30 @@ private fun PlayerToken(p: LineupPlayer, club: Club, decor: TokenDecor, sharedFr
                 }
             }
         }
-        Spacer(Modifier.height(2.dp))
-        AutoName(
+        Spacer(Modifier.height(6.dp))
+        Text(
             // A double-barrelled name breaks after its hyphen, never mid-word ("Williams-" / "Barnett").
-            p.ref.name.surname.replace("-", "-\u200B"),
+            name.replace("-", "-\u200B"),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
             style = PlType.pitchName,
-            min = NameFloor.pitch,
             color = Color.White,
             textAlign = TextAlign.Center,
-            maxLines = 2,
+            maxLines = if (mayWrap(name)) 2 else 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
 @Composable
-private fun TopBadges(d: TokenDecor) {
+private fun NewBadge(modifier: Modifier = Modifier) {
+    val colors = PlTheme.colors
+    Box(modifier.clip(RoundedCornerShape(50)).background(colors.volt).padding(horizontal = 4.dp)) {
+        Text("NEW", style = BadgeText.copy(fontSize = 9.sp, lineHeight = 14.sp), color = colors.onVolt)
+    }
+}
+
+@Composable
+private fun TopBadges(d: TokenDecor, newHere: Boolean) {
     val colors = PlTheme.colors
     val m = d.marks
     if (m != null) {
@@ -274,11 +360,7 @@ private fun TopBadges(d: TokenDecor) {
         }
         m.bonus?.let { b -> Disc(colors.volt) { Text("$b", style = BadgeText, color = colors.onVolt) } }
     }
-    if (d.isNew) {
-        Box(Modifier.clip(RoundedCornerShape(50)).background(colors.volt).padding(horizontal = 4.dp)) {
-            Text("NEW", style = BadgeText.copy(fontSize = 9.sp, lineHeight = 14.sp), color = colors.onVolt)
-        }
-    }
+    if (d.isNew && newHere) NewBadge()
     d.flag?.let { f ->
         when (f.status) {
             MatchCentre.NewsStatus.Suspended -> CardGlyph(CardColour.Red, height = 12.dp, contentDescription = "Suspended")
@@ -363,7 +445,14 @@ private fun DrawScope.goalEnd(line: Color, s: Stroke, field: Rect, u: Float, top
  * number, initialled name and "↑ 62'" in the win colour when used; used subs first (content.md 4.4 S4–S6).
  */
 @Composable
-internal fun BenchColumn(club: Club, players: List<LineupPlayer>, marks: Map<String, MatchCentre.Marks>, title: String, modifier: Modifier = Modifier) {
+internal fun BenchColumn(
+    club: Club,
+    players: List<LineupPlayer>,
+    marks: Map<String, MatchCentre.Marks>,
+    title: String,
+    modifier: Modifier = Modifier,
+    onPitch: Set<String> = emptySet(),
+) {
     val colors = PlTheme.colors
     val ordered = players.sortedBy { if (marks[it.ref.id]?.on != null) 0 else 1 }
     Column(modifier) {
@@ -372,7 +461,7 @@ internal fun BenchColumn(club: Club, players: List<LineupPlayer>, marks: Map<Str
             Spacer(Modifier.width(8.dp))
             Text(title, style = PlTheme.typography.labelMedium, color = colors.onSurfaceVariant)
         }
-        ordered.forEach { p -> PlayerListRow(p, club, marks[p.ref.id]) }
+        ordered.forEach { p -> PlayerListRow(p, club, marks[p.ref.id], sharedFrom = if (p.ref.id in onPitch) null else Origins.LINEUPS) }
     }
 }
 
@@ -464,11 +553,11 @@ internal fun LineupColumn(club: Club, lineup: Lineup, marks: Map<String, MatchCe
                 color = colors.caption,
                 modifier = Modifier.padding(top = 8.dp),
             )
-            ps.forEach { PlayerListRow(it, club, marks[it.ref.id], sharedFrom = Origins.LINEUPS_LIST) }
+            ps.forEach { PlayerListRow(it, club, marks[it.ref.id], sharedFrom = Origins.LINEUPS) }
         }
         if (lineup.bench.isNotEmpty()) {
             Text("Substitutes", style = PlTheme.typography.labelSmall, color = colors.caption, modifier = Modifier.padding(top = 8.dp))
-            lineup.bench.sortedBy { if (marks[it.ref.id]?.on != null) 0 else 1 }.forEach { PlayerListRow(it, club, marks[it.ref.id], sharedFrom = Origins.LINEUPS_LIST) }
+            lineup.bench.sortedBy { if (marks[it.ref.id]?.on != null) 0 else 1 }.forEach { PlayerListRow(it, club, marks[it.ref.id], sharedFrom = Origins.LINEUPS) }
         }
     }
 }

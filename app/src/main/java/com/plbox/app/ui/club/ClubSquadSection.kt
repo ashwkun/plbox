@@ -140,8 +140,10 @@ fun SquadCard(p: Player, club: Club, modifier: Modifier = Modifier, badge: Strin
     ) {
         OnColour {
             CompositionLocalProvider(LocalPanelFill provides fill, LocalContentColor provides on) {
+                // No shirt to the cut-out: when IMG_CUTOUT and IMG_40 both fail it falls back to his initials, never a
+                // giant number (the card already shows the number top-left).
                 PlayerCutout(
-                    p.id, CutoutSize.M, name = name, shirt = p.ref.shirt, clickable = false, sharedFrom = FROM_SQUAD, clubId = club.id,
+                    p.id, CutoutSize.M, name = name, shirt = null, clickable = false, sharedFrom = FROM_SQUAD, clubId = club.id,
                     contentDescription = null,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp),
                 )

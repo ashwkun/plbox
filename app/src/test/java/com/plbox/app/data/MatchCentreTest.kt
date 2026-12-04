@@ -19,6 +19,7 @@ import com.plbox.app.model.PlayerRef
 import com.plbox.app.model.Position
 import com.plbox.app.model.StatFormat
 import com.plbox.app.ui.match.lineDepths
+import com.plbox.app.ui.match.mayWrap
 import com.plbox.app.ui.match.segmentWidths
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -208,9 +209,16 @@ class MatchCentreTest {
         assertEquals(List(3) { 124.dp }, segmentWidths(listOf(0, 0, 0), 372.dp, 88.dp))
     }
 
-    @Test fun `pitch lines spread over the half, at most 88 dp apart`() {
-        assertEquals(listOf(44f, 116f, 188f, 260f, 332f), lineDepths(5, 380f))
-        assertEquals(82f, lineDepths(5, 420f).let { it[1] - it[0] }, 0.01f)
-        assertEquals(listOf(44f, 132f, 220f, 308f), lineDepths(4, 420f))
+    @Test fun `pitch lines are spaced by their count, the keeper 44 dp off the goal line, wrapped names get 14 dp more`() {
+        // The goal line is 12 dp in from the card edge: the keeper's line centre sits 44 dp beyond it.
+        val (four, half4) = lineDepths(listOf(false, false, false, false))
+        assertEquals(listOf(56f, 148f, 240f, 332f), four)
+        assertEquals(388f, half4, 0.01f)
+        val (five, _) = lineDepths(listOf(false, false, false, false, false))
+        assertEquals(78f, five[1] - five[0], 0.01f)
+        val (wrapped, halfW) = lineDepths(listOf(false, true, false, true))
+        assertEquals(listOf(56f, 148f, 254f, 346f), wrapped)
+        assertEquals(346f + 14f + 56f, halfW, 0.01f)
+        assertTrue(mayWrap("Williams-Barnett") && mayWrap("van de Ven") && !mayWrap("Gallagher"))
     }
 }

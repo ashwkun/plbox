@@ -1,5 +1,23 @@
 package com.plbox.app.ui.match
 
+import androidx.compose.runtime.mutableIntStateOf
+import com.plbox.app.ui.components.CrestPlate
+import com.plbox.app.ui.components.CutoutSize
+import com.plbox.app.ui.components.PlayerCutout
+import com.plbox.app.ui.components.ClubPanel
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
+import com.plbox.app.ui.components.AnimatedScore
+import com.plbox.app.data.matchcentre.NowGoal
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.runtime.SideEffect
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.MutableTransitionState
@@ -82,19 +100,17 @@ import com.plbox.app.model.Match
 import com.plbox.app.model.MatchState
 import com.plbox.app.model.StatFormat
 import com.plbox.app.ui.Format
+import com.plbox.app.ui.components.AvatarSize
 import com.plbox.app.ui.components.BallGlyph
+import com.plbox.app.ui.components.PlayerAvatar
 import com.plbox.app.ui.components.CardColour
 import com.plbox.app.ui.components.CardGlyph
 import com.plbox.app.ui.components.ClubCrest
-import com.plbox.app.ui.components.ClubPanel
 import com.plbox.app.ui.components.CountUpNumber
-import com.plbox.app.ui.components.CutoutSize
 import com.plbox.app.ui.components.LiveDot
 import com.plbox.app.ui.components.NewsImage
-import com.plbox.app.ui.components.PhotoScrim
 import com.plbox.app.ui.components.PlIcon
 import com.plbox.app.ui.components.PlIcons
-import com.plbox.app.ui.components.PlayerCutout
 import com.plbox.app.ui.components.SubGlyph
 import com.plbox.app.ui.components.rememberReveal
 import com.plbox.app.ui.nav.LocalNavigator
@@ -121,7 +137,8 @@ internal fun CentreList(contentPadding: PaddingValues, state: LazyListState, con
     LazyColumn(
         Modifier.fillMaxSize(),
         state = state,
-        contentPadding = PaddingValues(top = Space.s, bottom = contentPadding.calculateBottomPadding() + Space.l),
+        // Every section page starts 24 dp under the header (SECTION_TOP), as the Stats and Line-ups pages do.
+        contentPadding = PaddingValues(top = SECTION_TOP, bottom = contentPadding.calculateBottomPadding() + Space.l),
         content = content,
     )
 }
@@ -144,52 +161,132 @@ internal fun CentreCard(modifier: Modifier = Modifier, padding: Dp = 16.dp, marg
 // ---- Now (4.5 block 1) ------------------------------------------------------------------------------
 
 /**
- * The Now block: the newest meaningful commentary lines, short, with the minute. A pinned goal or red carries a
- * live-red edge; new lines grow in at the top.
+ * The Now block: the newest meaningful commentary lines, short, with the minute. A fresh goal is the in-app goal
+ * banner ("GOAL · Spurs 1–1" with a digit roll, "Spurs equalise · Bergvall 60'", a Confirm haptic); a fresh red
+ * carries the live container. Lines there at first composition simply show; new lines grow in at the top; lines
+ * that drop off shrink away.
  */
 @Composable
 internal fun NowBlock(lines: List<NowLine>, match: Match) {
-    val colors = PlTheme.colors
+    val seen = rememberSaveable { java.util.HashSet(lines.map { it.key }) }
+    var held by remember { mutableStateOf(lines) }
+    val keys = remember(lines) { lines.mapTo(HashSet()) { it.key } }
+    // The lines shown: the current ones, plus those leaving, kept in their place until their exit has run.
+    val rows = remember(lines, held) {
+        val out = lines.toMutableList()
+        held.forEachIndexed { i, h -> if (h.key !in keys) out.add(i.coerceAtMost(out.size), h) }
+        out.toList()
+    }
+    LaunchedEffect(rows) { held = rows }
+    val enter = fadeIn(PlTheme.motion.defaultEffectsSpec()) + expandVertically(PlTheme.motion.defaultSpatialSpec())
+    val exit = shrinkVertically(PlTheme.motion.defaultSpatialSpec()) + fadeOut(PlTheme.motion.defaultEffectsSpec())
     CentreCard(padding = 8.dp) {
-        lines.forEachIndexed { i, l ->
+        rows.forEachIndexed { i, l ->
             key(l.key) {
-                val visible = remember { MutableTransitionState(false).apply { targetState = true } }
-                AnimatedVisibility(visibleState = visible, enter = fadeIn(PlTheme.motion.defaultEffectsSpec()) + expandVertically(PlTheme.motion.defaultSpatialSpec())) {
-                    val strong = l.kind == NowKind.Goal || l.kind == NowKind.Red
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(if (l.pinned) colors.liveContainer else Color.Transparent)
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            l.minute ?: "",
-                            style = PlType.scoreXS,
-                            color = if (l.pinned) colors.onLiveContainer else colors.caption,
-                            modifier = Modifier.width(44.dp),
-                            textAlign = TextAlign.End,
-                        )
-                        NowGlyph(l.kind)
-                        Text(
-                            l.text,
-                            style = if (strong) PlTheme.typography.titleSmall else PlTheme.typography.bodyMedium,
-                            color = if (l.pinned) colors.onLiveContainer else colors.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        val club = when (l.clubId) {
-                            match.home.club.id -> match.home.club
-                            match.away.club.id -> match.away.club
-                            else -> null
-                        }
-                        if (club != null && l.kind != NowKind.Other) ClubCrest(club, 20.dp, clickable = false, contentDescription = null)
+                val wasSeen = remember { l.key in seen }
+                val state = remember { MutableTransitionState(wasSeen) }
+                state.targetState = l.key in keys
+                SideEffect { seen.add(l.key) }
+                if (!state.targetState && state.isIdle && !state.currentState) {
+                    LaunchedEffect(Unit) { held = held.filterNot { it.key == l.key } }
+                }
+                AnimatedVisibility(visibleState = state, enter = enter, exit = exit) {
+                    Column(Modifier.padding(top = if (i > 0) 2.dp else 0.dp)) {
+                        val goal = l.goal
+                        if (l.pinned && goal != null) GoalNowRow(l, goal, match, fresh = !wasSeen) else NowRow(l, match)
                     }
                 }
             }
-            if (i < lines.lastIndex) Spacer(Modifier.height(2.dp))
+        }
+    }
+}
+
+@Composable
+private fun NowRow(l: NowLine, match: Match) {
+    val colors = PlTheme.colors
+    val strong = l.kind == NowKind.Goal || l.kind == NowKind.Red
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (l.pinned) colors.liveContainer else Color.Transparent)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            l.minute ?: "",
+            style = PlType.scoreXS,
+            color = if (l.pinned) colors.onLiveContainer else colors.caption,
+            modifier = Modifier.width(44.dp),
+            textAlign = TextAlign.End,
+        )
+        NowGlyph(l.kind)
+        Text(
+            l.text,
+            style = if (strong) PlTheme.typography.titleSmall else PlTheme.typography.bodyMedium,
+            color = if (l.pinned) colors.onLiveContainer else colors.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        val club = when (l.clubId) {
+            match.home.club.id -> match.home.club
+            match.away.club.id -> match.away.club
+            else -> null
+        }
+        if (club != null && l.kind != NowKind.Other) ClubCrest(club, 20.dp, clickable = false, contentDescription = null)
+    }
+}
+
+/**
+ * The in-app goal banner (the match is on screen, so its notification lands silently): "GOAL · Spurs 1–1" with the
+ * score rolling from the one before, then the line the notification would say. A Confirm haptic when it arrives.
+ */
+@Composable
+private fun GoalNowRow(l: NowLine, goal: NowGoal, match: Match, fresh: Boolean) {
+    val colors = PlTheme.colors
+    val haptics = LocalHapticFeedback.current
+    // The score rolls from the one before the goal (digit roll) and the crest plays its goal morph, with one
+    // Confirm haptic, when the banner arrives on screen; a banner already there at first composition just shows.
+    var score by remember { mutableStateOf(if (fresh) goal.before else goal.after) }
+    var celebrate by remember { mutableIntStateOf(0) }
+    LaunchedEffect(goal.after) {
+        if (score != goal.after) {
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            score = goal.after
+            celebrate++
+        }
+    }
+    val club = if (goal.clubId == match.home.club.id) match.home.club else match.away.club
+    val (homeFill, awayFill) = ClubColors.panels(match.home.club, match.away.club)
+    val fill = if (club.id == match.home.club.id) homeFill else awayFill
+    val on = ClubColors.onPanel(club.palette, fill)
+    ClubPanel(
+        club.palette,
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 96.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        shape = RoundedCornerShape(20.dp),
+        fill = fill,
+    ) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 96.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The scorer's cut-out bottom-flush on the club field; the ball while he isn't named (or an own goal).
+            Box(Modifier.width(76.dp).height(96.dp), contentAlignment = Alignment.BottomCenter) {
+                if (goal.scorerId != null) {
+                    PlayerCutout(goal.scorerId, CutoutSize.M, clubId = club.id, clickable = false, contentDescription = null, sharedFrom = "now-goal")
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { BallGlyph(size = 28.dp, tint = on, contentDescription = null) }
+                }
+            }
+            Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("GOAL · ${goal.club} ", style = PlTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = on, maxLines = 1)
+                    AnimatedScore(score.first, score.second, PlType.scoreL, color = on)
+                }
+                Text(goal.line, style = PlTheme.typography.bodyMedium, color = on.copy(alpha = 0.9f), maxLines = 2)
+            }
+            ClubCrest(club, 32.dp, plate = CrestPlate.Club, clickable = false, celebrate = celebrate, contentDescription = null, modifier = Modifier.padding(end = 12.dp))
         }
     }
 }
@@ -261,6 +358,19 @@ internal fun XiBlock(xi: List<XiText>, match: Match, onOpen: () -> Unit) {
 
 // ---- Tables: As it stands, What it means, the Table tab ------------------------------------------------
 
+/** "▲3" / "▼1" in win/loss colours, "•" in the draw colour when unmoved; nothing without a baseline. */
+@Composable
+internal fun MoveText(move: Int?, modifier: Modifier = Modifier) {
+    val colors = PlTheme.colors
+    val (text, color) = when {
+        move == null -> "" to colors.draw
+        move > 0 -> "▲$move" to colors.win
+        move < 0 -> "▼${-move}" to colors.loss
+        else -> "•" to colors.draw
+    }
+    Text(text, style = PlType.score2XS, color = color, modifier = modifier, maxLines = 1)
+}
+
 /**
  * A compact table row: position (with "="), arrow, crest, name, the live score, P, GD, Pts. Tap opens the club, or
  * with [onToggle] expands the row to its record and a "View club" action.
@@ -278,13 +388,15 @@ internal fun TableLineRow(
     val nav = LocalNavigator.current
     val l = row.line
     val shape = groupShape(index, count)
+    // The shared row style (design.md 3.5): the followed row's 3 dp edge in the club's data colour on the follow tint.
+    val edge = if (highlight) ClubColors.dataColor(l.club.palette, colors.followTint, colors.isDark) else null
     Column(
         Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(if (highlight) colors.followTint else colors.card)
             .drawBehind {
-                if (highlight) drawRect(colors.primary, Offset.Zero, Size(3.dp.toPx(), size.height))
+                edge?.let { drawRect(it, Offset.Zero, Size(3.dp.toPx(), size.height)) }
             }
             .animateContentSize(PlTheme.motion.defaultSpatialSpec())
             .clickable(onClickLabel = if (onToggle != null) (if (expanded) "Collapse" else "Expand") else "Open ${l.club.shortName}") {
@@ -298,13 +410,7 @@ internal fun TableLineRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text((if (l.tied) "=" else "") + l.position, style = PlType.scoreXS, color = colors.onSurface, modifier = Modifier.width(28.dp), textAlign = TextAlign.End)
-            val mv = row.movement
-            Text(
-                if (mv == null || mv == 0) "" else CentreTables.arrow(mv),
-                style = PlType.score2XS,
-                color = if ((mv ?: 0) > 0) colors.win else colors.loss,
-                modifier = Modifier.width(24.dp),
-            )
+            MoveText(row.movement, Modifier.width(28.dp))
             ClubCrest(l.club, 20.dp, clickable = false, contentDescription = null)
             Text(l.club.shortName, style = if (highlight) PlTheme.typography.titleSmall else PlTheme.typography.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f), maxLines = 1)
             val live = row.live
@@ -322,9 +428,11 @@ internal fun TableLineRow(
                     )
                 }
             }
-            Text("${l.played}", style = PlType.scoreXS, color = colors.onSurfaceVariant, modifier = Modifier.width(24.dp), textAlign = TextAlign.End)
-            Text(Format.signed(l.goalDifference), style = PlType.scoreXS, color = colors.onSurfaceVariant, modifier = Modifier.width(32.dp), textAlign = TextAlign.End)
-            Text("${l.points}", style = PlType.scoreXS, color = colors.onSurface, modifier = Modifier.width(28.dp), textAlign = TextAlign.End)
+            // P and GD as captions (never caption grey on the follow tint), Pts in scoreM.
+            val cap = if (highlight) colors.onSurfaceVariant else colors.caption
+            Text("${l.played}", style = PlTheme.typography.labelMedium, color = cap, modifier = Modifier.width(24.dp), textAlign = TextAlign.End)
+            Text(Format.signed(l.goalDifference), style = PlTheme.typography.labelMedium, color = cap, modifier = Modifier.width(32.dp), textAlign = TextAlign.End)
+            Text("${l.points}", style = PlType.scoreM, color = colors.onSurface, modifier = Modifier.width(36.dp), textAlign = TextAlign.End)
         }
         if (expanded) {
             Row(
@@ -354,7 +462,7 @@ internal fun TableHeadRow() {
         Spacer(Modifier.weight(1f))
         Text("P", style = PlTheme.typography.labelSmall, color = colors.caption, modifier = Modifier.width(24.dp), textAlign = TextAlign.End)
         Text("GD", style = PlTheme.typography.labelSmall, color = colors.caption, modifier = Modifier.width(32.dp), textAlign = TextAlign.End)
-        Text("Pts", style = PlTheme.typography.labelSmall, color = colors.caption, modifier = Modifier.width(28.dp), textAlign = TextAlign.End)
+        Text("Pts", style = PlTheme.typography.labelSmall, color = colors.caption, modifier = Modifier.width(36.dp), textAlign = TextAlign.End)
     }
 }
 
@@ -417,7 +525,7 @@ internal fun WhatItMeansCard(w: WhatItMeans, match: Match) {
         }
         if (w.rows.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(w.title, style = PlTheme.typography.labelLarge, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
             }
             TableHeadRow()
@@ -488,9 +596,7 @@ internal fun KeyStatRow(s: KeyStat, homeColor: Color, awayColor: Color, index: I
 @Composable
 internal fun KeyStatsCard(stats: List<KeyStat>, match: Match, caption: String? = null) {
     val colors = PlTheme.colors
-    val (h, a) = remember(match.home.club.id, match.away.club.id, colors.card, colors.isDark) {
-        ClubColors.dataPair(match.home.club.palette, match.away.club.palette, colors.card, colors.isDark, colors.onSurfaceVariant)
-    }
+    val (h, a) = rememberMatchColors(match)
     CentreCard(padding = 16.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ClubCrest(match.home.club, 20.dp, clickable = false, contentDescription = match.home.club.shortName)
@@ -505,9 +611,7 @@ internal fun KeyStatsCard(stats: List<KeyStat>, match: Match, caption: String? =
 @Composable
 internal fun HtCardView(card: HtCard, match: Match) {
     val colors = PlTheme.colors
-    val (h, a) = remember(match.home.club.id, match.away.club.id, colors.card, colors.isDark) {
-        ClubColors.dataPair(match.home.club.palette, match.away.club.palette, colors.card, colors.isDark, colors.onSurfaceVariant)
-    }
+    val (h, a) = rememberMatchColors(match)
     CentreCard(padding = 16.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ClubCrest(match.home.club, 20.dp, clickable = false, contentDescription = match.home.club.shortName)
@@ -530,22 +634,28 @@ internal fun HtCardView(card: HtCard, match: Match) {
 
 // ---- Top performers (4.6 block 4) ------------------------------------------------------------------------
 
-/** BPS top 3: a cut-out on the club panel, name, reason, BPS and the bonus pill. */
+/**
+ * BPS top 3 (ties at third all in, ranked "=3"): a grouped list (outer 24 / inner 6) of 72 dp rows, each with the
+ * player's avatar 48 (head crop on his club's field) in a 64 dp leading slot, name, reason, BPS and the bonus pill.
+ */
 @Composable
 internal fun TopPerformersCard(top: TopPerformers, match: Match, names: MatchNames) {
     val colors = PlTheme.colors
     Column(Modifier.padding(horizontal = Space.screen), verticalArrangement = Arrangement.spacedBy(Space.groupGap)) {
         top.players.forEachIndexed { i, p ->
             val club = if (p.clubId == match.home.club.id) match.home.club else match.away.club
-            val (hf, af) = ClubColors.panels(match.home.club, match.away.club)
-            val fill = if (club.id == match.home.club.id) hf else af
             Row(
-                Modifier.fillMaxWidth().height(80.dp).clip(groupShape(i, top.players.size)).background(colors.card).padding(end = 16.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 72.dp)
+                    .clip(groupShape(i, top.players.size))
+                    .background(colors.card)
+                    .padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ClubPanel(club.palette, Modifier.width(72.dp).fillMaxHeight(), fill = fill) {
-                    PlayerCutout(p.playerId, CutoutSize.S, Modifier.align(Alignment.BottomCenter), name = names.person(p.playerId) ?: p.name, clubId = club.id, sharedFrom = "top")
+                Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+                    PlayerAvatar(p.playerId, AvatarSize.XL, club.palette, name = names.person(p.playerId) ?: p.name, clubId = club.id, sharedFrom = "top")
                 }
                 Column(Modifier.weight(1f)) {
                     Text(names.full(p.playerId) ?: p.name.display, style = PlTheme.typography.titleSmall, color = colors.onSurface, maxLines = 1)
@@ -553,12 +663,14 @@ internal fun TopPerformersCard(top: TopPerformers, match: Match, names: MatchNam
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text("${p.bps}", style = PlType.scoreS, color = colors.onSurface)
-                    Text("BPS", style = PlTheme.typography.labelSmall, color = colors.caption)
+                    Text(if (p.tied) "BPS · =${p.rank}" else "BPS", style = PlTheme.typography.labelSmall, color = colors.caption, maxLines = 1)
                 }
                 if (p.bonus > 0) {
                     Box(Modifier.size(32.dp).clip(RoundedCornerShape(50)).background(colors.ink), contentAlignment = Alignment.Center) {
                         Text("+${p.bonus}", style = PlType.scoreXS, color = colors.volt)
                     }
+                } else {
+                    Spacer(Modifier.width(32.dp))
                 }
             }
         }
@@ -567,15 +679,51 @@ internal fun TopPerformersCard(top: TopPerformers, match: Match, names: MatchNam
 
 // ---- Highlights and reading (4.6 blocks 1, 7) ---------------------------------------------------------------
 
-/** The highlights tile: the shared one (thumbnail, play medallion, "Highlights" + "Spurs 1–1 Fulham") on the card. */
+/**
+ * The Summary's highlights tile (B12): the thumbnail's 16:9 centre band with a 48 dp play badge (volt icon only), and
+ * "Highlights · Spurs 1–1 Fulham" with "Watch" under it on the card: nothing is printed over the picture (A9). Other
+ * surfaces use the compact shared tile ([com.plbox.app.ui.components.HighlightsTile]), which crops the same band.
+ */
 @Composable
 internal fun HighlightsTile(item: ContentItem, match: Match, modifier: Modifier = Modifier) {
+    val colors = PlTheme.colors
     val uri = LocalUriHandler.current
-    com.plbox.app.ui.components.HighlightsTile(
-        item.image, com.plbox.app.ui.components.highlightsSubtitle(match),
-        onClick = { runCatching { uri.openUri(item.url) } },
-        modifier = modifier.padding(horizontal = Space.screen),
-    )
+    val title = "Highlights · ${match.home.club.shortName} ${Format.score(match) ?: "v"} ${match.away.club.shortName}"
+    Column(
+        modifier
+            .padding(horizontal = Space.screen)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Radii.card))
+            .background(colors.card)
+            .clickable(role = Role.Button, onClickLabel = "Play highlights") { runCatching { uri.openUri(item.url) } },
+    ) {
+        // The thumbnail's centre band: PL thumbnails letter "HIGHLIGHTS" across the top and the score down the left,
+        // so zoom past them; nothing is printed over the picture.
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clipToBounds()) {
+            NewsImage(
+                item.image,
+                Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = com.plbox.app.ui.components.HIGHLIGHTS_ZOOM; scaleY = com.plbox.app.ui.components.HIGHLIGHTS_ZOOM
+                    translationX = -com.plbox.app.ui.components.HIGHLIGHTS_SHIFT * size.width
+                },
+                aspect = 16f / 9f,
+                contentDescription = null,
+                requestWidth = 1280,
+            )
+            Box(
+                Modifier.align(Alignment.BottomStart).padding(12.dp).size(48.dp).clip(CircleShape).background(colors.ink),
+                contentAlignment = Alignment.Center,
+            ) { PlIcon(PlIcons.play, "Play", size = 24.dp, tint = colors.volt) }
+        }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(title, style = PlTheme.typography.titleMedium, color = colors.onSurface, maxLines = 2, modifier = Modifier.weight(1f))
+            Text("Watch", style = PlTheme.typography.labelLarge, color = colors.primary)
+        }
+    }
 }
 
 /** Report and reaction: up to 3 rows, thumbnail, title, kind and time. */

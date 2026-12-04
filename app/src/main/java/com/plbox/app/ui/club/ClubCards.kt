@@ -1,5 +1,6 @@
 package com.plbox.app.ui.club
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -113,19 +114,18 @@ object ClubCopy {
         }
     }
 
-    /** "Last · W 2–1 v Fulham" (ours first). */
+    /** "Last · L · Leeds 1–0 Spurs": the result letter for perspective, the score home–away (Principle 11). */
     fun last(m: Match, clubId: String): String? {
         val r = m.resultFor(clubId) ?: return null
-        return "Last · ${r.letter} ${ours(m, clubId)} v ${m.opponentOf(clubId).club.shortName}"
+        return "Last · ${r.letter} · ${m.home.club.shortName} ${score(m)} ${m.away.club.shortName}"
     }
 
-    /** Our score first: "2–1". */
-    fun ours(m: Match, clubId: String): String {
-        val home = m.isHome(clubId)
-        val us = (if (home) m.home.score else m.away.score) ?: 0
-        val them = (if (home) m.away.score else m.home.score) ?: 0
-        return "$us${Format.DASH}$them"
-    }
+    /** The score home–away, always (Principle 11): "1–0" for Leeds 1–0 Spurs, whichever side we are. */
+    fun score(m: Match): String = "${m.home.score ?: 0}${Format.DASH}${m.away.score ?: 0}"
+
+    /** A form or recent-match line: "1–0 · A · L" (score home–away, then our venue and result). */
+    fun formLine(m: Match, clubId: String): String =
+        listOfNotNull(score(m), if (m.isHome(clubId)) "H" else "A", m.resultFor(clubId)?.letter).joinToString(" · ")
 
     fun word(r: Result): String = when (r) { Result.Win -> "Win"; Result.Draw -> "Draw"; Result.Loss -> "Defeat" }
 
@@ -149,9 +149,20 @@ object ClubCopy {
         return if (h == 0L) "in $min min" else "in $h h $min min"
     }
 
-    /** One side's scorers: "Marmoush 23', 67' (pen)" per player, in match order. */
+    /** [side]'s goals in EVENTS, in match order. */
+    private fun goals(sheet: MatchSheet?, side: Side): List<MatchEvent> =
+        sheet?.events.orEmpty().filter { it.isGoal && it.clubId == side.club.id }.sortedWith(compareBy({ it.half.ordinal }, { it.minute }))
+
+    /** EVENTS has more goals for either side than MATCH's score: MATCH is the older copy. */
+    fun eventsAhead(m: Match, sheet: MatchSheet): Boolean =
+        goals(sheet, m.home).size > (m.home.score ?: 0) || goals(sheet, m.away).size > (m.away.score ?: 0)
+
+    /**
+     * One side's scorers: "Marmoush 23', 67' (pen)" per player, in match order, surnames as Today writes them. Never
+     * more goals than the side's MATCH score (the header is the truth, Principle 9).
+     */
     fun scorers(sheet: MatchSheet?, side: Side): List<String> {
-        val events = sheet?.events.orEmpty().filter { it.isGoal && it.clubId == side.club.id }
+        val events = goals(sheet, side).let { g -> side.score?.let { g.take(it) } ?: g }
         if (events.isEmpty()) return emptyList()
         val byPlayer = LinkedHashMap<String, MutableList<MatchEvent>>()
         events.forEach { byPlayer.getOrPut(it.playerId ?: it.key) { mutableListOf() } += it }
@@ -177,7 +188,16 @@ object ClubCopy {
 
     fun nameOf(sheet: MatchSheet?, playerId: String?): String {
         val ref = listOfNotNull(sheet?.home, sheet?.away).firstNotNullOfOrNull { it.find(playerId) }?.ref
-        return ref?.name?.surname ?: "Own goal"
+        return ref?.name?.let(com.plbox.app.ui.today.TodayFacts::brief) ?: "Own goal"
+    }
+
+    /** "Top performer: Bergvall · 1 goal · FPL bonus 1 (provisional)" (S7 line 7), or null without FPL. */
+    fun topPerformer(t: com.plbox.app.data.matchcentre.TopPerformers?, clubId: String, sheet: MatchSheet?): String? {
+        val p = t?.players?.filter { it.clubId == clubId }?.maxWithOrNull(compareBy({ it.bps }, { it.bonus })) ?: return null
+        val name = listOfNotNull(sheet?.home, sheet?.away).firstNotNullOfOrNull { it.find(p.playerId) }?.ref?.name
+            ?.let(com.plbox.app.ui.today.TodayFacts::brief) ?: com.plbox.app.ui.today.TodayFacts.brief(p.name)
+        val bonus = if (p.bonus > 0) "FPL bonus ${p.bonus}" + if (t.provisional) " (provisional)" else "" else null
+        return listOfNotNull("Top performer: $name", p.reason.takeIf { it.isNotBlank() }, bonus).joinToString(" · ")
     }
 }
 
@@ -230,7 +250,9 @@ fun NextMatchCard(core: ClubCore, m: Match, modifier: Modifier = Modifier, bridg
     PageCard(modifier.testTag("match-row"), onClick = { nav.openMatch(m.id, from = FROM_NEXT) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Eyebrow("Next match · ${Format.matchweek(m.matchweek)}", Modifier.weight(1f))
-            BellToggle(on = settings.alertsOn(m), onToggle = { actions.setMatchAlerts(m, it) }, size = 40.dp)
+            // A followed club's match already gets every alert (content.md 4.1): it offers "Mute this match", not a bell.
+            if (settings.followsEither(m)) MuteControl(m)
+            else BellToggle(on = settings.alertsOn(m), onToggle = { actions.setMatchAlerts(m, it) }, size = 40.dp)
         }
         Spacer(Modifier.height(8.dp))
         BigFixture(m, FROM_NEXT) {
@@ -255,6 +277,44 @@ fun NextMatchCard(core: ClubCore, m: Match, modifier: Modifier = Modifier, bridg
             ClubCopy.last(last, core.club.id)?.takeIf { showLast }?.let {
                 Spacer(Modifier.height(12.dp))
                 BridgeLine(it, tag = "match-row") { nav.openMatch(last.id, from = FROM_FOCUS) }
+            }
+        }
+    }
+}
+
+/**
+ * "Mute this match" for a followed club's match, "Muted · Undo" once set (content.md 4.1, the match header's control):
+ * a text button, 48 dp tall, never a bell.
+ */
+@Composable
+fun MuteControl(m: Match, modifier: Modifier = Modifier) {
+    val colors = PlTheme.colors
+    val settings = LocalSettings.current
+    val actions = LocalAppActions.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val muted = !settings.alertsOn(m)
+    Row(
+        modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(50))
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = if (muted) "Undo mute" else "Mute this match") {
+                haptics.performHapticFeedback(if (muted) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff)
+                actions.setMatchAlerts(m, muted)
+            }
+            .testTag("bell")
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        val fade = PlTheme.motion.fastEffectsSpec<Float>()
+        AnimatedContent(muted, transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) }, label = "mute") { on ->
+            if (on) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Muted ·", style = PlTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                    Text("Undo", style = PlTheme.typography.labelLarge, color = colors.primary)
+                }
+            } else {
+                Text("Mute this match", style = PlTheme.typography.labelLarge, color = colors.primary)
             }
         }
     }
@@ -367,10 +427,7 @@ private fun LiveCard(core: ClubCore, m: Match, modifier: Modifier) {
                 core.view.asItStands?.let {
                     Spacer(Modifier.height(10.dp))
                     // On ink: the arrow in the bright win/loss (A31), the rest volt.
-                    Text(
-                        com.plbox.app.ui.components.impactAnnotated(it, com.plbox.app.ui.theme.DarkPlColors.win, com.plbox.app.ui.theme.DarkPlColors.loss),
-                        style = PlTheme.typography.titleSmall, color = colors.volt,
-                    )
+                    Text(arrowed(it, onInk = true), style = PlTheme.typography.titleSmall, color = colors.volt)
                 }
             }
         }
@@ -426,15 +483,37 @@ private fun ResultCard(core: ClubCore, m: Match, highlights: ClassedNews?, modif
                 }
             }
         }
+        val top = LocalClubTop.current?.takeIf { it.matchId == m.id }?.top
         val lines = buildList {
             ClubCopy.reds(sheet, clubId).forEach { add(it to false) }
             core.view.impact?.let { add(it to true) }
+            ClubCopy.topPerformer(top, clubId, sheet)?.let { add(it to false) }
             ClubCopy.offInjured(sheet, clubId)?.let { add(it to false) }
         }
         if (lines.isNotEmpty()) Spacer(Modifier.height(12.dp))
-        lines.forEach { (text, strong) -> CardLine(text, strong = strong) }
+        lines.forEach { (text, strong) ->
+            Text(
+                arrowed(text),
+                style = if (strong) PlTheme.typography.titleSmall else PlTheme.typography.bodyMedium,
+                color = if (strong) colors.onSurface else colors.onSurfaceVariant,
+            )
+        }
     }
 }
+
+/** ▲n / ▼n in a line in the win / loss colours (never live red); [onInk] uses the dark-theme pair, made for ink. */
+@Composable
+fun arrowed(text: String, onInk: Boolean = false): androidx.compose.ui.text.AnnotatedString {
+    val colors = PlTheme.colors
+    return if (onInk) {
+        com.plbox.app.ui.components.impactAnnotated(text, com.plbox.app.ui.theme.DarkPlColors.win, com.plbox.app.ui.theme.DarkPlColors.loss)
+    } else {
+        com.plbox.app.ui.components.impactAnnotated(text, colors.win, colors.loss)
+    }
+}
+
+/** FPL top performers of the shown result (5.3 row 1), for the result card deep in the list. */
+val LocalClubTop = androidx.compose.runtime.staticCompositionLocalOf<ClubTop?> { null }
 
 @Composable
 private fun ResultWord(r: Result) {
@@ -445,6 +524,11 @@ private fun ResultWord(r: Result) {
     }
 }
 
+/**
+ * The compact highlights tile: the shared one (a 112 × 63 centre-band thumbnail, radius 16, with the play medallion,
+ * "Highlights" titleSmall and "Spurs 1–1 Fulham" bodySmall beside it), on ink inside the result card. No title over
+ * the photo; volt only on the play icon.
+ */
 @Composable
 private fun HighlightsTile(n: ClassedNews, m: Match) {
     val uri = androidx.compose.ui.platform.LocalUriHandler.current

@@ -42,6 +42,10 @@ data class CentreInputs(
     val belled: Set<String> = emptySet(),
     val now: Instant,
     val zone: ZoneId = ZoneId.systemDefault(),
+    /** False until COMMENTARY and MOMENTUM have answered once (or failed): their live slots hold skeletons. */
+    val liveLoaded: Boolean = true,
+    /** False until the tables have answered once (or failed). */
+    val tablesLoaded: Boolean = true,
 )
 
 /** One piece of the header's info band. */
@@ -144,7 +148,15 @@ data class LiveModel(
     val moments: List<Moment>,
     val keyStats: List<KeyStat>?,
     val ht: HtCard?,
+    /**
+     * The 4.5 slots still waiting on their source ([LiveSlot]): the list keeps each slot in its place with a
+     * final-size skeleton, so a late block never lands above what the reader is looking at.
+     */
+    val pending: Set<LiveSlot> = emptySet(),
 )
+
+/** The live list's slots that load on their own (content.md 4.5 order). */
+enum class LiveSlot { Now, Momentum, AsItStands, KeyStats }
 
 data class SummaryModel(
     val layout: SummaryLayout,
@@ -474,6 +486,14 @@ object CentreBuilder {
             moments = moments.asReversed().toList(),
             keyStats = keyStats,
             ht = htCard,
+            pending = buildSet {
+                if (!i.liveLoaded && !ht) {
+                    add(LiveSlot.Now)
+                    if (!early) add(LiveSlot.Momentum)
+                }
+                if (!i.tablesLoaded && (s.followedClubId != null || i.main != null)) add(LiveSlot.AsItStands)
+                if (i.detail == null && !ht && !early) add(LiveSlot.KeyStats)
+            },
         )
     }
 

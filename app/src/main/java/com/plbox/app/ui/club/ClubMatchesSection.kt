@@ -91,7 +91,8 @@ fun ClubMatchesSection(vm: ClubPageViewModel, contentPadding: PaddingValues) {
                         modifier = Modifier.weight(1f).height(48.dp).testTag("toggle-${label.lowercase()}"),
                         shapes = if (i == 0) ButtonGroupDefaults.connectedLeadingButtonShapes() else ButtonGroupDefaults.connectedTrailingButtonShapes(),
                         colors = ToggleButtonDefaults.colors(
-                            containerColor = colors.card,
+                            // ink / onInk when selected, chip when not (the same control as Line-ups Pitch | List).
+                            containerColor = colors.chip,
                             contentColor = colors.onSurface,
                             checkedContainerColor = colors.ink,
                             checkedContentColor = colors.onInk,
@@ -127,7 +128,10 @@ fun ClubMatchesSection(vm: ClubPageViewModel, contentPadding: PaddingValues) {
                 item(m.id) {
                     Column(Modifier.animateItem()) {
                         if (i > 0) Spacer(Modifier.height(Space.groupGap))
-                        MatchRow(m, clubId, groupShape(i, ms.size), next = m.id == nextId, tbc = m.id in tbc) { nav.openMatch(m.id, from = FROM_MATCHES) }
+                        // Only the next fixture and a live row carry the follow tint (every row here is ours).
+                        FollowTint(m, on = m.id == nextId || m.isLive) {
+                            MatchRow(m, clubId, groupShape(i, ms.size), next = m.id == nextId, tbc = m.id in tbc) { nav.openMatch(m.id, from = FROM_MATCHES) }
+                        }
                     }
                 }
             }
@@ -139,7 +143,6 @@ fun ClubMatchesSection(vm: ClubPageViewModel, contentPadding: PaddingValues) {
 private fun MatchRow(m: Match, clubId: String, shape: androidx.compose.ui.graphics.Shape, next: Boolean, tbc: Boolean, onClick: () -> Unit) {
     val colors = PlTheme.colors
     val bar = resultColor(m, clubId)
-    val home = m.isHome(clubId)
     ScoreLineRow(
         // A placeholder kick-off reads "TBC" in the bug; the date under it stays (it is the matchweek's).
         if (tbc && !m.tbc) m.copy(tbc = true) else m,
@@ -148,11 +151,8 @@ private fun MatchRow(m: Match, clubId: String, shape: androidx.compose.ui.graphi
             .clip(shape)
             .drawWithContent {
                 drawContent()
-                // The result bar sits on the club's own side (over a followed club's edge there).
-                if (bar != null) {
-                    val w = 4.dp.toPx()
-                    drawRect(bar, topLeft = androidx.compose.ui.geometry.Offset(if (home) 0f else size.width - w, 0f), size = Size(w, size.height))
-                }
+                // The result bar always on the leading edge, so a column of results reads straight down.
+                if (bar != null) drawRect(bar, size = Size(4.dp.toPx(), size.height))
             },
         shape = shape,
         container = colors.card,
@@ -162,4 +162,18 @@ private fun MatchRow(m: Match, clubId: String, shape: androidx.compose.ui.graphi
         subLine = com.plbox.app.ui.components.BugText.subLine(m) ?: if (m.isLive) null else Format.shortDate(m.kickoff),
         onClick = onClick,
     )
+}
+
+/**
+ * [content] with the follow tint and edge bars of ScoreLineRow switched off unless [on]: the row sees no followed club,
+ * while the match keeps exactly the alerts state it has (belled stands in for followed, muted stays muted), so the
+ * long-press menu says the same thing.
+ */
+@Composable
+internal fun FollowTint(m: Match, on: Boolean, content: @Composable () -> Unit) {
+    val settings = com.plbox.app.ui.nav.LocalSettings.current
+    if (on || !settings.followsEither(m)) return content()
+    val watching = settings.alertsOn(m)
+    val plain = settings.copy(followed = emptySet(), belled = if (watching) settings.belled + m.id else settings.belled - m.id)
+    androidx.compose.runtime.CompositionLocalProvider(com.plbox.app.ui.nav.LocalSettings provides plain, content = content)
 }

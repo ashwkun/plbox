@@ -220,6 +220,26 @@ class AlertEngineTest {
         assertEquals("Win", ft.text)
     }
 
+    @Test fun `the match on screen gets its goal silently, other matches still sound`() {
+        VisibleMatch.show("2645324")
+        try {
+            val m = match(clock = 61, half = Half.Second, home = 1, away = 1)
+            poll(match(clock = 59, half = Half.Second, away = 1), listOf(goal(FULHAM, "Muniz", 21)), scope = scope().copy(visible = VisibleMatch.shows(m.id)))
+            val g = poll(m, listOf(goal(FULHAM, "Muniz", 21), goal(SPURS, "Bergvall", 60)), scope = scope().copy(visible = VisibleMatch.shows(m.id))).posts().single()
+            assertEquals("goal:2645324:2", g.tag)
+            assertEquals("Spurs equalise · Bergvall 60'", g.text)
+            assertTrue(g.silent)
+
+            VisibleMatch.hide("2645324")
+            state = MatchAlertState()
+            poll(match(clock = 59, half = Half.Second, away = 1), listOf(goal(FULHAM, "Muniz", 21)), scope = scope().copy(visible = VisibleMatch.shows(m.id)))
+            val loud = poll(m, listOf(goal(FULHAM, "Muniz", 21), goal(SPURS, "Bergvall", 60)), scope = scope().copy(visible = VisibleMatch.shows(m.id))).posts().single()
+            assertFalse(loud.silent)
+        } finally {
+            VisibleMatch.hide("2645324")
+        }
+    }
+
     @Test fun `rows switched off stay quiet`() {
         val noGoals = scope(rows = mapOf(Alert.Goals to false, Alert.Kickoff to false))
         assertTrue(poll(match(clock = 1), scope = noGoals).isEmpty())

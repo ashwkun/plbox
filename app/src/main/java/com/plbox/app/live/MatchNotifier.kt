@@ -73,7 +73,8 @@ class MatchNotifier(private val context: Context, private val icons: Boolean = t
             .setOnlyAlertOnce(spec.onlyAlertOnce)
             .setSilent(spec.silent)
             .setCategory(if (spec.channel == Channels.NEWS) NotificationCompat.CATEGORY_RECOMMENDATION else NotificationCompat.CATEGORY_EVENT)
-            .setPriority(if (spec.channel == Channels.GOALS) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            // A silent post never peeks (the match on screen, catch-up, corrections): high priority only when it sounds.
+            .setPriority(if (spec.channel == Channels.GOALS && !spec.silent) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
         spec.at?.let { b.setWhen(it.toEpochMilli()).setShowWhen(true) }
         spec.group?.let { b.setGroup(it).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN) }
         spec.bigText?.let { b.setStyle(NotificationCompat.BigTextStyle().bigText(it)) }

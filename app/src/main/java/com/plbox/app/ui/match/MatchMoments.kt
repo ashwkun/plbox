@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -244,8 +245,15 @@ private fun GoalBanner(g: GoalMoment, match: Match, club: Club, names: MatchName
                 if (sub != null) Text(sub, style = PlTheme.typography.bodySmall, color = on.copy(alpha = 0.8f), maxLines = 1)
             }
             val volt = ours && !g.ruledOut
+            // Ink vanishes on a near-black field (Fulham): lift the pill to inkRaised, or white 16% when that is dark too.
+            val pill = when {
+                volt -> colors.volt
+                ClubColors.contrast(colors.ink, fill) >= 1.5 -> colors.ink
+                ClubColors.contrast(colors.inkRaised, fill) >= 1.5 -> colors.inkRaised
+                else -> Color.White.copy(alpha = 0.16f)
+            }
             Box(
-                Modifier.padding(end = 12.dp).height(32.dp).clip(RoundedCornerShape(50)).background(if (volt) colors.volt else colors.ink).padding(horizontal = 10.dp),
+                Modifier.padding(end = 12.dp).height(32.dp).clip(RoundedCornerShape(50)).background(pill).padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -297,7 +305,8 @@ private fun SubRow(s: SubMoment, club: Club, names: MatchNames) {
     val colors = PlTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(width = 60.dp, height = 44.dp)) {
-            PlayerAvatar(s.offId, AvatarSize.M, club.palette, Modifier.align(Alignment.BottomEnd), name = names.person(s.offId), clubId = club.id, sharedFrom = "moment-${s.key}")
+            // The player going off sits behind, dimmed.
+            PlayerAvatar(s.offId, AvatarSize.M, club.palette, Modifier.align(Alignment.BottomEnd).alpha(0.6f), name = names.person(s.offId), clubId = club.id, sharedFrom = "moment-${s.key}")
             PlayerAvatar(s.onId, AvatarSize.L, club.palette, Modifier.align(Alignment.TopStart), name = names.person(s.onId), clubId = club.id, sharedFrom = "moment-${s.key}")
         }
         Column(Modifier.weight(1f)) {

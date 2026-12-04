@@ -26,6 +26,7 @@ class AlertRunner(private val context: Context, private val notifier: MatchNotif
     private val league: League get() = app.league
     private val sources by lazy { AlertSources(app.http) }
     val store = AlertStore(context)
+    private val firstXi by lazy { com.plbox.app.data.matchcentre.FirstXiStore(context) }
 
     class Polled(val match: Match, val snap: MatchSnapshot, val state: MatchAlertState, val scope: AlertScope)
 
@@ -35,6 +36,7 @@ class AlertRunner(private val context: Context, private val notifier: MatchNotif
         belled = m.id in settings.belled,
         muted = m.id in settings.muted || m.id in Muted.get(context),
         rows = settings.alerts,
+        visible = VisibleMatch.shows(m.id),
     )
 
     /** Runs one poll for [m]; null when the poll couldn't be read well enough to judge (try again next poll). */
@@ -54,6 +56,8 @@ class AlertRunner(private val context: Context, private val notifier: MatchNotif
         val events = if (started) runCatching { league.events(m) }.getOrNull() ?: return null else null
         val soon = Duration.between(now, m.kickoff) < Duration.ofMinutes(80)
         val lineups = if (soon || started) runCatching { league.lineups(m, force = !started && tick % 2 == 0) }.getOrNull() else null
+        // The shape each side starts in, for the Line-ups pitch once MATCH follows a change of shape (StartingXi).
+        lineups?.let { (h, a) -> runCatching { firstXi.note(m, h); firstXi.note(m, a) } }
         val followedSides = listOf(m.home.club.id, m.away.club.id).filter { it in settings.followed }
         val lastXi = if (lineups != null && !started) listOf(m.home.club.id, m.away.club.id)
             .associateWith { runCatching { lastXi(it, m) }.getOrNull() } else emptyMap()

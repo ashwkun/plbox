@@ -15,6 +15,7 @@ import com.plbox.app.data.clubLeader
 import com.plbox.app.data.clubLeaders
 import com.plbox.app.data.clubNews
 import com.plbox.app.data.clubStats
+import com.plbox.app.data.freshen
 import com.plbox.app.data.headToHead
 import com.plbox.app.data.managerOf
 import com.plbox.app.data.seasonPath
@@ -36,6 +37,7 @@ import com.plbox.app.ui.Format
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import java.time.Duration
 import java.time.Instant
 
@@ -95,6 +97,10 @@ data class ClubExtras(
     val h2h: AllTimeH2H?,
 )
 
+/** FPL top performers of the result shown on the card. */
+@Immutable
+data class ClubTop(val matchId: String, val top: com.plbox.app.data.matchcentre.TopPerformers)
+
 @Immutable
 data class SeasonPath(val points: List<Pair<Int, Int>>)
 
@@ -134,7 +140,26 @@ class ClubPageViewModel(private val app: PlboxApp, val clubId: String) : FeedVie
         ClubAvailability.of(boot, clubId, squad, league.season.all(), league.clock())
     }
 
-    override val feeds = listOf(core, extras, path, squad, news, availability)
+    private val centreSource by lazy { com.plbox.app.data.matchcentre.CentreSource(app.http, app.league.clock) }
+
+    /**
+     * FPL's BPS for the result card's "Top performer" line (S7/S8, content.md 5.3), keyed by match id. Optional: null
+     * without FPL or while the focus isn't a result.
+     */
+    val top = Feed(viewModelScope, every = { t: ClubTop? -> if (t?.top?.provisional == true) Duration.ofMinutes(15) else null }) { _ ->
+        val c = core.state.first { it.value != null || !it.loading }.value ?: return@Feed null
+        val m = c.focus.match?.takeIf { c.focus.state.result && it.isFinished && !it.abandoned } ?: return@Feed null
+        runCatching {
+            coroutineScope {
+                val boot = async { centreSource.fplBootstrap() }
+                val fixture = centreSource.fplFixtures(m.matchweek).firstOrNull { it.code.toString() == m.id }
+                com.plbox.app.data.matchcentre.CentreMappers.topPerformers(fixture, boot.await(), m.home.club.id, m.away.club.id, m.home.score, m.away.score)
+                    ?.let { ClubTop(m.id, it) }
+            }
+        }.getOrNull()
+    }
+
+    override val feeds = listOf(core, extras, path, squad, news, availability, top)
 
     private suspend fun loadCore(force: Boolean): ClubCore = coroutineScope {
         val league = app.league
@@ -147,12 +172,26 @@ class ClubPageViewModel(private val app: PlboxApp, val clubId: String) : FeedVie
         val fresh = hot.map { n -> async { runCatching { league.matchweek(n, force) }.getOrNull() } }
             .awaitAll().filterNotNull().flatten().associateBy { it.id }
         season = season.map { fresh[it.id] ?: it }
+        // The round list lags MATCH (it said 0–0 20' while Fulham led 0–1 at 22'). Fetch MATCH for every match that is
+        // in play or should be, then take the freshest copy of each (state, then clock, then fetch time), as Today does.
+        season = freshen(season, now, force)
 
         var focus = ClubLogic.focus(season, clubId, now)
-        val fm = focus.match
-        val sheet = if (fm != null && (focus.state.matchDay || focus.state.live || focus.state.result)) {
+        var fm = focus.match
+        var sheet = if (fm != null && (focus.state.matchDay || focus.state.live || focus.state.result)) {
             runCatching { league.sheet(fm, force = force) }.getOrNull()
         } else null
+        // EVENTS ahead of MATCH (a goal the header hasn't counted yet): bump to a fresh MATCH so the score and the
+        // scorer lines agree.
+        if (fm != null && sheet != null && fm.started && ClubCopy.eventsAhead(fm, sheet)) {
+            runCatching { league.match(fm.id, force = true) }
+            season = league.overlay(season)
+            focus = ClubLogic.focus(season, clubId, now)
+            fm = focus.match
+            if (fm != null && ClubCopy.eventsAhead(fm, sheet) && !force) {
+                sheet = runCatching { league.sheet(fm, force = true) }.getOrNull() ?: sheet
+            }
+        }
         if (fm != null && focus.state == ClubState.MatchDay && sheet != null &&
             ((sheet.home?.starters?.size ?: 0) >= 11 || (sheet.away?.starters?.size ?: 0) >= 11)
         ) {
@@ -182,6 +221,13 @@ class ClubPageViewModel(private val app: PlboxApp, val clubId: String) : FeedVie
             view = ClubViews.build(clubId, t, season, focus, now),
         )
     }
+
+    /**
+     * [season] with MATCH fetched for every match that is live, or kicked off and not over, overlaid so each match is
+     * the copy furthest into it: the shared [com.plbox.app.data.freshen] the Table and Today use.
+     */
+    private suspend fun freshen(season: List<Match>, now: Instant, force: Boolean): List<Match> =
+        app.league.freshen(season, force, now)
 
     private suspend fun loadExtras(force: Boolean): ClubExtras = coroutineScope {
         val league = app.league
@@ -220,17 +266,15 @@ object ClubViews {
         if (table == null) return ClubView(row, form, emptyList(), "Table", null, null, null, null)
         val zone = ClubLogic.LONDON
         val date = ClubLogic.windowDate(season, now, zone)
-        val first = ClubLogic.firstKickoff(season, date, zone)
-        val inWindow = first != null && !now.isBefore(first)
         val fm = focus.match
         val current = ClubLogic.asItStands(table, season)
-        val dayLive = season.any { it.kickoff.atZone(zone).toLocalDate() == date && (it.isLive || it.isUpcoming) }
         val resultDate = fm?.kickoff?.atZone(zone)?.toLocalDate()
+        // Inside a day window the Table ±2 is the Table screen's table, under the Table screen's header (5.2).
+        val window = com.plbox.app.data.TableModes.dayWindow(now, season)
         val (base, title, note) = when {
-            focus.state.result && resultDate != null && resultDate != date ->
+            window != null -> Triple(ClubLogic.baseline(table, season, window.date, zone), windowTitle(window, season, now), null)
+            focus.state.result && resultDate != null ->
                 Triple(ClubLogic.baseline(table, season, resultDate, zone), "Table", "Since ${Format.shortDate(resultDate)}")
-            inWindow && dayLive -> Triple(ClubLogic.baseline(table, season, date, zone), "As it stands", null)
-            inWindow -> Triple(ClubLogic.baseline(table, season, date, zone), "Table", "Since ${Format.shortDate(date)}")
             else -> {
                 val started = season.filter { !it.kickoff.isAfter(now) && it.matchweek > 0 }.maxByOrNull { it.matchweek }?.matchweek
                 val roundFirst = started?.let { n -> season.filter { it.matchweek == n }.minOfOrNull { it.kickoff } }
@@ -254,6 +298,17 @@ object ClubViews {
             if (mine != null && b != null) ClubLogic.asItStandsText(mine, b) else null
         } else null
         return ClubView(row, form, rows, title, note, impact, stakes, asIt)
+    }
+}
+
+/** "As it stands · 1 live", "As it stands · 3 to play", "Final for today" ("Final for Thu 3 Dec" after midnight). */
+internal fun windowTitle(w: com.plbox.app.data.DayWindow, season: List<Match>, now: Instant): String {
+    val st = com.plbox.app.data.TableModes.status(w, season)
+    return when {
+        st.live > 0 -> "As it stands · ${st.live} live"
+        st.toPlay > 0 -> "As it stands · ${st.toPlay} to play"
+        com.plbox.app.data.Rounds.londonDate(now) == w.date -> "Final for today"
+        else -> "Final for ${Format.shortDate(w.date)}"
     }
 }
 

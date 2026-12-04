@@ -1,5 +1,9 @@
 package com.plbox.app.ui.match
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.plbox.app.ui.components.rememberEntranceWindow
+import com.plbox.app.ui.components.LocalEntranceWindow
+import com.plbox.app.ui.components.PageRefreshBox
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,7 +42,9 @@ import com.plbox.app.ui.nav.FloatingBackButton
 import com.plbox.app.ui.nav.LocalAppActions
 import com.plbox.app.ui.nav.LocalSettings
 import com.plbox.app.ui.nav.LocalShellData
-import com.plbox.app.ui.nav.MatchCompactBar
+import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import com.plbox.app.ui.nav.Sections
 import com.plbox.app.ui.theme.ClubColors
 import com.plbox.app.ui.theme.PlTheme
@@ -85,13 +91,14 @@ fun MatchScreen(matchId: String, section: String?, from: String? = null) {
     val keptLive = openedLive == true && phase != null && (phase.finished || phase == com.plbox.app.data.matchcentre.Phase.Abandoned)
 
     // Tabs: the model's (4.2) merged into what the row already shows, so nothing vanishes or jumps. Until the model
-    // has MATCH detail (S3 needs the XIs), one placeholder page holds the route's section, so the first real tab set
-    // opens on the route's section or the state's default without a swipe.
+    // has MATCH detail (S3 needs the XIs), one page holds the route's section, else the tab the match's state opens
+    // on: a real page under its real key, so the first full tab set keeps it in place (no placeholder is swapped).
     val ready = model?.let { it.detailLoaded || load.failed } == true
+    val hint = rememberSaveable { section?.takeIf { it in MatchTabs.ALL } ?: MatchTabs.hint(match) }
     var shown by remember { mutableStateOf<List<String>?>(null) }
     val wanted = model?.tabs?.takeIf { ready }
     val keys = remember(wanted, shown) {
-        if (wanted == null) listOf(section?.takeIf { it in MatchTabs.ALL } ?: MatchTabs.LOADING) else MatchTabs.merge(shown, wanted)
+        if (wanted == null) listOf(hint) else MatchTabs.merge(shown, wanted)
     }
     LaunchedEffect(keys) { if (wanted != null) shown = keys }
     val sections = remember(keys) { keys.map(MatchTabs::section) }
@@ -101,19 +108,46 @@ fun MatchScreen(matchId: String, section: String?, from: String? = null) {
     LaunchedEffect(section) { requested = section }
     val onSection: (String) -> Unit = { k -> if (k in keys) requested = k }
 
+    // The header draws what it last showed for this match until its model is built (no jump on a revisit).
+    val seed = remember(matchId) { HeaderSeeds[matchId] }
+    LaunchedEffect(model?.header, phase) {
+        val m = model ?: return@LaunchedEffect
+        HeaderSeeds[matchId] = HeaderSeed(m.header, m.situation.phase)
+    }
+    // The shapes each side starts in, noted before kick-off for the S4–S8 pitch (StartingXi).
+    LaunchedEffect(detail?.homeLineup, detail?.awayLineup) {
+        val d = detail ?: return@LaunchedEffect
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val store = com.plbox.app.data.matchcentre.FirstXiStore(app)
+            store.note(d.match, d.homeLineup)
+            store.note(d.match, d.awayLineup)
+        }
+    }
+    // While this screen is resumed, the match's own goal / red / penalty alerts land silently (VisibleMatch).
+    androidx.lifecycle.compose.LifecycleResumeEffect(matchId) {
+        com.plbox.app.live.VisibleMatch.show(matchId)
+        onPauseOrDispose { com.plbox.app.live.VisibleMatch.hide(matchId) }
+    }
+
+    // Pull to refresh: every feed of the screen, forced (MATCH, COMMENTARY, MOMENTUM, CONTENT, the tables, FPL).
+    val centreLoads = listOf(centre.live.state, centre.content.state, centre.tables.state).map { it.collectAsStateWithLifecycle().value.refreshing }
+    val refreshing = load.refreshing || centreLoads.any { it }
+
     TintedToward(homeFill) {
+      PageRefreshBox(refreshing = refreshing, onRefresh = { vm.refresh(); centre.refresh() }) {
         DetailScaffold(
             sections = sections,
             section = requested,
-            header = { MatchHeader(match, model, homeFill, awayFill, from, model?.otherFollowed.orEmpty()) },
+            header = { MatchHeader(match, model, homeFill, awayFill, from, model?.otherFollowed.orEmpty(), seed) },
             compactBarFill = PlTheme.colors.ink,
-            compactBar = { MatchCompactBar(match) },
+            compactBar = { MatchBar(match) },
             headerLuminanceLight = lightIcons,
             fab = if (model?.header?.control == MatchControl.Bell) {
                 { BellFab(on = settings.alertsOn(match), onToggle = { actions.setMatchAlerts(match, it) }) }
             } else null,
             onSectionChange = { requested = it },
         ) { s, padding ->
+          CompositionLocalProvider(LocalEntranceWindow provides rememberEntranceWindow()) {
             when (s.key) {
                 CentreBuilder.LIVE, CentreBuilder.SUMMARY -> MatchLiveSection(model, padding, keptLive, onSection)
                 CentreBuilder.STATS -> MatchStatsSection(detail, padding)
@@ -124,7 +158,38 @@ fun MatchScreen(matchId: String, section: String?, from: String? = null) {
                 CentreBuilder.PREVIEW -> MatchPreviewSection(detail, padding)
                 else -> MatchLiveSection(null, padding, keptLive = false, onSection = onSection)
             }
+          }
         }
+      }
+    }
+}
+
+/** The compact bar (on ink): crests, abbreviations, the rolling score (or kick-off time) and the state chip. */
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.MatchBar(match: com.plbox.app.model.Match) {
+    val colors = PlTheme.colors
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        com.plbox.app.ui.components.ClubCrest(match.home.club, 24.dp, clickable = false, contentDescription = null)
+        Text(match.home.club.abbr, style = com.plbox.app.ui.theme.PlType.scoreXS, color = colors.onInk)
+        val abandoned = match.abandonedScore
+        val home = abandoned?.first ?: match.home.score
+        val away = abandoned?.second ?: match.away.score
+        if ((match.hasScore || abandoned != null) && home != null && away != null) {
+            com.plbox.app.ui.components.AnimatedScore(home, away, com.plbox.app.ui.theme.PlType.scoreS, color = if (match.abandoned) colors.onInkVariant else colors.onInk)
+        } else {
+            Text(com.plbox.app.ui.components.BugText.time(match), style = com.plbox.app.ui.theme.PlType.scoreS, color = colors.onInk)
+        }
+        Text(match.away.club.abbr, style = com.plbox.app.ui.theme.PlType.scoreXS, color = colors.onInk)
+        com.plbox.app.ui.components.ClubCrest(match.away.club, 24.dp, clickable = false, contentDescription = null)
+    }
+    androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+    when {
+        match.abandoned -> com.plbox.app.ui.components.StatusChip("Abandoned")
+        match.state == com.plbox.app.model.MatchState.Live -> com.plbox.app.ui.components.LiveChip(match.clockLabel, stopped = match.suspended)
+        match.state == com.plbox.app.model.MatchState.HalfTime -> com.plbox.app.ui.components.StatusChip("HT")
+        match.state == com.plbox.app.model.MatchState.FullTime -> com.plbox.app.ui.components.StatusChip("FT")
+        match.state == com.plbox.app.model.MatchState.Postponed -> com.plbox.app.ui.components.StatusChip("P–P")
+        else -> com.plbox.app.ui.components.StatusChip(com.plbox.app.ui.components.BugText.time(match))
     }
 }
 
@@ -141,6 +206,8 @@ internal object MatchTabs {
     )
     val table = DetailSection(CentreBuilder.TABLE, "Table", R.drawable.ic_format_list_numbered, R.drawable.ic_format_list_numbered_fill)
     val info = DetailSection(CentreBuilder.INFO, "Info", R.drawable.ic_info, R.drawable.ic_info_fill)
+    /** Preview reads as an overview ('summarize'); 'info' is the S9 Info tab's alone. Never shown with Summary. */
+    val preview = DetailSection(CentreBuilder.PREVIEW, "Preview", R.drawable.ic_summarize, R.drawable.ic_summarize_fill)
 
     fun section(key: String): DetailSection = when (key) {
         CentreBuilder.LIVE -> Sections.live
@@ -150,8 +217,19 @@ internal object MatchTabs {
         CentreBuilder.COMMENTARY -> Sections.commentary
         CentreBuilder.TABLE -> table
         CentreBuilder.INFO -> info
-        CentreBuilder.PREVIEW -> Sections.preview
+        CentreBuilder.PREVIEW -> preview
         else -> DetailSection(LOADING, "Match", R.drawable.ic_sports_soccer, R.drawable.ic_sports_soccer_fill)
+    }
+
+    /**
+     * The tab a match opens on before its model is ready (4.2's defaults, from the state alone): Live while it is
+     * on, Summary after, Info when called off, else Preview.
+     */
+    fun hint(m: com.plbox.app.model.Match): String = when {
+        m.isLive -> CentreBuilder.LIVE
+        m.state == com.plbox.app.model.MatchState.Postponed -> CentreBuilder.INFO
+        m.isFinished || m.abandoned -> CentreBuilder.SUMMARY
+        else -> CentreBuilder.PREVIEW
     }
 
     fun merge(shown: List<String>?, wanted: List<String>): List<String> {

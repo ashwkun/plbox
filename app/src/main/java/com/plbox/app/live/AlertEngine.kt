@@ -170,6 +170,9 @@ object AlertEngine {
     fun names(snap: MatchSnapshot): Map<String, PersonName> =
         listOfNotNull(snap.homeLineup, snap.awayLineup).flatMap { it.starters + it.bench }.associate { it.ref.id to it.ref.name }
 
+    /** The alerts the Match centre already shows while it is on screen. */
+    private val ON_SCREEN = listOf("goal:", "red:", "pen:")
+
     private class Step(prev: MatchAlertState, val snap: MatchSnapshot, val scope: AlertScope, val zone: ZoneId) {
         var s = prev.copy(polls = prev.polls + 1)
         val m = snap.match
@@ -185,7 +188,10 @@ object AlertEngine {
         fun post(spec: AlertSpec, alert: Boolean) {
             // "Mute this match": every row is silenced except Live score; FT still posts, without sound.
             if (scope.muted && !spec.tag.startsWith("ft:")) return
-            val silent = spec.silent || !alert || scope.muted
+            // The match is on screen (VisibleMatch): its goals, reds and penalties land silently, no heads-up; the
+            // screen's own goal banner says it.
+            val onScreen = scope.visible && ON_SCREEN.any { spec.tag.startsWith(it) }
+            val silent = spec.silent || !alert || scope.muted || onScreen
             ops += AlertOp.Post(spec.copy(silent = silent))
             if (!silent) loud += ops.lastIndex
             if (spec.tag.isNotEmpty()) s = s.copy(posted = s.posted + spec.tag)

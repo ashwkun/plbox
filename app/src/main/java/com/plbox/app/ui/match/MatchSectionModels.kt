@@ -94,7 +94,13 @@ class MatchLineupsViewModel(private val app: PlboxApp, private val match: Match)
         if (!m.isFinished) null else Fpl.get(app.http).bonus(match.id, force)
     }
 
-    override val feeds = listOf(extras, fpl, bonus)
+    /** Each club's shape as first seen before kick-off ([FirstXiStore]), for the S4–S8 pitch. */
+    val first = Feed(viewModelScope) { _ ->
+        val store = com.plbox.app.data.matchcentre.FirstXiStore(app)
+        ids.mapNotNull { id -> store.get(match.id, id)?.let { id to it } }.toMap()
+    }
+
+    override val feeds = listOf(extras, fpl, bonus, first)
 }
 
 data class PreviewExtras(

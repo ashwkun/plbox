@@ -262,6 +262,8 @@ class MatchCentreViewModel(
                     main = set.main,
                     belled = set.belled,
                     now = clock.value ?: AppClock.now(),
+                    liveLoaded = s.live.value != null || s.live.failed,
+                    tablesLoaded = s.tables.value != null || s.tables.failed,
                 ),
             )
         }

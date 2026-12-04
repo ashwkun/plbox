@@ -1,5 +1,7 @@
 package com.plbox.app.ui.match
 
+import com.plbox.app.ui.nav.LocalNavAnimatedScope
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -105,14 +107,22 @@ fun MatchLineupsSection(detail: MatchDetail?, contentPadding: PaddingValues) {
     val extras by vm.extras.state.collectAsStateWithLifecycle()
     val fpl by vm.fpl.state.collectAsStateWithLifecycle()
     val bonus by vm.bonus.state.collectAsStateWithLifecycle()
+    val first by vm.first.state.collectAsStateWithLifecycle()
+    // S4–S8: the XI and shape each side started with (content.md 4.4), not the shape it has changed to since.
+    val shapes = first.value.orEmpty()
     val home = detail.homeLineup?.takeIf { it.starters.size >= 11 }
     val away = detail.awayLineup?.takeIf { it.starters.size >= 11 }
+    val pitch = remember(detail, shapes) {
+        listOfNotNull(home, away).associate { l ->
+            l.clubId to if (m.started) com.plbox.app.data.matchcentre.StartingXi.resolve(l, shapes[l.clubId], detail.events) else l
+        }
+    }
     when {
         home == null && away == null && !m.started -> BeforeLineups(m, extras.value, extras.loading, fpl.value, contentPadding)
         home == null && away == null -> SectionList(contentPadding) {
             item(key = "none") { EmptyState(R.drawable.ic_groups, "No line-ups were published for this match.") }
         }
-        else -> OfficialLineups(detail, home, away, extras.value, fpl.value, bonus.value, contentPadding)
+        else -> OfficialLineups(detail, home, away, pitch, extras.value, fpl.value, bonus.value, contentPadding)
     }
 }
 
@@ -297,6 +307,8 @@ private fun OfficialLineups(
     detail: MatchDetail,
     home: Lineup?,
     away: Lineup?,
+    /** The pitch's line-up per club ([com.plbox.app.data.matchcentre.StartingXi]); List mode keeps MATCH's. */
+    pitch: Map<String, Lineup>,
     extras: LineupExtras?,
     boot: Fpl.Boot?,
     bonus: Fpl.Bonus?,
@@ -323,6 +335,8 @@ private fun OfficialLineups(
     val reduced = rememberReducedMotion()
     val fadeInSpec = PlTheme.motion.defaultEffectsSpec<Float>()
     val fadeOutSpec = PlTheme.motion.fastEffectsSpec<Float>()
+    val navScope = LocalNavAnimatedScope.current
+    val followed = followedOf(m)
     val n = if (pre) 1 else 0
     SectionList(contentPadding) {
         if (pre) {
@@ -341,18 +355,32 @@ private fun OfficialLineups(
                 label = "lineups-mode",
                 modifier = Modifier.padding(top = Space.cardGap).entrance(n + 1),
             ) { md ->
-                when (md) {
-                    Mode.Pitch -> Column {
-                        PitchView(
-                            bottom = side(m.home.club, home, extras),
-                            top = side(m.away.club, away, extras),
-                            decor = { p -> TokenDecor(marks = marks[p.ref.id], isNew = p.ref.id in newIds) },
-                            modifier = Modifier.padding(horizontal = Space.screen),
-                        )
-                        Legend(newIds.isNotEmpty(), bonusMap.isNotEmpty(), bonus?.final == true)
-                        Benches(m, home, away, marks, Modifier.padding(top = Space.cardGap))
+                // While Pitch and List swap, each avatar's shared bounds run on this switch's own scope, so a player
+                // moves from his pitch spot to his list row; settled, they run on the screen's (the push to Player).
+                val scope = if (transition.isRunning) this else navScope
+                CompositionLocalProvider(LocalNavAnimatedScope provides scope) {
+                    when (md) {
+                        Mode.Pitch -> Column {
+                            // The followed club's half on top (its keeper nearest the toggle); a neutral match keeps home at the bottom.
+                            val homeTop = followed?.id == m.home.club.id
+                            val homePitch = home?.let { pitch[it.clubId] ?: it }
+                            val awayPitch = away?.let { pitch[it.clubId] ?: it }
+                            val homeSide = side(m.home.club, homePitch, extras)
+                            val awaySide = side(m.away.club, awayPitch, extras)
+                            PitchView(
+                                bottom = if (homeTop) awaySide else homeSide,
+                                top = if (homeTop) homeSide else awaySide,
+                                decor = { p -> TokenDecor(marks = marks[p.ref.id], isNew = p.ref.id in newIds) },
+                                modifier = Modifier.padding(horizontal = Space.screen),
+                                animatedScope = scope,
+                            )
+                            Legend(newIds.isNotEmpty(), bonusMap.isNotEmpty(), bonus?.final == true)
+                            // A substitute shown on the pitch (no first shape) keeps his shared element there.
+                            val onPitch = listOfNotNull(homePitch, awayPitch).flatMap { l -> l.starters.map { it.ref.id } }.toSet()
+                            Benches(m, home, away, marks, onPitch, Modifier.padding(top = Space.cardGap))
+                        }
+                        Mode.List -> ListMode(m, home, away, marks)
                     }
-                    Mode.List -> ListMode(m, home, away, marks)
                 }
             }
         }
@@ -503,12 +531,14 @@ private fun Legend(news: Boolean, bonus: Boolean, final: Boolean) {
 }
 
 @Composable
-private fun Benches(m: Match, home: Lineup?, away: Lineup?, marks: Map<String, MatchCentre.Marks>, modifier: Modifier = Modifier) {
+private fun Benches(m: Match, home: Lineup?, away: Lineup?, marks: Map<String, MatchCentre.Marks>, onPitch: Set<String>, modifier: Modifier = Modifier) {
     if (home?.bench.isNullOrEmpty() && away?.bench.isNullOrEmpty()) return
+    val followed = followedOf(m)
     DetailCard(modifier, padding = 12.dp) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(m.home.club to home, m.away.club to away).forEach { (club, l) ->
-                if (l != null) BenchColumn(club, l.bench, marks, "Substitutes", Modifier.weight(1f))
+            // The followed club's bench first.
+            listOf(m.home.club to home, m.away.club to away).sortedBy { if (it.first == followed) 0 else 1 }.forEach { (club, l) ->
+                if (l != null) BenchColumn(club, l.bench, marks, "Substitutes", Modifier.weight(1f), onPitch = onPitch)
                 else Column(Modifier.weight(1f)) {
                     Row(Modifier.height(32.dp), verticalAlignment = Alignment.CenterVertically) {
                         ClubCrest(club, 20.dp)
@@ -523,9 +553,10 @@ private fun Benches(m: Match, home: Lineup?, away: Lineup?, marks: Map<String, M
 
 @Composable
 private fun ListMode(m: Match, home: Lineup?, away: Lineup?, marks: Map<String, MatchCentre.Marks>) {
+    val followed = followedOf(m)
     DetailCard(padding = 12.dp) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(m.home.club to home, m.away.club to away).forEach { (club, l) ->
+            listOf(m.home.club to home, m.away.club to away).sortedBy { if (it.first == followed) 0 else 1 }.forEach { (club, l) ->
                 if (l != null) LineupColumn(club, l, marks, Modifier.weight(1f))
                 else Column(Modifier.weight(1f)) {
                     Row(Modifier.height(32.dp), verticalAlignment = Alignment.CenterVertically) {

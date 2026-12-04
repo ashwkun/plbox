@@ -177,8 +177,9 @@ object CentreMappers {
     // ---- FPL top performers (A.2) ----------------------------------------------------------------
 
     /**
-     * TopPerformers: the fixture's BPS top 3 across both teams (ties by bonus, then FPL id), mapped to PL ids through
-     * FPL_BOOT `code`, each with its reason. Null when the fixture or its BPS isn't there.
+     * TopPerformers: the fixture's BPS top 3 across both teams, mapped to PL ids through FPL_BOOT `code`, each with
+     * its reason. Sorted by BPS, then goals, then FPL id; when the third place ties the next players on BPS, every
+     * tied player is in, ranked "=3". Null when the fixture or its BPS isn't there.
      */
     fun topPerformers(fixture: FplFixtureDto?, boot: FplBootstrapDto?, homeId: String, awayId: String, homeScore: Int?, awayScore: Int?): TopPerformers? {
         val f = fixture ?: return null
@@ -190,11 +191,13 @@ object CentreMappers {
         val bps = stat("bps") ?: return null
         val homeSide = bps.h.map { it to true } + bps.a.map { it to false }
         if (homeSide.isEmpty()) return null
-        val ranked = homeSide.sortedWith(
+        val sorted = homeSide.sortedWith(
             compareByDescending<Pair<FplValueDto, Boolean>> { it.first.value }
-                .thenByDescending { valueOf("bonus", it.first.element) }
+                .thenByDescending { valueOf("goals_scored", it.first.element) }
                 .thenBy { it.first.element },
-        ).take(3)
+        )
+        val cut = sorted.getOrNull(2)?.first?.value
+        val ranked = if (cut == null) sorted else sorted.filterIndexed { i, (v, _) -> i < 3 || v.value == cut }
         val players = ranked.mapNotNull { (v, home) ->
             val e = elements[v.element] ?: return@mapNotNull null
             val goals = valueOf("goals_scored", v.element)
@@ -222,6 +225,8 @@ object CentreMappers {
                 bps = v.value,
                 bonus = valueOf("bonus", v.element),
                 reason = reason,
+                rank = 1 + sorted.count { it.first.value > v.value },
+                tied = sorted.count { it.first.value == v.value } > 1,
             )
         }
         if (players.isEmpty()) return null

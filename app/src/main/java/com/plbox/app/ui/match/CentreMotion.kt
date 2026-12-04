@@ -4,39 +4,52 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
+import com.plbox.app.ui.components.LocalPageActive
+import com.plbox.app.ui.components.PageEntrance
+import com.plbox.app.ui.components.awaitActive
+import com.plbox.app.ui.components.frameDelay
+import com.plbox.app.ui.components.rememberPageSettled
 import com.plbox.app.ui.theme.PlTheme
+import com.plbox.app.ui.theme.motionScale
 import com.plbox.app.ui.theme.rememberReducedMotion
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
- * The first-load stagger for a section page: the blocks visible when it first draws fade in and rise 12 dp, 40 ms
- * apart (the first 8 only), once. Blocks that arrive later (a goal, a scroll) don't stagger: they have
- * `animateItem`. Off at animator scale 0.
+ * The first-load stagger for a section page: the blocks visible when it first draws fade in (defaultEffects) and
+ * rise 16 dp (defaultSpatial), 40 ms apart (the first 8 only), once the page has settled (the push / pop
+ * transition has finished) and is in view in the section pager ([LocalPageActive]), once per section (a saveable
+ * played flag: swiping back to the page or returning to the screen never replays it). Delays follow the animator
+ * duration scale. Blocks that arrive later (a goal, a scroll) don't stagger: they have `animateItem`. Off at
+ * animator scale 0.
  */
 @Stable
-internal class Stagger(reduced: Boolean) {
+internal class Stagger(closed: Boolean) {
     private val seen = HashSet<Any>()
     private var count = 0
-    private var open = !reduced
+    private var open = !closed
 
     fun close() {
         open = false
     }
 
     /** The delay for [key]'s entrance, or null when it should simply be there. */
-    fun delayFor(key: Any): Int? {
+    fun delayFor(key: Any): Long? {
         if (!open || !seen.add(key)) return null
         val i = count++
-        return if (i < MAX) i * STEP_MS else null
+        return if (i < PageEntrance.MAX) i * PageEntrance.STEP_MS else null
     }
 
     companion object {
-        const val STEP_MS = 40
-        const val MAX = 8
         const val WINDOW_MS = 700L
     }
 }
@@ -44,12 +57,18 @@ internal class Stagger(reduced: Boolean) {
 @Composable
 internal fun rememberStagger(): Stagger {
     val reduced = rememberReducedMotion()
-    val s = remember { Stagger(reduced) }
-    val active = androidx.compose.runtime.rememberUpdatedState(com.plbox.app.ui.components.LocalPageActive.current)
+    var played by rememberSaveable { mutableStateOf(false) }
+    val s = remember { Stagger(closed = reduced || played) }
+    val settled = rememberPageSettled()
+    val active = rememberUpdatedState(LocalPageActive.current)
+    val scale = motionScale()
     LaunchedEffect(s) {
-        com.plbox.app.ui.components.awaitActive(active)
-        delay(Stagger.WINDOW_MS)
+        if (played) return@LaunchedEffect
+        snapshotFlow { settled.value }.first { it }
+        awaitActive(active)
+        frameDelay((Stagger.WINDOW_MS * scale).toLong())
         s.close()
+        played = true
     }
     return s
 }
@@ -58,18 +77,22 @@ internal fun rememberStagger(): Stagger {
 @Composable
 internal fun Modifier.staggered(stagger: Stagger, key: Any): Modifier {
     val wait = remember(key) { stagger.delayFor(key) } ?: return this
-    val p = remember(key) { Animatable(0f) }
+    val alpha = remember(key) { Animatable(0f) }
+    val rise = remember(key) { Animatable(0f) }
+    val effects = PlTheme.motion.defaultEffectsSpec<Float>()
     val spatial = PlTheme.motion.defaultSpatialSpec<Float>()
-    val scale = com.plbox.app.ui.theme.motionScale()
-    val active = androidx.compose.runtime.rememberUpdatedState(com.plbox.app.ui.components.LocalPageActive.current)
+    val settled = rememberPageSettled()
+    val active = rememberUpdatedState(LocalPageActive.current)
+    val scale = motionScale()
     LaunchedEffect(key) {
-        com.plbox.app.ui.components.awaitActive(active)
-        if (wait > 0) delay((wait * scale).toLong())
-        p.animateTo(1f, spatial)
+        snapshotFlow { settled.value }.first { it }
+        awaitActive(active)
+        frameDelay((wait * scale).toLong())
+        launch { alpha.animateTo(1f, effects) }
+        rise.animateTo(1f, spatial)
     }
     return this.graphicsLayer {
-        val v = p.value
-        alpha = v.coerceIn(0f, 1f)
-        translationY = (1f - v) * 12.dp.toPx()
+        this.alpha = alpha.value.coerceIn(0f, 1f)
+        translationY = (1f - rise.value) * PageEntrance.RISE.toPx()
     }
 }
