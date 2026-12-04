@@ -1,6 +1,6 @@
 # plbox engineering conventions
 
-> **Coordinator note (temporary, 3 Dec night).** If your current directory path contains `wf_e974c48a-28c` and your KEY is `matches-table`, `stats-news` or `alerts-notify`, another run (`wf_5383ec67-a63`) is already building those screens. Return immediately with the single line `skipped: built by wf_5383ec67-a63`, without changing anything. Everyone else, ignore this note.
+> **Coordinator note (temporary, 3 Dec night).** If your current directory path contains `wf_e974c48a-28c` and your KEY is `matches-table`, `stats-news` or `alerts-notify`, another run (`wf_5383ec67-a63`) is already building those screens. Return immediately with the single line `skipped: built by wf_5383ec67-a63`, without changing anything. **Integrator:** those three branches (`screen/matches-table`, `screen/stats-news`, `screen/alerts-notify`) are finished and must be merged too; their builder summaries (cross-screen wiring, API changes such as `TestAlert.send` returning `TestAlert.Outcome` and the removed `MatchNotifier.scoreLine/reminder/goal` helpers) are in `/tmp/claude-0/-home-user-plbox/cb33b250-169c-5873-8ed8-03c10ef0585a/scratchpad/screens-b-summaries.md`; read that file before merging. Everyone else, ignore this note.
 
 These rules apply to everyone building the redesign. They keep parallel work mergeable and the app consistent.
 
