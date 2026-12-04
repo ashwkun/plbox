@@ -109,12 +109,15 @@ fun MatchLineupsSection(detail: MatchDetail?, contentPadding: PaddingValues) {
     val bonus by vm.bonus.state.collectAsStateWithLifecycle()
     val first by vm.first.state.collectAsStateWithLifecycle()
     // S4–S8: the XI and shape each side started with (content.md 4.4), not the shape it has changed to since.
-    val shapes = first.value.orEmpty()
+    // Never a substitute on the pitch: he is listed under Substitutes, and the starter he replaced wears "↓46'".
+    val shapes = first.value
     val home = detail.homeLineup?.takeIf { it.starters.size >= 11 }
     val away = detail.awayLineup?.takeIf { it.starters.size >= 11 }
     val pitch = remember(detail, shapes) {
         listOfNotNull(home, away).associate { l ->
-            l.clubId to if (m.started) com.plbox.app.data.matchcentre.StartingXi.resolve(l, shapes[l.clubId], detail.events) else l
+            l.clubId to if (m.started) {
+                com.plbox.app.data.matchcentre.StartingXi.resolve(l, shapes?.first?.get(l.clubId), shapes?.momentum?.get(l.clubId))
+            } else l
         }
     }
     when {
@@ -171,7 +174,8 @@ private fun BeforeLineups(m: Match, extras: LineupExtras?, loading: Boolean, boo
                         DetailCard(Modifier.padding(top = if (i > 0) Space.cardGap else 0.dp).entrance(3 + i), padding = 16.dp) {
                             ClubLabel(club)
                             Spacer(Modifier.height(4.dp))
-                            list.forEach { PlayerNewsRow(it, club, sharedFrom = Origins.LINEUPS) }
+                            val squad = extras?.squads?.get(club.id).orEmpty()
+                            list.forEach { PlayerNewsRow(it, club, sharedFrom = Origins.LINEUPS, name = newsName(it.ref, boot, squad)) }
                         }
                     }
                 }
@@ -376,9 +380,7 @@ private fun OfficialLineups(
                             )
                             Legend(newIds.isNotEmpty(), bonusMap.isNotEmpty(), bonus?.final == true)
                             RatingsCaption()
-                            // A substitute shown on the pitch (no first shape) keeps his shared element there.
-                            val onPitch = listOfNotNull(homePitch, awayPitch).flatMap { l -> l.starters.map { it.ref.id } }.toSet()
-                            Benches(m, home, away, marks, onPitch, Modifier.padding(top = Space.cardGap))
+                            Benches(m, home, away, marks, Modifier.padding(top = Space.cardGap))
                         }
                         Mode.List -> ListMode(m, home, away, marks)
                     }
@@ -532,14 +534,14 @@ private fun Legend(news: Boolean, bonus: Boolean, final: Boolean) {
 }
 
 @Composable
-private fun Benches(m: Match, home: Lineup?, away: Lineup?, marks: Map<String, MatchCentre.Marks>, onPitch: Set<String>, modifier: Modifier = Modifier) {
+private fun Benches(m: Match, home: Lineup?, away: Lineup?, marks: Map<String, MatchCentre.Marks>, modifier: Modifier = Modifier) {
     if (home?.bench.isNullOrEmpty() && away?.bench.isNullOrEmpty()) return
     val followed = followedOf(m)
     DetailCard(modifier, padding = 12.dp) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // The followed club's bench first.
             listOf(m.home.club to home, m.away.club to away).sortedBy { if (it.first == followed) 0 else 1 }.forEach { (club, l) ->
-                if (l != null) BenchColumn(club, l.bench, marks, "Substitutes", Modifier.weight(1f), onPitch = onPitch)
+                if (l != null) BenchColumn(club, l.bench, marks, "Substitutes", Modifier.weight(1f))
                 else Column(Modifier.weight(1f)) {
                     Row(Modifier.height(32.dp), verticalAlignment = Alignment.CenterVertically) {
                         ClubCrest(club, 20.dp)

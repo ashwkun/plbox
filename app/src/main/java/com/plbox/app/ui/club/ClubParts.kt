@@ -1,6 +1,6 @@
 package com.plbox.app.ui.club
 
-import com.plbox.app.ui.components.pageEntrance
+import com.plbox.app.ui.components.entrance as componentEntrance
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -73,9 +73,23 @@ import com.plbox.app.ui.theme.Space
  * Parts shared by the Club and Player pages: cards, tiles, news rows, the form strip and the club-centred table.
  */
 
-/** The page's local first-load entrance (16 dp rise, 40 ms steps, the first 8, once, after the page settles). */
+/**
+ * The page's first-load entrance: the components Entrance API (16 dp rise, 32 ms steps) from the push's first
+ * frame, not after it settles; orders past [ENTRANCE_CAP] play with the last step, so a cascade ends early.
+ */
 @Composable
-fun Modifier.entrance(index: Int): Modifier = pageEntrance(index)
+fun Modifier.entrance(index: Int): Modifier = componentEntrance(order = index.coerceAtMost(ENTRANCE_CAP), play = true)
+
+/** The last stagger step of a page's entrance (design.md motion: 32 ms × 6). */
+const val ENTRANCE_CAP = 6
+
+/** `animateItem` on the motion scheme: fade in defaultEffects, placement defaultSpatial, fade out fastEffects. */
+@Composable
+fun androidx.compose.foundation.lazy.LazyItemScope.motionItem(): Modifier = Modifier.animateItem(
+    fadeInSpec = PlTheme.motion.defaultEffectsSpec(),
+    placementSpec = PlTheme.motion.defaultSpatialSpec(),
+    fadeOutSpec = PlTheme.motion.fastEffectsSpec(),
+)
 
 /** A page card: card fill, radius 28, padding 16. */
 @Composable
@@ -175,7 +189,17 @@ fun PlayMedallion(size: Dp = 32.dp, modifier: Modifier = Modifier) {
  * photo are text-only rows. Taps open the story at its source.
  */
 @Composable
-fun NewsRow(item: NewsItem, shape: Shape, modifier: Modifier = Modifier, label: String? = null, now: java.time.Instant = AppClock.now()) {
+fun NewsRow(
+    item: NewsItem,
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    now: java.time.Instant = AppClock.now(),
+    /** Where the age counts from ([com.plbox.app.data.ClassedNews.ageFrom]). */
+    ageFrom: java.time.Instant = item.published,
+    /** The club whose art stands in for a missing image (no row is text-only). */
+    club: Club? = null,
+) {
     val colors = PlTheme.colors
     val open = com.plbox.app.ui.news.rememberNewsOpenerFrom()
     // E6: a video with a stream plays in-app, expanding from this still.
@@ -196,7 +220,7 @@ fun NewsRow(item: NewsItem, shape: Shape, modifier: Modifier = Modifier, label: 
             if (label != null) Text(label, style = PlTheme.typography.labelSmall, color = colors.primary, fontWeight = FontWeight.Bold)
             Text(item.title, style = PlTheme.typography.titleSmall, color = colors.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
             val meta = buildString {
-                append(Format.ago(item.published, now))
+                append(Format.ago(ageFrom, now))
                 if (item.kind == NewsKind.Video) {
                     append(" · Video")
                     item.durationSeconds?.takeIf { it > 0 }?.let { append(" · ${it / 60}:${"%02d".format(it % 60)}") }
@@ -214,8 +238,16 @@ fun NewsRow(item: NewsItem, shape: Shape, modifier: Modifier = Modifier, label: 
                 )
                 if (item.kind == NewsKind.Video) PlayMedallion(32.dp)
             }
-        } else if (item.kind == NewsKind.Video) {
-            PlayMedallion(40.dp)
+        } else {
+            // No image: the shared news fallback art (A7) in the club's field colour, in the same 112 × 84 slot, so no
+            // row is bare text.
+            Box(Modifier.width(112.dp).height(84.dp), contentAlignment = Alignment.Center) {
+                com.plbox.app.ui.components.NewsArtFallback(
+                    matchIds = emptyList(), clubIds = club?.let { listOf(it.id) } ?: item.clubIds, matches = { null },
+                    modifier = Modifier.matchParentSize(), aspect = 4f / 3f, shape = RoundedCornerShape(Radii.thumbnail),
+                )
+                if (item.kind == NewsKind.Video) PlayMedallion(32.dp)
+            }
         }
     }
 }
@@ -277,74 +309,45 @@ fun formDescription(m: Match, clubId: String): String {
 }
 
 /**
- * The club-centred table (Table ±2): position, crest, name, played, GD, points; movement arrows against the shown
- * reference; the club's row highlighted; live clubs marked. Tap opens the Table.
+ * The club-centred table (Table ±2): the shared column header ("# Club P GD Pts") over grouped
+ * [com.plbox.app.ui.components.TableRowCompact] rows, outside any card, as on Today's T and the Match centre.
+ * Movement against the shown reference; the club's own row tinted with its edge bar; a playing club shows its live
+ * chip ("0–1 22'") in place of form (§5.2). Tap opens the Table.
  */
 @Composable
 fun TableWindow(rows: List<TableRowView>, clubId: String, modifier: Modifier = Modifier) {
-    val colors = PlTheme.colors
+    Column(modifier.fillMaxWidth()) {
+        com.plbox.app.ui.components.TableHeaderRow(Modifier.padding(horizontal = Space.screen).padding(bottom = 4.dp).entrance(0))
+        Column(verticalArrangement = Arrangement.spacedBy(Space.groupGap)) {
+            rows.forEachIndexed { i, r ->
+                androidx.compose.runtime.key(r.line.club.id) {
+                    TableWindowRow(r, r.line.club.id == clubId, com.plbox.app.ui.theme.groupShape(i, rows.size), Modifier.entrance(i))
+                }
+            }
+        }
+    }
+}
+
+/** One row of Table ±2: a thin wrapper over the shared [com.plbox.app.ui.components.TableRowCompact] (A18). */
+@Composable
+private fun TableWindowRow(r: TableRowView, mine: Boolean, shape: Shape, modifier: Modifier) {
     val nav = LocalNavigator.current
-    Column(modifier.padding(horizontal = Space.screen).fillMaxWidth().clip(RoundedCornerShape(Radii.groupOuter)).background(colors.card).clickable { nav.openTable() }) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
-            Spacer(Modifier.width(24.dp + 36.dp + 24.dp + 12.dp))
-            Text("Club", style = PlTheme.typography.labelSmall, color = colors.caption, modifier = Modifier.weight(1f))
-            HeaderCell("P"); HeaderCell("GD"); HeaderCell("Pts", 40.dp)
-        }
-        rows.forEachIndexed { i, r -> TableWindowRow(r, r.line.club.id == clubId, Modifier.entrance(i)) }
-        Spacer(Modifier.height(8.dp))
-    }
-}
-
-@Composable
-private fun RowScope.HeaderCell(text: String, width: Dp = 36.dp) {
-    Text(text, style = PlTheme.typography.labelSmall, color = PlTheme.colors.caption, textAlign = TextAlign.End, modifier = Modifier.width(width))
-}
-
-/**
- * One row of Table ±2 in the shared row style (the Match centre's and Today's T): 52 dp, a 3 dp edge bar in the
- * club's data colour on the follow tint for our row, position, the inline move ("▲3" / "▼1" in win / loss, "•" in
- * draw for no change), crest, name, P and GD as captions, Pts in scoreM.
- */
-@Composable
-private fun TableWindowRow(r: TableRowView, mine: Boolean, modifier: Modifier) {
-    val colors = PlTheme.colors
     val l: TableLine = r.line
-    val bg by androidx.compose.animation.animateColorAsState(if (mine) colors.followTint else Color.Transparent, PlTheme.motion.defaultEffectsSpec(), label = "mine")
-    val edge = com.plbox.app.ui.theme.ClubColors.dataColor(l.club.palette, colors.followTint, colors.isDark)
-    Row(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .clip(RoundedCornerShape(Radii.smallTile))
-            .background(bg)
-            .then(if (mine) Modifier.drawBehind { drawRect(edge, size = Size(3.dp.toPx(), size.height)) } else Modifier)
-            .height(52.dp)
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(l.position.toString(), style = PlType.scoreXS, color = colors.onSurface, textAlign = TextAlign.End, modifier = Modifier.width(24.dp))
-        Box(Modifier.width(36.dp).padding(start = 6.dp), contentAlignment = Alignment.CenterStart) { MoveMark(r.move, still = true) }
-        ClubCrest(l.club, 24.dp, clickable = false, contentDescription = null)
-        Spacer(Modifier.width(12.dp))
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(l.club.shortName, style = if (mine) PlTheme.typography.titleSmall else PlTheme.typography.bodyMedium, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (r.live) LiveDot(size = 6.dp)
-        }
-        Cell(l.played.toString(), mine)
-        Cell(Format.signed(l.goalDifference), mine)
-        Text(l.points.toString(), style = PlType.scoreM, color = colors.onSurface, textAlign = TextAlign.End, modifier = Modifier.width(40.dp))
-    }
-}
-
-@Composable
-private fun RowScope.Cell(text: String, mine: Boolean) {
-    Text(
-        text,
-        style = PlTheme.typography.labelMedium,
-        // Captions never sit on the follow tint (Color.kt): onSurfaceVariant there.
-        color = if (mine) PlTheme.colors.onSurfaceVariant else PlTheme.colors.caption,
-        textAlign = TextAlign.End,
-        modifier = Modifier.width(36.dp),
+    val live = r.match
+    com.plbox.app.ui.components.TableRowCompact(
+        position = "${l.position}",
+        club = l.club,
+        movement = r.move,
+        played = l.played,
+        goalDifference = l.goalDifference,
+        points = l.points,
+        form = if (live != null) emptyList() else r.form.takeLast(5),
+        followed = mine,
+        modifier = modifier
+            .padding(horizontal = Space.screen)
+            .clip(shape)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Open the table") { nav.openTable() },
+        under = live?.let { m -> { com.plbox.app.ui.components.TableLiveChip(com.plbox.app.ui.components.tableLiveText(m)) } },
     )
 }
 

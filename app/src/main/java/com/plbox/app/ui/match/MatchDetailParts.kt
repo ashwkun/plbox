@@ -1,6 +1,6 @@
 package com.plbox.app.ui.match
 
-import com.plbox.app.ui.components.pageEntrance
+import com.plbox.app.ui.components.entrance as componentEntrance
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -65,6 +65,7 @@ import com.plbox.app.ui.components.PlayerAvatar
 import com.plbox.app.ui.nav.LocalAppActions
 import com.plbox.app.ui.nav.LocalSettings
 import com.plbox.app.ui.theme.ClubColors
+import com.plbox.app.ui.theme.PlMotion
 import com.plbox.app.ui.theme.PlTheme
 import com.plbox.app.ui.theme.PlType
 import com.plbox.app.ui.theme.Radii
@@ -86,11 +87,18 @@ internal object Origins {
     const val KEY_PENALTIES = "match-key-penalties"
     const val MEETINGS = "match-meetings"
     const val FORM = "match-form"
+    /** The Table tab's rows ("View club"), the Live page's As it stands and the Summary's mini table. */
+    const val MATCH_TABLE = "match-table"
+    const val AS_IT_STANDS = "match-ais"
+    const val WHAT_IT_MEANS = "match-wim"
 }
 
-/** The page's local first-load entrance (16 dp rise, 40 ms steps, the first 8, once, after the page settles). */
+/**
+ * The page's first-load entrance: the components Entrance API (16 dp rise, 32 ms steps) from the push's first
+ * frame, not after it settles; orders past 6 play with the sixth step.
+ */
 @Composable
-internal fun Modifier.entrance(index: Int): Modifier = pageEntrance(index)
+internal fun Modifier.entrance(index: Int): Modifier = componentEntrance(order = index.coerceAtMost(com.plbox.app.ui.club.ENTRANCE_CAP), play = true)
 
 /** A neutral card (design.md 1.2): card colour, radius 28, 16 dp padding. */
 @Composable
@@ -156,7 +164,14 @@ internal fun statusColor(s: MatchCentre.NewsStatus): Color {
  * Dec · updated 2 d ago") and the status pill. Tap → Player (the avatar flies to the header).
  */
 @Composable
-internal fun PlayerNewsRow(row: MatchCentre.NewsRow, club: Club, modifier: Modifier = Modifier, sharedFrom: String? = Origins.NEWS) {
+internal fun PlayerNewsRow(
+    row: MatchCentre.NewsRow,
+    club: Club,
+    modifier: Modifier = Modifier,
+    sharedFrom: String? = Origins.NEWS,
+    /** The name as Today's team-news line prints it ([newsName]): "Xavi", "van de Ven". */
+    name: String = row.ref.name.surname,
+) {
     val colors = PlTheme.colors
     val now = AppClock.now()
     val detail = MatchCentre.detailText(row).orEmpty()
@@ -168,8 +183,7 @@ internal fun PlayerNewsRow(row: MatchCentre.NewsRow, club: Club, modifier: Modif
         PlayerAvatar(row.ref.id, AvatarSize.L, club.palette, shirt = row.ref.shirt, name = row.ref.name, sharedFrom = sharedFrom, clubId = club.id)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            // The PL short form, as the Today card ("van de Ven", "Bruno Fernandes").
-            AutoName(row.ref.name.surname, style = PlTheme.typography.titleSmall, color = colors.onSurface, min = NameFloor.row)
+            AutoName(name, style = PlTheme.typography.titleSmall, color = colors.onSurface, min = NameFloor.row)
             if (detail.isNotEmpty()) {
                 Text(detail, style = PlTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2)
             }
@@ -179,6 +193,21 @@ internal fun PlayerNewsRow(row: MatchCentre.NewsRow, club: Club, modifier: Modif
         Spacer(Modifier.width(8.dp))
         StatusPill(MatchCentre.statusText(row), statusColor(row.status), outline = row.status == MatchCentre.NewsStatus.BanRisk)
     }
+}
+
+/**
+ * The one name a team-news row prints, in Preview and Line-ups "Also unavailable" alike, by Today's team-news rule
+ * ([com.plbox.app.ui.today.TodayFacts.nameOf]): the PL squad's known name when it has one ("Mateus Fernandes"), else
+ * FPL's web name with the casing fix ("Xavi", "van de Ven" never "Van de Ven").
+ */
+internal fun newsName(ref: com.plbox.app.model.PlayerRef, boot: com.plbox.app.data.Fpl.Boot?, squad: Map<String, com.plbox.app.model.PlayerRef>): String {
+    val f = boot?.get(ref.id) ?: return ref.name.surname
+    val known = squad[ref.id]?.name?.takeIf { n -> n.display.isNotBlank() && n.display.trim() != "${n.first} ${n.last}".trim() }
+    val today = com.plbox.app.data.FplPlayer(
+        fplId = f.fplId, plId = f.plId, clubId = f.clubId, name = f.name.display, status = "", chance = null, news = "", newsAdded = null,
+        goals = 0, yellows = 0, reds = 0, minutes = 0, first = f.name.first, second = f.name.last,
+    )
+    return com.plbox.app.ui.today.TodayFacts.nameOf(today, known?.let { mapOf(ref.id to it) }.orEmpty())
 }
 
 /** A chevron that turns when [expanded]. */
@@ -265,13 +294,77 @@ internal fun ListCaption(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun SuspendedGlyph(modifier: Modifier = Modifier, height: Dp = 12.dp) = CardGlyph(CardColour.Red, modifier, height, "Suspended")
 
-/** A value that animates to new numbers (live counts tick up); a snap with reduced motion. */
+/**
+ * A value gliding to new numbers (live counts tick up) on slowSpatial, as a State read only in the draw phase (a
+ * bar's width), so a tick never recomposes its row; a snap with reduced motion. Numbers use [CountUpNumber].
+ */
 @Composable
-internal fun animatedValue(target: Double): Double {
+internal fun animatedValue(target: Double): androidx.compose.runtime.State<Float> {
     val reduced = rememberReducedMotion()
-    // A spring, so a count that changes again mid-flight carries on from where it is (A28).
-    val v by animateFloatAsState(target.toFloat(), if (reduced) tween(0) else PlTheme.motion.slowEffectsSpec(), label = "value")
-    return v.toDouble()
+    // A spring (A28), so a count that changes again mid-flight carries on from where it is.
+    return animateFloatAsState(target.toFloat(), if (reduced) tween(0) else PlTheme.motion.slowSpatialSpec(), label = "value")
+}
+
+/**
+ * The Stats tab's stat row: both values counting to new numbers ([CountUpNumber]), the label centred, twin bars
+ * from the centre whose lengths are read in the draw phase only ([animatedValue]), revealed [index] steps in.
+ */
+@Composable
+internal fun LiveStatRow(
+    label: String,
+    home: Double,
+    away: Double,
+    homeColor: Color,
+    awayColor: Color,
+    format: (Double) -> String,
+    index: Int = 0,
+    lowerIsBetter: Boolean = false,
+) {
+    val colors = PlTheme.colors
+    val reveal = com.plbox.app.ui.components.rememberReveal(index * PlMotion.STAT_BAR_STAGGER_MS)
+    val h = animatedValue(home)
+    val a = animatedValue(away)
+    val homeLeads = if (lowerIsBetter) home < away else home > away
+    val awayLeads = if (lowerIsBetter) away < home else away > home
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clearAndSetSemantics { contentDescription = "$label: ${format(home)} to ${format(away)}" },
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            com.plbox.app.ui.components.CountUpNumber(home, PlType.scoreS, Modifier.width(56.dp), color = if (homeLeads) colors.onSurface else colors.onSurfaceVariant, format = format)
+            Text(label, style = PlTheme.typography.labelMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            com.plbox.app.ui.components.CountUpNumber(away, PlType.scoreS, Modifier.width(56.dp), color = if (awayLeads) colors.onSurface else colors.onSurfaceVariant, format = format, textAlign = TextAlign.End)
+        }
+        Spacer(Modifier.height(6.dp))
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(6.dp)) {
+            // As StatRow (A9): both sides in full data colour (3:1 on the card); the leader reads by weight, its bar
+            // 6 dp and the trailing one 4 dp, both centred on one axis.
+            val gap = 4.dp.toPx()
+            val half = (size.width - gap) / 2f
+            val even = home == away
+            val thick = size.height
+            val thin = 4.dp.toPx().coerceAtMost(thick)
+            val hh = if (homeLeads || even) thick else thin
+            val ah = if (awayLeads || even) thick else thin
+            val hy = (thick - hh) / 2f
+            val ay = (thick - ah) / 2f
+            val hr = androidx.compose.ui.geometry.CornerRadius(hh / 2)
+            val ar = androidx.compose.ui.geometry.CornerRadius(ah / 2)
+            drawRoundRect(colors.well, androidx.compose.ui.geometry.Offset(0f, hy), androidx.compose.ui.geometry.Size(half, hh), hr)
+            drawRoundRect(colors.well, androidx.compose.ui.geometry.Offset(half + gap, ay), androidx.compose.ui.geometry.Size(half, ah), ar)
+            val hv = h.value.coerceAtLeast(0f)
+            val av = a.value.coerceAtLeast(0f)
+            val top = maxOf(hv, av)
+            if (top <= 0f) return@Canvas
+            val hw = half * (hv / top) * reveal.value
+            val aw = half * (av / top) * reveal.value
+            if (hw > 0f) drawRoundRect(homeColor, androidx.compose.ui.geometry.Offset(half - hw, hy), androidx.compose.ui.geometry.Size(hw, hh), hr)
+            if (aw > 0f) drawRoundRect(awayColor, androidx.compose.ui.geometry.Offset(half + gap, ay), androidx.compose.ui.geometry.Size(aw, ah), ar)
+        }
+    }
 }
 
 /** The followed club among the two, else null (content.md: followed first, else home first). */

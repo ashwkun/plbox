@@ -74,6 +74,7 @@ import com.plbox.app.ui.theme.rememberReducedMotion
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 // ---- 3. This match ----------------------------------------------------------------------------------
 
@@ -296,8 +297,11 @@ private fun shootingLines(s: SeasonStats): BreakdownLines? {
         how?.let { add(it) }
         pens?.let { add(it) }
     }.joinToString(" · ")
-    return BreakdownLines("Shooting", line, onTarget.toFloat() / shots, "${(100f * onTarget / shots).toInt()}% on target")
+    return BreakdownLines("Shooting", line, onTarget.toFloat() / shots, "${percent(onTarget, shots)} on target")
 }
+
+/** "73%" for 27 of 37: rounded, never truncated (72.97 reads 73, not 72). */
+internal fun percent(part: Int, whole: Int): String = "${(100f * part / whole).roundToInt()}%"
 
 private fun keeperLines(s: SeasonStats): BreakdownLines? {
     val saves = s.int("savesMade")
@@ -307,7 +311,7 @@ private fun keeperLines(s: SeasonStats): BreakdownLines? {
     val pens = s.int("penaltiesFaced").takeIf { it > 0 }?.let { "${s.int("penaltiesSaved")} of $it penalties saved" }
     val line = listOfNotNull("$inside inside the box, $outside from outside", pens).joinToString(" · ")
     val faced = saves + s.int("goalsConceded")
-    return BreakdownLines("Shot-stopping", line, if (faced > 0) saves.toFloat() / faced else null, if (faced > 0) "${(100f * saves / faced).toInt()}% of shots on target saved" else null)
+    return BreakdownLines("Shot-stopping", line, if (faced > 0) saves.toFloat() / faced else null, if (faced > 0) "${percent(saves, faced)} of shots on target saved" else null)
 }
 
 @Composable

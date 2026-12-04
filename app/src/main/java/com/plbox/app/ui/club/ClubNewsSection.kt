@@ -34,7 +34,10 @@ import com.plbox.app.ui.theme.groupShape
 @Composable
 fun ClubNewsSection(vm: ClubPageViewModel, contentPadding: PaddingValues) {
     val load by vm.news.state.collectAsStateWithLifecycle()
+    val coreLoad by vm.core.state.collectAsStateWithLifecycle()
     val news = load.value
+    val focus = coreLoad.value?.focus?.match
+    val club = androidx.compose.runtime.remember(vm.clubId) { com.plbox.app.model.Clubs.get(vm.clubId) }
     LazyColumn(
         Modifier.fillMaxSize().testTag("club-news"),
         state = rememberLazyListState(),
@@ -57,8 +60,11 @@ fun ClubNewsSection(vm: ClubPageViewModel, contentPadding: PaddingValues) {
         itemsIndexed(news, key = { _, n -> n.item.id }) { i, n ->
             Column(Modifier.animateItem().entrance(i)) {
                 if (i > 0) Spacer(Modifier.height(Space.groupGap))
-                val label = if (n.cls == NewsClass.Highlights) "Highlights" else newsLabel(n.cls)
-                NewsRow(n.item, groupShape(i, news.size), label = label)
+                // Highlights read with the app's own title (A.3: "Highlights · Spurs 1–1 Fulham", the alert's formatter),
+                // never the feed's "WATCH HIGHLIGHTS: Spurs 1-1 Fulham".
+                val match = focus?.takeIf { n.cls == NewsClass.Highlights && it.id in n.item.matchIds }
+                val item = match?.let { n.item.copy(title = com.plbox.app.live.AlertCopy.highlightsTitle(it)) } ?: n.item
+                NewsRow(item, groupShape(i, news.size), label = if (match != null) null else newsLabel(n.cls), ageFrom = n.ageFrom, club = club)
             }
         }
     }

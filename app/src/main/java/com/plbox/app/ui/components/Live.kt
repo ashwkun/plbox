@@ -139,20 +139,8 @@ fun MatchStateChip(
     finished: (@Composable () -> Unit)? = null,
     off: String? = null,
 ) {
-    val effects = PlTheme.motion.defaultEffectsSpec<Float>()
-    val spatial = PlTheme.motion.fastSpatialSpec<Float>()
-    val fast = PlTheme.motion.fastEffectsSpec<Float>()
-    androidx.compose.animation.AnimatedContent(
-        targetState = match,
-        contentKey = { it.chipPhase },
-        modifier = modifier,
-        contentAlignment = Alignment.CenterStart,
-        transitionSpec = {
-            ((androidx.compose.animation.fadeIn(effects) + androidx.compose.animation.scaleIn(spatial, initialScale = 0.85f)) togetherWith
-                androidx.compose.animation.fadeOut(fast)) using androidx.compose.animation.SizeTransform(clip = false)
-        },
-        label = "matchState",
-    ) { m ->
+    // The one phase-class swap (PhaseSwitch, shared with the Match centre and Club chips).
+    PhaseSwitch(match, modifier, contentAlignment = Alignment.CenterStart) { m ->
         when (m.chipPhase) {
             ChipPhase.Pre -> pre?.invoke()
             ChipPhase.Live -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

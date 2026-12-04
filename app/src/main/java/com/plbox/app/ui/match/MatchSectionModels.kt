@@ -7,7 +7,9 @@ import com.plbox.app.data.League
 import com.plbox.app.data.MatchCentre
 import com.plbox.app.data.clubForm
 import com.plbox.app.data.clubLeaders
+import com.plbox.app.data.clubNews
 import com.plbox.app.data.headToHead
+import com.plbox.app.data.momentumInfo
 import com.plbox.app.data.pl.SideStatsDto
 import com.plbox.app.data.squad
 import com.plbox.app.model.AllTimeH2H
@@ -57,6 +59,12 @@ private fun fplFeed(vm: FeedViewModel, app: PlboxApp) = Feed(vm.viewModelScope, 
     Fpl.get(app.http).boot(force) ?: throw IOException("Fantasy Premier League isn't answering")
 }
 
+/** The S4–S8 pitch's inputs per club id: the first shape seen, and MOMENTUM's formation ("433") without one. */
+data class PitchShapes(
+    val first: Map<String, com.plbox.app.data.matchcentre.StartingXi.Shape>,
+    val momentum: Map<String, String>,
+)
+
 data class LineupExtras(
     val lastXi: Map<String, MatchCentre.LastXi>,
     val table: Table?,
@@ -94,10 +102,18 @@ class MatchLineupsViewModel(private val app: PlboxApp, private val match: Match)
         if (!m.isFinished) null else Fpl.get(app.http).bonus(match.id, force)
     }
 
-    /** Each club's shape as first seen before kick-off ([FirstXiStore]), for the S4–S8 pitch. */
-    val first = Feed(viewModelScope) { _ ->
+    /**
+     * Each club's shape as first seen before kick-off ([FirstXiStore]), for the S4–S8 pitch, and MOMENTUM's
+     * `formationUsed` per club for its label when no shape was noted (replays, or the app closed before kick-off).
+     */
+    val first = Feed(viewModelScope) { force ->
         val store = com.plbox.app.data.matchcentre.FirstXiStore(app)
-        ids.mapNotNull { id -> store.get(match.id, id)?.let { id to it } }.toMap()
+        val shapes = ids.mapNotNull { id -> store.get(match.id, id)?.let { id to it } }.toMap()
+        val m = app.league.cachedMatch(match.id) ?: match
+        val formations = if (!m.started || shapes.size == ids.size) emptyMap() else runCatching {
+            app.league.momentumInfo(match.id, force).formations.mapNotNull { f -> f.formationUsed?.let { f.clubId to it } }.toMap()
+        }.getOrDefault(emptyMap())
+        PitchShapes(shapes, formations)
     }
 
     override val feeds = listOf(extras, fpl, bonus, first)
@@ -116,7 +132,25 @@ data class PreviewExtras(
     val lastXi: Map<String, MatchCentre.LastXi>,
     val squads: Map<String, Map<String, PlayerRef>>,
     val news: List<NewsItem>,
+    /** Each club's newest team-news article (A.3 Team news, within 7 days before kick-off), for §4.3 block 1's link. */
+    val teamNews: Map<String, NewsItem> = emptyMap(),
 )
+
+/**
+ * The club's newest A.3 Team-news item (tag ClubTeamNews / franchise:injury-news, or "team news" in the title) from
+ * its own feed or the match's references, published within 7 days before kick-off and not after [now].
+ */
+internal fun teamNewsArticle(items: List<com.plbox.app.data.TaggedNews>, club: com.plbox.app.model.Club, m: Match, now: java.time.Instant): NewsItem? {
+    val from = m.kickoff.minus(Duration.ofDays(7))
+    val until = minOf(m.kickoff, now)
+    fun mine(n: com.plbox.app.data.TaggedNews) = club.id in n.item.clubIds || "OptaID_t${club.id}" in n.tags ||
+        n.item.title.startsWith(club.shortName, ignoreCase = true) || n.item.title.startsWith(club.name, ignoreCase = true)
+    return items.asSequence()
+        .filterNot(com.plbox.app.data.NewsLogic::dropped)
+        .filter { com.plbox.app.data.NewsLogic.classOf(it, null) == com.plbox.app.data.NewsClass.TeamNews && mine(it) }
+        .filter { !it.item.published.isBefore(from) && !it.item.published.isAfter(until) }
+        .maxByOrNull { it.item.published }?.item
+}
 
 class MatchPreviewViewModel(private val app: PlboxApp, private val match: Match) : FeedViewModel() {
     private val ids = listOf(match.home.club.id, match.away.club.id)
@@ -134,6 +168,12 @@ class MatchPreviewViewModel(private val app: PlboxApp, private val match: Match)
             val last = ids.map { id -> async { runCatching { league.lastXi(id, match, force) }.getOrNull() } }
             val squads = ids.map { id -> async { id to league.squadRefs(id) } }
             val news = async { runCatching { league.news(12, matchId = match.id, force = force) }.getOrDefault(emptyList()) }
+            val articles = listOf(match.home.club, match.away.club).map { club ->
+                async {
+                    runCatching { league.clubNews(club.id, match.id, force) }.getOrNull()
+                        ?.let { teamNewsArticle(it, club, match, league.clock()) }?.let { club.id to it }
+                }
+            }
             val top = scorers.await()
             val xg = ids.mapNotNull { id -> MatchCentre.leaderOf(top.orEmpty(), id)?.ref?.id }.map { pid ->
                 async { runCatching { league.api.playerStats(pid).numbers["expectedGoals"]?.let { pid to it } }.getOrNull() }
@@ -150,6 +190,7 @@ class MatchPreviewViewModel(private val app: PlboxApp, private val match: Match)
                 lastXi = last.awaitAll().filterNotNull().associateBy { it.clubId },
                 squads = squads.awaitAll().toMap(),
                 news = news.await(),
+                teamNews = articles.awaitAll().filterNotNull().toMap(),
             )
         }
     }

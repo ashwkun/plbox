@@ -376,8 +376,9 @@ internal fun MoveText(move: Int?, modifier: Modifier = Modifier) {
 }
 
 /**
- * A compact table row: position (with "="), arrow, crest, name, the live score, P, GD, Pts. Tap opens the club, or
- * with [onToggle] expands the row to its record and a "View club" action.
+ * A compact table row, a thin wrapper over the shared [com.plbox.app.ui.components.TableRowCompact]: position
+ * (with "="), arrow, crest, name over form (or the live chip "0–1 22'"), P, GD, Pts. Tap opens the club (its crest
+ * flies, keyed by [origin]), or with [onToggle] expands the row to its record and a "View club" action.
  */
 @Composable
 internal fun TableLineRow(
@@ -387,57 +388,42 @@ internal fun TableLineRow(
     count: Int,
     expanded: Boolean = false,
     onToggle: (() -> Unit)? = null,
+    origin: String = Origins.MATCH_TABLE,
 ) {
     val colors = PlTheme.colors
     val nav = LocalNavigator.current
     val l = row.line
     val shape = groupShape(index, count)
-    // The shared row style (design.md 3.5): the followed row's 3 dp edge in the club's data colour on the follow tint.
-    val edge = if (highlight) ClubColors.dataColor(l.club.palette, colors.followTint, colors.isDark) else null
+    val live = row.live?.takeIf { it.isLive }
+    // A thin wrapper over the shared row (A18): the expandable Table-tab row draws the tint and the edge bar itself
+    // (so they run under the record line too); every other row lets the component decorate.
+    val expandable = onToggle != null
+    val bg = if (highlight) colors.followTint else colors.card
+    val edge = if (highlight && expandable) ClubColors.dataColor(l.club.palette, bg, colors.isDark) else null
     Column(
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (highlight) colors.followTint else colors.card)
-            .drawBehind {
-                edge?.let { drawRect(it, Offset.Zero, Size(3.dp.toPx(), size.height)) }
-            }
+            .then(if (expandable) Modifier.background(bg).drawBehind { edge?.let { drawRect(it, Offset.Zero, Size(3.dp.toPx(), size.height)) } } else Modifier)
             .animateContentSize(PlTheme.motion.defaultSpatialSpec())
             .clickable(onClickLabel = if (onToggle != null) (if (expanded) "Collapse" else "Expand") else "Open ${l.club.shortName}") {
-                if (onToggle != null) onToggle() else nav.openClub(l.club.id)
+                if (onToggle != null) onToggle() else nav.openClub(l.club.id, from = origin)
             }
             .then(if (onToggle == null) Modifier.testTag("club-row") else Modifier),
     ) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 12.dp, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text((if (l.tied) "=" else "") + l.position, style = PlType.scoreXS, color = colors.onSurface, modifier = Modifier.width(28.dp), textAlign = TextAlign.End)
-            MoveText(row.movement, Modifier.width(28.dp))
-            ClubCrest(l.club, 20.dp, clickable = false, contentDescription = null)
-            Text(l.club.shortName, style = if (highlight) PlTheme.typography.titleSmall else PlTheme.typography.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f), maxLines = 1)
-            val live = row.live
-            if (live != null && live.isLive) {
-                Row(
-                    Modifier.height(22.dp).clip(RoundedCornerShape(50)).background(colors.liveContainer).padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    LiveDot(size = 6.dp, color = colors.live)
-                    Text(
-                        "${Format.score(live) ?: ""} ${if (live.state == MatchState.HalfTime) "HT" else live.clockLabel.orEmpty()}".trim(),
-                        style = PlType.score2XS,
-                        color = colors.onLiveContainer,
-                    )
-                }
-            }
-            // P and GD as captions (never caption grey on the follow tint), Pts in scoreM.
-            val cap = if (highlight) colors.onSurfaceVariant else colors.caption
-            Text("${l.played}", style = PlTheme.typography.labelMedium, color = cap, modifier = Modifier.width(24.dp), textAlign = TextAlign.End)
-            Text(Format.signed(l.goalDifference), style = PlTheme.typography.labelMedium, color = cap, modifier = Modifier.width(32.dp), textAlign = TextAlign.End)
-            Text("${l.points}", style = PlType.scoreM, color = colors.onSurface, modifier = Modifier.width(36.dp), textAlign = TextAlign.End)
-        }
+        com.plbox.app.ui.components.TableRowCompact(
+            position = (if (l.tied) "=" else "") + l.position,
+            club = l.club,
+            movement = row.movement,
+            played = l.played,
+            goalDifference = l.goalDifference,
+            points = l.points,
+            form = if (live != null) emptyList() else l.form.takeLast(5),
+            followed = highlight,
+            decorate = !expandable,
+            crestKey = com.plbox.app.ui.nav.SharedKeys.clubCrest(l.club.id, origin),
+            under = live?.let { m -> { com.plbox.app.ui.components.TableLiveChip(com.plbox.app.ui.components.tableLiveText(m)) } },
+        )
         if (expanded) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 72.dp, end = 4.dp, bottom = 8.dp),
@@ -450,7 +436,7 @@ internal fun TableLineRow(
                     modifier = Modifier.weight(1f),
                 )
                 Box(
-                    Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClickLabel = "Open ${l.club.shortName}") { nav.openClub(l.club.id) }.testTag("club-row").padding(horizontal = 12.dp),
+                    Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClickLabel = "Open ${l.club.shortName}") { nav.openClub(l.club.id, from = origin) }.testTag("club-row").padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text("View club", style = PlTheme.typography.labelLarge, color = colors.primary) }
             }
@@ -458,16 +444,10 @@ internal fun TableLineRow(
     }
 }
 
-/** The column heads over a compact table: P · GD · Pts, right-aligned with the rows. */
+/** The shared column header ("# Club P GD Pts") over a group of [TableLineRow]s, outside any card. */
 @Composable
 internal fun TableHeadRow() {
-    val colors = PlTheme.colors
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Spacer(Modifier.weight(1f))
-        Text("P", style = PlTheme.typography.labelSmall, color = colors.caption, modifier = Modifier.width(24.dp), textAlign = TextAlign.End)
-        Text("GD", style = PlTheme.typography.labelSmall, color = colors.caption, modifier = Modifier.width(32.dp), textAlign = TextAlign.End)
-        Text("Pts", style = PlTheme.typography.labelSmall, color = colors.caption, modifier = Modifier.width(36.dp), textAlign = TextAlign.End)
-    }
+    com.plbox.app.ui.components.TableHeaderRow(Modifier.padding(top = 4.dp, bottom = 4.dp))
 }
 
 @Composable
@@ -484,7 +464,7 @@ internal fun AsItStandsCard(block: AsItStandsBlock) {
             TableHeadRow()
             Column(verticalArrangement = Arrangement.spacedBy(Space.groupGap)) {
                 block.rows.forEachIndexed { i, r ->
-                    key(r.line.club.id) { TableLineRow(r, r.line.club.id in block.highlight, i, block.rows.size) }
+                    key(r.line.club.id) { TableLineRow(r, r.line.club.id in block.highlight, i, block.rows.size, origin = Origins.AS_IT_STANDS) }
                 }
             }
         }
@@ -522,11 +502,8 @@ internal fun WhatItMeansCard(w: WhatItMeans, match: Match) {
                     }
                 }
             }
-            w.next?.let { next ->
-                Spacer(Modifier.height(12.dp))
-                Text(next, style = PlTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            }
         }
+        // §4.6 S7 block 2: result and impact, then the mini table ±2, then Next.
         if (w.rows.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -534,7 +511,7 @@ internal fun WhatItMeansCard(w: WhatItMeans, match: Match) {
             }
             TableHeadRow()
             Column(verticalArrangement = Arrangement.spacedBy(Space.groupGap)) {
-                w.rows.forEachIndexed { i, r -> key(r.line.club.id) { TableLineRow(r, r.line.club.id in w.highlight, i, w.rows.size) } }
+                w.rows.forEachIndexed { i, r -> key(r.line.club.id) { TableLineRow(r, r.line.club.id in w.highlight, i, w.rows.size, origin = Origins.WHAT_IT_MEANS) } }
             }
             Box(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = "Open the table") { nav.openTable() },
@@ -544,6 +521,17 @@ internal fun WhatItMeansCard(w: WhatItMeans, match: Match) {
                     Text("Full table", style = PlTheme.typography.labelLarge, color = colors.primary)
                     PlIcon(PlIcons.chevronRight, null, size = 20.dp, tint = colors.primary)
                 }
+            }
+        }
+        w.next?.let { next ->
+            // "Next · Sun 6 Dec · 16:30 · Arsenal (H)" with the calendar icon, as on Today's card.
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PlIcon(com.plbox.app.R.drawable.ic_today, null, size = 18.dp, tint = colors.onSurfaceVariant)
+                Spacer(Modifier.width(12.dp))
+                Text(next, style = PlTheme.typography.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
             }
         }
     }

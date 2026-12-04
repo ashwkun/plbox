@@ -309,6 +309,8 @@ data class SubMoment(
     val offId: String?,
     val off: String,
     val injury: Boolean,
+    /** MOMENTUM's `subReason` in lower case ("tactical", "injury"), "injury" from the commentary without it. */
+    val reason: String? = null,
 ) : Moment {
     override val rank = 3
     /** §2.3: a second-half change at 45 is a half-time change, "46'". */
@@ -400,6 +402,8 @@ object KeyMoments {
                 onId = e.playerId, on = names.initialled(e.playerId) ?: e.player?.short ?: ms?.onName ?: "",
                 offId = e.otherId, off = names.initialled(e.otherId) ?: e.other?.short ?: ms?.offName ?: "",
                 injury = ms?.injury == true || text.contains("because of an injury", ignoreCase = true),
+                reason = ms?.reason?.lowercase()
+                    ?: "injury".takeIf { text.contains("because of an injury", ignoreCase = true) },
             )
         }
         commentary.forEach { c ->

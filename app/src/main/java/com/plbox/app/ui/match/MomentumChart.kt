@@ -175,12 +175,19 @@ private fun MomentumPlot(match: Match, block: MomentumBlock, homeColor: Color, a
     val facts = block.facts
     val points = facts.threat
     val reduced = rememberReducedMotion()
-    // First reveal only: bars grow from the axis with a 4 ms stagger, ≤ 500 ms in all.
+    // First reveal only: bars grow from the axis with a 4 ms stagger, on slowEffects, once the page is in view and
+    // with the block's own entrance step (no earlier, off-screen; no later, after a settle).
     var revealed by rememberSaveable(match.id, block.firstHalfOnly) { mutableStateOf(reduced) }
     val reveal = remember(match.id, block.firstHalfOnly) { Animatable(if (revealed) 1f else 0f) }
+    val revealSpec = PlTheme.motion.slowEffectsSpec<Float>()
+    val active = androidx.compose.runtime.rememberUpdatedState(com.plbox.app.ui.components.LocalPageActive.current)
+    val order = LocalEntranceOrder.current
+    val scale = com.plbox.app.ui.theme.motionScale()
     LaunchedEffect(match.id, block.firstHalfOnly) {
         if (revealed) return@LaunchedEffect
-        reveal.animateTo(1f, tween(PlMotion.MOMENTUM_MAX_MS, easing = LinearEasing))
+        com.plbox.app.ui.components.awaitActive(active)
+        com.plbox.app.ui.components.frameDelay(((order ?: 0) * com.plbox.app.ui.components.ENTRANCE_STEP_MS * scale).toLong())
+        reveal.animateTo(1f, revealSpec)
         revealed = true
     }
     // Later polls: the newest bars grow from the axis (defaultSpatial) instead of appearing at full height.

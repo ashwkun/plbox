@@ -56,7 +56,11 @@ object LiveUpdates {
         muted: Boolean,
         zone: ZoneId,
     ): LiveUpdateModel? {
-        val m = snap.match
+        // The clock moved on to the newest minute COMMENTARY or EVENTS already show (the Match centre's own rule).
+        val m = com.plbox.app.data.matchcentre.CentreClock.bump(
+            snap.match,
+            snap.calls.orEmpty().mapNotNull { com.plbox.app.data.matchcentre.CentreClock.parse(it.time) } + snap.events.orEmpty().map { it.half to it.minute },
+        )
         val now = snap.now
         if (m.abandoned || m.state == MatchState.Postponed || m.state == MatchState.FullTime) return null
         val ko = m.kickoff

@@ -87,6 +87,60 @@ internal object CommentaryKinds {
 }
 
 /**
+ * What the page writes beside the feed's own words, from the lines oldest first: the app's one-line copy for the
+ * period markers ("Kick-off", "Half-time · 0–1", "Second half", "Full time · 1–1"), the running score after each
+ * goal, and the minute of a half-time change ("46'", [com.plbox.app.data.MatchCentre.subMinute], as Key events).
+ */
+internal class CommentaryFacts(val labels: Map<String, String>, val scores: Map<String, String>, val minutes: Map<String, String>) {
+    companion object {
+        /** "Tottenham Hotspur 1, Fulham 1." in a goal or period line: the score it states, home–away. */
+        private val STATED = Regex("(\\d+), [^.\\d]+? (\\d+)\\.")
+
+        fun of(newestFirst: List<CommentaryLine>, m: com.plbox.app.model.Match): CommentaryFacts {
+            val labels = HashMap<String, String>()
+            val scores = HashMap<String, String>()
+            val minutes = HashMap<String, String>()
+            var home = 0
+            var away = 0
+            var secondHalf = false
+            fun stated(c: CommentaryLine): Boolean {
+                val g = STATED.find(c.text)?.groupValues ?: return false
+                val h = g[1].toIntOrNull() ?: return false
+                val a = g[2].toIntOrNull() ?: return false
+                home = h
+                away = a
+                return true
+            }
+            val ended = newestFirst.any { it.type == "end 2" }
+            for (c in newestFirst.asReversed()) {
+                when {
+                    CommentaryKinds.isGoal(c) -> {
+                        if (!stated(c)) when (c.team1) {
+                            m.home.club.id -> home++
+                            m.away.club.id -> away++
+                        }
+                        scores[c.key] = "$home–$away"
+                    }
+                    c.type == "start" -> labels[c.key] = if (secondHalf) "Second half" else "Kick-off"
+                    c.type == "end 1" -> {
+                        stated(c)
+                        labels[c.key] = "Half-time · $home–$away"
+                        secondHalf = true
+                    }
+                    c.type == "end 2" || (c.type == "end 14" && !ended) -> {
+                        stated(c)
+                        labels[c.key] = "Full time · $home–$away"
+                    }
+                    c.type == "substitution" && secondHalf ->
+                        c.minuteValue?.let { minutes[c.key] = com.plbox.app.data.MatchCentre.subMinute(com.plbox.app.model.Half.Second, it) }
+                }
+            }
+            return CommentaryFacts(labels, scores, minutes)
+        }
+    }
+}
+
+/**
  * Commentary (content.md 4.8; design.md 3.8): chips Key | All; newest first live, oldest first after FT with a
  * "Latest first" toggle (a screen open at the whistle keeps newest first, [keptLive]); a 52 dp time column; older
  * pages load as the end nears; an "n new" pill while scrolled away from the top; the live blog link S4–S6.
@@ -112,9 +166,12 @@ internal fun MatchCommentarySection(
     val newestFirst = latestFirst ?: (!finished || keptLive)
     val all = model?.commentary
     val lines = remember(all, keyOnly, newestFirst) {
-        val shown = all.orEmpty().filter { CommentaryKinds.shown(it) && (!keyOnly || CommentaryKinds.isKey(it)) }
+        // "Match ends" repeats "Second Half ends": one Full time marker.
+        val ended = all.orEmpty().any { it.type == "end 2" }
+        val shown = all.orEmpty().filter { CommentaryKinds.shown(it) && (!keyOnly || CommentaryKinds.isKey(it)) && !(ended && it.type == "end 14") }
         if (newestFirst) shown else shown.asReversed()
     }
+    val facts = remember(all, model?.match?.id) { model?.let { CommentaryFacts.of(all.orEmpty(), it.match) } }
     // "n new": the newest line the reader has seen at the top; lines above it arrived while scrolled away.
     var seenTop by rememberSaveable { mutableStateOf<String?>(null) }
     val atTop by remember { derivedStateOf { state.firstVisibleItemIndex == 0 } }
@@ -187,8 +244,9 @@ internal fun MatchCommentarySection(
             // One card for the page: each entry is a slice of it (no per-entry cards), 12 dp apart, 16 dp inside.
             items(lines.size, key = { lines[it].key }, contentType = { if (CommentaryKinds.isPeriod(lines[it])) 1 else 0 }) { i ->
                 val c = lines[i]
-                CardSlice(first = i == 0, last = i == lines.lastIndex, Modifier.animateItem()) {
-                    if (CommentaryKinds.isPeriod(c)) PeriodLine(c) else CommentaryRow(c)
+                CardSlice(first = i == 0, last = i == lines.lastIndex, motionItem()) {
+                    if (CommentaryKinds.isPeriod(c)) PeriodLine(c, facts?.labels?.get(c.key))
+                    else CommentaryRow(c, model.match, facts?.minutes?.get(c.key), facts?.scores?.get(c.key))
                 }
             }
             if (newestFirst && model.commentaryMore) {
@@ -246,19 +304,34 @@ private fun CardSlice(first: Boolean, last: Boolean, modifier: Modifier = Modifi
  * their glyph; a goal's minute sits in an ink pill with the volt ball.
  */
 @Composable
-private fun CommentaryRow(c: CommentaryLine) {
+private fun CommentaryRow(c: CommentaryLine, match: com.plbox.app.model.Match, minuteOverride: String? = null, score: String? = null) {
     val colors = PlTheme.colors
     val goal = CommentaryKinds.isGoal(c)
     val key = CommentaryKinds.isKey(c)
+    val minute = minuteOverride ?: c.minuteLabel ?: ""
+    // The club the line is about (COMMENTARY team1): its 16 dp crest leads the text. A corner's team1 is the side
+    // that conceded it; the side awarded it is team2 (as the Now line and Pressure count it).
+    // Neutral lines (added time, delays) belong to neither side, so they carry no crest.
+    val about = when (c.type) {
+        "corner" -> c.team2
+        "added time", "start delay", "end delay" -> null
+        else -> c.team1
+    }
+    val club = when (about) {
+        match.home.club.id -> match.home.club
+        match.away.club.id -> match.away.club
+        else -> null
+    }
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 40.dp)
-            .clearAndSetSemantics { contentDescription = listOfNotNull(c.minuteLabel?.let { "Minute $it" }, c.text).joinToString(". ") },
+            .clearAndSetSemantics {
+                contentDescription = listOfNotNull(minute.takeIf { it.isNotEmpty() }?.let { "Minute $it" }, c.text, score?.let { "Score $it" }).joinToString(". ")
+            },
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(Modifier.width(44.dp).heightIn(min = 22.dp), contentAlignment = Alignment.TopEnd) {
-            val minute = c.minuteLabel ?: ""
             if (goal && minute.isNotEmpty()) {
                 Text(
                     minute,
@@ -272,13 +345,23 @@ private fun CommentaryRow(c: CommentaryLine) {
             }
         }
         Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { CommentaryGlyph(c, goal) }
+        Box(Modifier.size(width = 16.dp, height = 20.dp), contentAlignment = Alignment.Center) {
+            if (club != null) com.plbox.app.ui.components.ClubCrest(club, 16.dp, clickable = false, contentDescription = null)
+        }
         Text(
             c.text,
             style = PlTheme.typography.bodyMedium,
-            fontWeight = if (key) FontWeight.SemiBold else null,
+            fontWeight = if (key || goal) FontWeight.SemiBold else null,
             color = colors.onSurface,
             modifier = Modifier.weight(1f),
         )
+        // A goal carries the score it made, in the Key events pill's ink.
+        if (goal && score != null) {
+            Box(
+                Modifier.heightIn(min = 24.dp).clip(RoundedCornerShape(50)).background(colors.ink).padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(score, style = PlType.scoreXS, color = colors.onInk, maxLines = 1) }
+        }
     }
 }
 
@@ -305,23 +388,11 @@ private fun CommentaryGlyph(c: CommentaryLine, goal: Boolean) {
     }
 }
 
-/** Kick-off, half-time and full-time entries: a centred well pill. */
+/** Kick-off, half-time and full-time entries: the Key events period pill, in the app's own words. */
 @Composable
-private fun PeriodLine(c: CommentaryLine) {
-    val colors = PlTheme.colors
-    Box(Modifier.fillMaxWidth().padding(vertical = Space.xs), contentAlignment = Alignment.Center) {
-        Text(
-            c.text.trimEnd('.'),
-            style = PlTheme.typography.labelMedium,
-            color = colors.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(50))
-                .background(colors.chip)
-                .heightIn(min = 32.dp)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
-        )
+private fun PeriodLine(c: CommentaryLine, label: String?) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        PeriodPill(label ?: c.text.trimEnd('.'), ring = PlTheme.colors.card)
     }
 }
 

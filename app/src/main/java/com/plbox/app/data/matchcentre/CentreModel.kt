@@ -234,12 +234,15 @@ object CentreBuilder {
     private val KEY_STATS = listOf("expectedGoals", "totalScoringAtt", "bigChanceCreated", "possessionPercentage", "wonCorners")
     private val HT_STATS = listOf("expectedGoals", "totalScoringAtt", "possessionPercentage", "wonCorners")
 
-    fun build(i: CentreInputs): CentreModel {
-        val m = i.match
-        val d = i.detail
+    fun build(input: CentreInputs): CentreModel {
+        val d = input.detail
         val events = d?.events.orEmpty()
-        val mom = i.momentum ?: MomentumFacts.EMPTY
+        val mom = input.momentum ?: MomentumFacts.EMPTY
         val names = MatchNames(listOfNotNull(d?.homeLineup, d?.awayLineup), mom)
+        // MATCH's clock trails COMMENTARY and EVENTS: the newest minute of this half among the Now rows, the key
+        // events and the scorers moves it on, for the header pill, the compact bar, the chips and the Live Update.
+        val i = clockBumped(input, names, events, mom)
+        val m = i.match
         val inSeason = i.season.isEmpty() || i.season.any { it.id == m.id }
         val later = i.season.any { o ->
             o.id != m.id && o.started && o.kickoff.isAfter(m.kickoff) && (o.involves(m.home.club.id) || o.involves(m.away.club.id))
@@ -361,6 +364,17 @@ object CentreBuilder {
     }
 
     // ---- Header (4.1) -----------------------------------------------------------------------------
+
+    private fun clockBumped(i: CentreInputs, names: MatchNames, events: List<com.plbox.app.model.MatchEvent>, mom: MomentumFacts): CentreInputs {
+        val m = i.match
+        if (m.state != com.plbox.app.model.MatchState.Live || m.suspended) return i
+        val injuredOff = mom.subs.filter { it.injury }.mapNotNullTo(HashSet()) { it.offId }
+        val now = NowLines.block(i.commentary, m, names, injuredOff, i.now, 5).filterNot { it.key.startsWith("pending:") }
+        val seen = now.mapNotNull { CentreClock.parse(it.minute) } + events.map { it.half to it.minute } +
+            mom.subs.map { it.half to it.minute }
+        val bumped = CentreClock.bump(m, seen)
+        return if (bumped === m) i else i.copy(match = bumped)
+    }
 
     private fun header(i: CentreInputs, s: Situation, names: MatchNames, mom: MomentumFacts): HeaderModel {
         val m = i.match

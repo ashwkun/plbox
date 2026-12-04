@@ -352,8 +352,11 @@ object MatchCentre {
     )
 
     /** "46'" for a second-half change at minute 45 (a half-time change), else the §2.3 label. */
-    fun subMinute(e: MatchEvent): String =
-        if (e.half == Half.Second && e.minute <= 45) "46'" else minuteLabel(e.half, e.minute)
+    fun subMinute(e: MatchEvent): String = subMinute(e.half, e.minute)
+
+    /** [subMinute] for a change known by its half and minute (a COMMENTARY substitution after "end 1"). */
+    fun subMinute(half: Half, minute: Int): String =
+        if (half == Half.Second && minute <= 45) "46'" else minuteLabel(half, minute)
 
     fun marks(events: List<MatchEvent>, bonus: Map<String, Int> = emptyMap()): Map<String, Marks> {
         val out = HashMap<String, Marks>()

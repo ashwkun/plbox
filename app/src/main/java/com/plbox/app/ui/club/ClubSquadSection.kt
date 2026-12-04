@@ -39,6 +39,13 @@ import com.plbox.app.model.AppClock
 import com.plbox.app.model.Club
 import com.plbox.app.model.Clubs
 import com.plbox.app.model.Player
+import com.plbox.app.ui.components.rememberImage
+import com.plbox.app.ui.components.loadState
+import com.plbox.app.ui.components.failed
+import com.plbox.app.ui.components.PlIcons
+import com.plbox.app.ui.components.PlIcon
+import com.plbox.app.ui.components.ImageSpecs
+import com.plbox.app.model.Images
 import com.plbox.app.ui.Format
 import com.plbox.app.ui.components.ClubPanel
 import com.plbox.app.ui.components.CutoutSize
@@ -140,8 +147,8 @@ fun SquadCard(p: Player, club: Club, modifier: Modifier = Modifier, badge: Strin
     ) {
         OnColour {
             CompositionLocalProvider(LocalPanelFill provides fill, LocalContentColor provides on) {
-                // No shirt to the cut-out: when IMG_CUTOUT and IMG_40 both fail it falls back to his initials, never a
-                // giant number (the card already shows the number top-left).
+                // When IMG_CUTOUT and IMG_40 both fail the cut-out draws the shared PlayerFace silhouette on the halo
+                // (A23, B17): never initials and never a second number (the card already shows the number top-left).
                 PlayerCutout(
                     p.id, CutoutSize.M, name = name, shirt = null, clickable = false, sharedFrom = FROM_SQUAD, clubId = club.id,
                     contentDescription = null,

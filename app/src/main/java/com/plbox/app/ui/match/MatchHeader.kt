@@ -139,9 +139,11 @@ internal fun MatchHeader(
     val collapse = remember { mutableFloatStateOf(0f) }
     // Without a seed, the header grows into its model once (scorers, chips), then holds still.
     var grow by remember { mutableStateOf(header == null) }
+    val scale = com.plbox.app.ui.theme.motionScale()
     LaunchedEffect(header != null) {
         if (header != null && grow) {
-            kotlinx.coroutines.delay(GROW_MS)
+            // The window follows the animator duration scale, like the animation it waits for.
+            kotlinx.coroutines.delay((GROW_MS * scale).toLong())
             grow = false
         }
     }
@@ -446,7 +448,8 @@ private fun CentreScoreBlock(match: Match, header: HeaderModel?, phase: Phase?, 
     InkPanel(
         Modifier
             .width(124.dp)
-            .sharedBounds(SharedKeys.scoreBug(match.id, from), resize = SharedResize.Remeasure)
+            // The bug's content scales into the block (scaleToBounds Fit, centred), never re-laid out mid-flight.
+            .sharedBounds(SharedKeys.scoreBug(match.id, from), resize = SharedResize.Scale)
             .then(if (stroke) Modifier.border(1.dp, colors.onInk.copy(alpha = 0.14f), shape) else Modifier)
             .clearAndSetSemantics { contentDescription = com.plbox.app.ui.components.BugText.spoken(match) },
         shape = shape,
@@ -536,6 +539,19 @@ private fun BlockContent(match: Match, header: HeaderModel?, phase: Phase?, mome
                 }
             }
         }
+        // S3: "Line-ups out" / "Spurs XI out" under the countdown, in the block (not the info band).
+        AnimatedVisibility(
+            header?.chip != null,
+            enter = fadeIn(PlTheme.motion.defaultEffectsSpec()) + expandVertically(PlTheme.motion.defaultSpatialSpec()),
+            exit = fadeOut(PlTheme.motion.fastEffectsSpec()) + shrinkVertically(PlTheme.motion.defaultSpatialSpec()),
+        ) {
+            var last by remember { mutableStateOf(header?.chip) }
+            header?.chip?.let { last = it }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(8.dp))
+                last?.let { LineupsChip(it, Modifier.wrapContentWidth(unbounded = true)) }
+            }
+        }
         // The live wave keeps its 20 dp while the match is on (and goes with the live phase class).
         AnimatedVisibility(
             match.isLive,
@@ -597,15 +613,15 @@ private fun Modifier.fitWidth(): Modifier = layout { measurable, constraints ->
 
 /** "Line-ups out" / "Fulham XI out": a chip inside the info band (inkRaised, volt icon). */
 @Composable
-private fun LineupsChip(text: String) {
+private fun LineupsChip(text: String, modifier: Modifier = Modifier) {
     val colors = PlTheme.colors
     Row(
-        Modifier.height(28.dp).clip(RoundedCornerShape(50)).background(colors.inkRaised).padding(horizontal = 10.dp),
+        modifier.height(24.dp).clip(RoundedCornerShape(50)).background(colors.inkRaised).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        PlIcon(R.drawable.ic_groups, null, size = 16.dp, tint = colors.volt)
-        Text(text, style = PlTheme.typography.labelMedium, color = colors.onInk, maxLines = 1)
+        PlIcon(R.drawable.ic_groups, null, size = 14.dp, tint = colors.volt)
+        Text(text, style = PlTheme.typography.labelSmall, color = colors.onInk, maxLines = 1, softWrap = false)
     }
 }
 
@@ -619,7 +635,9 @@ private fun MutePill(match: Match, stroke: Boolean) {
     val settings = LocalSettings.current
     val actions = LocalAppActions.current
     val haptics = LocalHapticFeedback.current
-    val muted = !settings.alertsOn(match)
+    // The pill flips the moment it is tapped, then the setting is written; a change from elsewhere resets it.
+    val saved = !settings.alertsOn(match)
+    var muted by remember(saved) { mutableStateOf(saved) }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.94f else 1f, PlTheme.motion.fastSpatialSpec(), label = "mutePress")
@@ -630,24 +648,39 @@ private fun MutePill(match: Match, stroke: Boolean) {
             .then(if (stroke) Modifier.border(1.dp, colors.onInk.copy(alpha = 0.14f), RoundedCornerShape(50)) else Modifier)
             .clip(RoundedCornerShape(50))
             .clickable(interactionSource = source, indication = androidx.compose.material3.ripple(), role = Role.Button, onClickLabel = if (muted) "Undo mute" else "Mute this match") {
-                haptics.performHapticFeedback(if (muted) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
-                actions.setMatchAlerts(match, muted)
+                val next = !muted
+                haptics.performHapticFeedback(if (next) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                muted = next
+                actions.setMatchAlerts(match, !next)
             }
             .semantics { contentDescription = if (muted) "Muted. Undo" else "Mute this match" }
             .testTag("bell"),
         shape = RoundedCornerShape(50),
         fill = if (muted) colors.inkRaised else colors.ink,
     ) {
-        val fade = PlTheme.motion.fastEffectsSpec<Float>()
-        AnimatedContent(muted, transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) }, label = "mute") { m ->
-            Row(Modifier.height(36.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val enter = PlTheme.motion.defaultEffectsSpec<Float>()
+        val exit = PlTheme.motion.fastEffectsSpec<Float>()
+        Row(
+            Modifier.height(36.dp).animateContentSize(PlTheme.motion.fastSpatialSpec()).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            AnimatedContent(muted, transitionSpec = { fadeIn(enter) togetherWith fadeOut(exit) }, label = "mute-icon") { m ->
                 PlIcon(if (m) PlIcons.notificationsOff else PlIcons.notifications, null, size = 18.dp, tint = if (m) colors.onInkVariant else colors.onInk)
-                if (m) {
-                    Text("Muted", style = PlTheme.typography.labelLarge, color = colors.onInkVariant)
-                    Text("·", style = PlTheme.typography.labelLarge, color = colors.onInkVariant)
-                    Text("Undo", style = PlTheme.typography.labelLarge, color = colors.volt)
-                } else {
-                    Text("Mute this match", style = PlTheme.typography.labelLarge, color = colors.onInk)
+            }
+            AnimatedContent(
+                muted,
+                transitionSpec = { fadeIn(enter) togetherWith fadeOut(exit) using androidx.compose.animation.SizeTransform(clip = false) },
+                label = "mute-label",
+            ) { m ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (m) {
+                        Text("Muted", style = PlTheme.typography.labelLarge, color = colors.onInkVariant)
+                        Text("·", style = PlTheme.typography.labelLarge, color = colors.onInkVariant)
+                        Text("Undo", style = PlTheme.typography.labelLarge, color = colors.volt)
+                    } else {
+                        Text("Mute this match", style = PlTheme.typography.labelLarge, color = colors.onInk)
+                    }
                 }
             }
         }
@@ -665,11 +698,9 @@ private fun MutePill(match: Match, stroke: Boolean) {
 private fun InfoBand(header: HeaderModel?, stroke: Boolean, tv: com.plbox.app.data.ext.TvListing? = null) {
     val colors = PlTheme.colors
     val parts = header?.info.orEmpty()
-    val chip = header?.chip
     InkPanel(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 44.dp)
             .then(
                 if (stroke) Modifier.drawWithContent {
                     drawContent()
@@ -677,27 +708,32 @@ private fun InfoBand(header: HeaderModel?, stroke: Boolean, tv: com.plbox.app.da
                 } else Modifier,
             ),
     ) {
-        FlowRow(
-            Modifier.align(Alignment.Center).padding(horizontal = 16.dp, vertical = 12.dp).animateContentSize(PlTheme.motion.defaultSpatialSpec()),
-            // Each part leads with its own icon, so no "·" between them (a wrapped line never starts with one).
-            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (chip != null) LineupsChip(chip)
-            parts.forEach { p ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val icon = when (p.kind) {
-                        InfoKind.Ground -> PlIcons.stadium
-                        InfoKind.Attendance -> R.drawable.ic_groups
-                        InfoKind.Referee -> PlIcons.referee
+        Column(Modifier.fillMaxWidth().animateContentSize(PlTheme.motion.defaultSpatialSpec()), horizontalAlignment = Alignment.CenterHorizontally) {
+            // One 40 dp line: the ground (ellipsized first) · attendance at FT · the referee. Each part leads with its
+            // own icon. The "Line-ups out" chip lives in the score block, under the countdown.
+            Row(
+                Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+            ) {
+                parts.forEach { p ->
+                    Row(
+                        if (p.kind == InfoKind.Ground) Modifier.weight(1f, fill = false) else Modifier,
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val icon = when (p.kind) {
+                            InfoKind.Ground -> PlIcons.stadium
+                            InfoKind.Attendance -> R.drawable.ic_groups
+                            InfoKind.Referee -> PlIcons.referee
+                        }
+                        PlIcon(icon, null, size = 16.dp, tint = colors.onInkVariant)
+                        Text(p.text, style = PlTheme.typography.labelMedium, color = colors.onInkVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
-                    PlIcon(icon, null, size = 16.dp, tint = colors.onInkVariant)
-                    Text(p.text, style = PlTheme.typography.labelMedium, color = colors.onInkVariant, maxLines = 1)
                 }
             }
-            // E2: the UK channel, S1–S6 (content.md "Fourth update").
-            if (tv != null) TvInfoPart(tv)
+            // E2: the UK channel, S1–S6 (content.md "Fourth update"), on its own second line.
+            if (tv != null) Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { TvInfoPart(tv) }
         }
     }
 }
@@ -707,9 +743,35 @@ private fun InfoBand(header: HeaderModel?, stroke: Boolean, tv: com.plbox.app.da
 /** "Coventry 1–0 Hull City · 67'" for another followed club's live match; tap → that match. */
 @Composable
 private fun OtherMatchStrip(others: List<Match>) {
+    // Every row in place: the followed clubs' other live matches, plus any that just left (their last copy), kept
+    // until their exit has finished. Rows grow in (defaultSpatial + defaultEffects) and shrink out (fast).
+    val rows = remember { androidx.compose.runtime.mutableStateListOf<Match>().apply { addAll(others) } }
+    LaunchedEffect(others) { others.filter { o -> rows.none { it.id == o.id } }.forEach { rows += it } }
+    val current = others.associateBy { it.id }
+    Column(Modifier.animateContentSize(PlTheme.motion.defaultSpatialSpec())) {
+        rows.forEach { kept ->
+            androidx.compose.runtime.key(kept.id) {
+                val shown = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
+                val here = kept.id in current
+                androidx.compose.runtime.SideEffect { shown.targetState = here }
+                LaunchedEffect(shown.isIdle, shown.currentState, here) {
+                    if (!here && shown.isIdle && !shown.currentState) rows.removeAll { it.id == kept.id }
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    shown,
+                    enter = expandVertically(PlTheme.motion.defaultSpatialSpec()) + fadeIn(PlTheme.motion.defaultEffectsSpec()),
+                    exit = shrinkVertically(PlTheme.motion.fastSpatialSpec()) + fadeOut(PlTheme.motion.fastEffectsSpec()),
+                ) { StripRow(current[kept.id] ?: kept) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StripRow(o: Match) {
     val colors = PlTheme.colors
     val nav = LocalNavigator.current
-    others.forEach { o ->
+    run {
         Row(
             Modifier
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp)

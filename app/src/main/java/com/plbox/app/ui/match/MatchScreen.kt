@@ -76,11 +76,33 @@ fun MatchScreen(matchId: String, section: String?, from: String? = null) {
     val loadingMore by centre.loadingMore.collectAsStateWithLifecycle()
     val shellWeek = LocalShellData.current.value?.week
     val detail = load.value
-    val match = detail?.match ?: model?.match ?: vm.cached ?: shellWeek?.firstOrNull { it.id == matchId }
-    if (match == null) {
-        MatchBlank(failed = load.failed, error = load.error, onRetry = vm::refresh)
-        return
+    val base = detail?.match ?: model?.match ?: vm.cached ?: shellWeek?.firstOrNull { it.id == matchId }
+    // The model's clock is moved on to the newest minute the page shows (CentreClock): the pill and bar follow it.
+    val match = base?.let { b ->
+        val mm = model?.match?.takeIf { it.id == b.id && it.half != null && it.clockMinutes != null }
+        if (mm == null) b else com.plbox.app.data.matchcentre.CentreClock.bump(b, listOf(mm.half!! to mm.clockMinutes!!))
     }
+    // The blank skeleton cross-fades into the screen once a match is known (defaultEffects), never a cut.
+    androidx.compose.animation.Crossfade(match != null, animationSpec = PlTheme.motion.defaultEffectsSpec(), label = "match-blank") { ready ->
+        if (!ready || match == null) MatchBlank(failed = load.failed, error = load.error, onRetry = vm::refresh)
+        else MatchLoaded(matchId, section, from, vm, centre, load, model, loadingMore, detail, match)
+    }
+}
+
+@Composable
+private fun MatchLoaded(
+    matchId: String,
+    section: String?,
+    from: String?,
+    vm: MatchViewModel,
+    centre: MatchCentreViewModel,
+    load: com.plbox.app.ui.Load<com.plbox.app.model.MatchDetail>,
+    model: com.plbox.app.data.matchcentre.CentreModel?,
+    loadingMore: Boolean,
+    detail: com.plbox.app.model.MatchDetail?,
+    match: com.plbox.app.model.Match,
+) {
+    val app = LocalContext.current.app
     val settings = LocalSettings.current
     val actions = LocalAppActions.current
     val (homeFill, awayFill) = remember(match.home.club.id, match.away.club.id) { ClubColors.panels(match.home.club, match.away.club) }
@@ -98,16 +120,26 @@ fun MatchScreen(matchId: String, section: String?, from: String? = null) {
     val ready = model?.let { it.detailLoaded || load.failed } == true
     val hint = rememberSaveable { section?.takeIf { it in MatchTabs.ALL } ?: MatchTabs.hint(match) }
     var shown by remember { mutableStateOf<List<String>?>(null) }
+    var lastWanted by remember { mutableStateOf<List<String>?>(null) }
     val wanted = model?.let { com.plbox.app.ui.media.MediaTabs.withInfo(it, it.tabs) }?.takeIf { ready }
-    val keys = remember(wanted, shown) {
-        if (wanted == null) listOf(hint) else MatchTabs.merge(shown, wanted)
+    val merged = remember(wanted, shown) { wanted?.let { MatchTabs.merge(shown, it, lastWanted) } }
+    val keys = merged?.order ?: listOf(hint)
+    // Tabs a merge brought in carry the row's "new" mark until each is first opened (content.md 4.2).
+    var newKeys by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(merged) {
+        if (merged != null) {
+            shown = merged.order
+            lastWanted = wanted
+            if (merged.added.isNotEmpty()) newKeys = newKeys + merged.added
+        }
     }
-    LaunchedEffect(keys) { if (wanted != null) shown = keys }
     val sections = remember(keys) { keys.map(MatchTabs::section) }
 
     // In-page jumps ("All stats", the XIs → Line-ups) and route changes both drive the scaffold's section.
     var requested by rememberSaveable { mutableStateOf(section) }
     LaunchedEffect(section) { requested = section }
+    // Opening a tab clears its "new" mark.
+    LaunchedEffect(requested) { requested?.let { if (it in newKeys) newKeys = newKeys - it } }
     val onSection: (String) -> Unit = { k -> if (k in keys) requested = k }
 
     // The header draws what it last showed for this match until its model is built (no jump on a revisit).
@@ -155,7 +187,9 @@ fun MatchScreen(matchId: String, section: String?, from: String? = null) {
             fab = if (model?.header?.control == MatchControl.Bell) {
                 { BellFab(on = settings.alertsOn(match), onToggle = { actions.setMatchAlerts(match, it) }) }
             } else null,
-            onSectionChange = { requested = it },
+            onSectionChange = { requested = it; newKeys = newKeys - it },
+            // Tabs that appeared while the screen was open carry the toolbar's "new" dot until visited (B7, A16 e).
+            newKeys = newKeys,
         ) { s, padding ->
           CompositionLocalProvider(LocalEntranceWindow provides rememberEntranceWindow(), com.plbox.app.ui.media.LocalMatchMedia provides media) {
             when (s.key) {
@@ -194,13 +228,16 @@ private fun androidx.compose.foundation.layout.RowScope.MatchBar(match: com.plbo
         com.plbox.app.ui.components.ClubCrest(match.away.club, 24.dp, clickable = false, contentDescription = null)
     }
     androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-    when {
-        match.abandoned -> com.plbox.app.ui.components.StatusChip("Abandoned")
-        match.state == com.plbox.app.model.MatchState.Live -> com.plbox.app.ui.components.LiveChip(match.clockLabel, stopped = match.suspended)
-        match.state == com.plbox.app.model.MatchState.HalfTime -> com.plbox.app.ui.components.StatusChip("HT")
-        match.state == com.plbox.app.model.MatchState.FullTime -> com.plbox.app.ui.components.StatusChip("FT")
-        match.state == com.plbox.app.model.MatchState.Postponed -> com.plbox.app.ui.components.StatusChip("P–P")
-        else -> com.plbox.app.ui.components.StatusChip(com.plbox.app.ui.components.BugText.time(match))
+    // The chip swaps at KO, HT, the restart and FT (PhaseSwitch); while live it rolls its minute in place.
+    com.plbox.app.ui.components.PhaseSwitch(match) { m ->
+        when {
+            m.abandoned -> com.plbox.app.ui.components.StatusChip("Abandoned")
+            m.state == com.plbox.app.model.MatchState.Live -> com.plbox.app.ui.components.LiveChip(m.clockLabel, stopped = m.suspended)
+            m.state == com.plbox.app.model.MatchState.HalfTime -> com.plbox.app.ui.components.StatusChip("HT")
+            m.state == com.plbox.app.model.MatchState.FullTime -> com.plbox.app.ui.components.StatusChip("FT")
+            m.state == com.plbox.app.model.MatchState.Postponed -> com.plbox.app.ui.components.StatusChip("P–P")
+            else -> com.plbox.app.ui.components.StatusChip(com.plbox.app.ui.components.BugText.time(m))
+        }
     }
 }
 
@@ -243,8 +280,15 @@ internal object MatchTabs {
         else -> CentreBuilder.PREVIEW
     }
 
-    fun merge(shown: List<String>?, wanted: List<String>): List<String> {
-        if (shown.isNullOrEmpty()) return wanted
+    /** A merge's tab order, and the tabs it brought in (the row marks them new until each is first opened). */
+    data class Merged(val order: List<String>, val added: Set<String>)
+
+    /**
+     * [shown] merged with [wanted]. [added] holds the keys the row didn't show before, and the state's new default
+     * tab (wanted's first) when it differs from [previous]'s; nothing is new on the first merge.
+     */
+    fun merge(shown: List<String>?, wanted: List<String>, previous: List<String>? = null): Merged {
+        if (shown.isNullOrEmpty()) return Merged(wanted, emptySet())
         val out = shown.toMutableList()
         if (CentreBuilder.SUMMARY in wanted && CentreBuilder.SUMMARY !in out) {
             val live = out.indexOf(CentreBuilder.LIVE)
@@ -252,7 +296,10 @@ internal object MatchTabs {
         }
         if (CentreBuilder.LIVE in wanted && CentreBuilder.LIVE !in out && CentreBuilder.SUMMARY !in out) out.add(0, CentreBuilder.LIVE)
         wanted.forEach { if (it !in out) out.add(it) }
-        return out
+        val added = out.filterTo(LinkedHashSet()) { it !in shown }
+        val default = wanted.firstOrNull()
+        if (default != null && previous != null && previous.firstOrNull() != default && default in out) added += default
+        return Merged(out, added)
     }
 }
 

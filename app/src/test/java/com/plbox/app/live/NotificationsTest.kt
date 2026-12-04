@@ -4,6 +4,7 @@ import android.app.Notification
 import androidx.test.core.app.ApplicationProvider
 import com.plbox.app.PlboxApp
 import com.plbox.app.data.AlertSources
+import com.plbox.app.data.Fpl
 import com.plbox.app.data.momentumInfo
 import com.plbox.app.data.pl.LineupsDto
 import com.plbox.app.data.pl.PlApi
@@ -68,6 +69,7 @@ class NotificationsTest {
         val rows = AlertTable.lines(league.table(force = true))
         val today = week.filter { it.kickoff.atZone(LONDON).toLocalDate() == LocalDate.of(2026, 12, 3) }
         val fpl = AlertSources.parseFpl(PlApi.json.parseToJsonElement(resource("fpl_boot_tot_ful.json")))
+        val boot = Fpl.parseBoot(PlApi.json.decodeFromString<Fpl.BootDto>(resource("fpl_boot_tot_ful.json")), AppClock.now())
         return MatchSnapshot(
             match = m, now = AppClock.now(),
             events = if (m.started) d.events else null,
@@ -78,6 +80,7 @@ class NotificationsTest {
             periods = if (m.started) league.momentumInfo(m.id, force = true).periods else emptyList(),
             referee = d.referee, table = TableContext(rows, today, AlertTable.counted(rows, today, week)),
             next = mapOf(SPURS to nextArsenal), clubMatchNumber = mapOf(SPURS to 13, FULHAM to 13), fpl = fpl,
+            boot = boot,
         )
     }
 
@@ -195,6 +198,20 @@ class NotificationsTest {
             assertEquals(47 + 15, it.points[1].position)
         }
         assertNull(live["ft"])
+    }
+
+    @Test fun `line-ups name who is not in squad by the Line-ups section's rule`() = runBlocking {
+        // Maddison started the last match and is in neither the XI nor the bench; Richarlison (FPL "not included in
+        // squad") is no regular, so the alert never names him.
+        var state = AlertEngine.step(MatchAlertState(), snapshot("pre-early"), AlertFixtures.scope(), LONDON).state
+        val r = AlertEngine.step(state, snapshot("pre"), AlertFixtures.scope(), LONDON)
+        state = r.state
+        val spec = r.ops.filterIsInstance<AlertOp.Post>().map { it.spec }.single { it.tag == "lineups:2645324" }
+        val big = spec.bigText!!
+        assertTrue(big, "Not in squad: Maddison" in big.lines())
+        assertTrue(big, "Richarlison" !in big)
+        // Told once: not again under Out.
+        assertTrue(spec.text, "Maddison" !in spec.text)
     }
 
     @Test fun `test alert replays a real goal`() {

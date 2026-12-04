@@ -25,6 +25,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -131,12 +133,12 @@ object ClubCopy {
 
     /** S1 date line: "Sun 6 Dec · 16:30 · in 3 days", "Tomorrow · 15:00", days only (never hours). */
     fun when1(m: Match, now: Instant): String {
+        // The kick-off time is in the fixture's chip already (design.md 3.6): "Sun 6 Dec · in 3 days", never twice.
         val days = ChronoUnit.DAYS.between(Format.date(now), Format.date(m.kickoff))
-        val time = if (m.tbc) "Time TBC" else Format.time(m.kickoff)
         return when {
-            days <= 0L -> "Today · $time"
-            days == 1L -> "Tomorrow · $time"
-            else -> "${Format.shortDate(m.kickoff)} · $time · in $days days"
+            days <= 0L -> "Today"
+            days == 1L -> "Tomorrow · ${Format.shortDate(m.kickoff)}"
+            else -> "${Format.shortDate(m.kickoff)} · in $days days"
         }
     }
 
@@ -274,9 +276,18 @@ fun NextMatchCard(core: ClubCore, m: Match, modifier: Modifier = Modifier, bridg
         if (bridging && last != null) {
             val showLast = core.focus.state == ClubState.Quiet ||
                 Duration.between(ClubLogic.ftAt(last), core.now) < Duration.ofHours(72)
-            ClubCopy.last(last, core.club.id)?.takeIf { showLast }?.let {
+            val r = last.resultFor(core.club.id)
+            if (showLast && r != null) {
                 Spacer(Modifier.height(12.dp))
-                BridgeLine(it, tag = "match-row") { nav.openMatch(last.id, from = FROM_FOCUS) }
+                val words = "${last.home.club.shortName} ${ClubCopy.score(last)} ${last.away.club.shortName}"
+                BridgeLine(
+                    words, tag = "match-row",
+                    lead = {
+                        Text("Last", style = PlTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                        com.plbox.app.ui.components.FormPills(listOf(r), size = 16.dp)
+                    },
+                    description = ClubCopy.last(last, core.club.id),
+                ) { nav.openMatch(last.id, from = FROM_FOCUS) }
             }
         }
     }
@@ -322,12 +333,29 @@ fun MuteControl(m: Match, modifier: Modifier = Modifier) {
 
 /** A bridging line (A.6) in a well, tappable. */
 @Composable
-fun BridgeLine(text: String, tag: String? = null, onClick: () -> Unit) {
+fun BridgeLine(
+    text: String,
+    tag: String? = null,
+    /** Leading content before [text] ("Last" and a 16 dp result pill), 8 dp apart. */
+    lead: (@Composable () -> Unit)? = null,
+    /** The whole line read as one (the pill is a graphic): "Last · D · Brentford 1–1 Arsenal". */
+    description: String? = null,
+    onClick: () -> Unit,
+) {
     val colors = PlTheme.colors
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.smallTile)).background(colors.well).clickable(onClick = onClick).then(if (tag != null) Modifier.testTag(tag) else Modifier).padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Radii.smallTile))
+            .background(colors.well)
+            .clickable(onClick = onClick)
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
+            .then(if (description != null) Modifier.clearAndSetSemantics { contentDescription = description } else Modifier)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        lead?.invoke()
         Text(text, style = PlTheme.typography.labelLarge, color = colors.onSurface, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         com.plbox.app.ui.components.PlIcon(com.plbox.app.ui.components.PlIcons.chevronRight, null, size = 18.dp, tint = colors.caption)
     }
@@ -423,6 +451,23 @@ private fun LiveCard(core: ClubCore, m: Match, modifier: Modifier) {
                 }
                 val reds = ClubCopy.reds(sheet, m.home.club.id) + ClubCopy.reds(sheet, m.away.club.id)
                 reds.forEach { Text(it, style = PlTheme.typography.bodySmall, color = colors.onInkVariant) }
+                // The Now line (§5.3 S4–S6 row 1), Today's own A.5 line: "Fulham lead · 21'"; at half-time
+                // "Half-time · back about 21:02".
+                core.nowLine?.let { line ->
+                    Spacer(Modifier.height(8.dp))
+                    val enter = PlTheme.motion.defaultEffectsSpec<Float>()
+                    val exit = PlTheme.motion.fastEffectsSpec<Float>()
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = line,
+                        transitionSpec = {
+                            (androidx.compose.animation.fadeIn(enter) togetherWith androidx.compose.animation.fadeOut(exit))
+                                .using(androidx.compose.animation.SizeTransform(clip = false))
+                        },
+                        label = "club-now",
+                    ) { text ->
+                        Text(text, style = PlTheme.typography.bodyMedium, color = colors.onInk, maxLines = 2)
+                    }
+                }
                 if (core.focus.state == ClubState.HalfTime) ClubCopy.offInjured(sheet, core.club.id)?.let { Text(it, style = PlTheme.typography.bodyMedium, color = colors.onInk) }
                 core.view.asItStands?.let {
                     Spacer(Modifier.height(10.dp))
@@ -536,6 +581,7 @@ private fun HighlightsTile(n: ClassedNews, m: Match) {
         n.item.image, com.plbox.app.ui.components.highlightsSubtitle(m),
         onClick = { runCatching { uri.openUri(n.item.url) } },
         onInk = true,
+        shape = RoundedCornerShape(12.dp),
     )
 }
 

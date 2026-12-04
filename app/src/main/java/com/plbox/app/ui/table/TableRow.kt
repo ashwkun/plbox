@@ -194,10 +194,7 @@ internal fun PlayingChip(m: Match, clubId: String, followed: Boolean = false) {
 }
 
 /** "0–1 22'": the score home–away plus the clock ("HT", "Stopped 67'"), the same on either club's row. */
-internal fun playingChipText(m: Match): String {
-    val clock = if (m.suspended) "Stopped ${m.stoppedAt.orEmpty()}".trim() else m.clockLabel.orEmpty()
-    return listOfNotNull(Format.score(m), clock.takeIf { it.isNotEmpty() }).joinToString(" ")
-}
+internal fun playingChipText(m: Match): String = com.plbox.app.ui.components.tableLiveText(m)
 
 /** The expanded part: figures, splits, next fixture with its bell, "Open Spurs". */
 @Composable
