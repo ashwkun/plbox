@@ -83,11 +83,16 @@ class StorySheetState internal constructor() {
     internal val stack = mutableStateListOf<StoryRequest>()
     val isOpen: Boolean get() = stack.isNotEmpty()
 
+    /** Plays a video story in-app (the shell sets it to its media overlay); true when it took the story. */
+    var player: ((Story, String?) -> Boolean)? = null
+
     /**
      * Opens [story]; a pointer to another PL story opens that story (use [opener] to also route match pointers).
      * [from]: the list's shared-element origin, so its photo flies into the reader.
      */
     fun open(story: Story, from: String? = null) {
+        // E6: a PL video with a stream plays in-app (the shell's media overlay) instead of the sheet.
+        if (player?.invoke(story, from) == true) return
         stack.clear()
         stack += request(story).let { if (it.id == story.id) it.copy(from = from) else it }
     }
@@ -197,6 +202,7 @@ fun NewsItem.toPreview(): Story = Story(
     matchIds = matchIds,
     playerIds = emptyList(),
     tags = emptyList(),
+    streamUrl = streamUrl,
 )
 
 private enum class SheetAnchor { Open, Hidden }

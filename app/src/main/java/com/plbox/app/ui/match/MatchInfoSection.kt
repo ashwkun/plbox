@@ -41,6 +41,7 @@ internal fun MatchInfoSection(model: CentreModel?, contentPadding: PaddingValues
     val colors = PlTheme.colors
     val uri = LocalUriHandler.current
     val stagger = rememberStagger()
+    val media = com.plbox.app.ui.media.LocalMatchMedia.current
     CentreList(contentPadding, rememberLazyListState()) {
         if (model == null) {
             sectionSkeleton(listOf(140, 64))
@@ -48,7 +49,9 @@ internal fun MatchInfoSection(model: CentreModel?, contentPadding: PaddingValues
         }
         val info = model.info
         if (info == null) {
-            item(key = "none") { EmptyState(R.drawable.ic_info, "No change to this match.") }
+            // S0–S8 (E5, E7): the venue, the kick-off forecast and the match info.
+            if (model.matchInfo != null) venueInfo(model, media, stagger)
+            else item(key = "none") { EmptyState(R.drawable.ic_info, "No change to this match.") }
             return@CentreList
         }
         item(key = "status") {
@@ -100,5 +103,6 @@ internal fun MatchInfoSection(model: CentreModel?, contentPadding: PaddingValues
                 )
             }
         }
+        venueLast(model, media, stagger)
     }
 }

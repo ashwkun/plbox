@@ -177,14 +177,16 @@ fun PlayMedallion(size: Dp = 32.dp, modifier: Modifier = Modifier) {
 @Composable
 fun NewsRow(item: NewsItem, shape: Shape, modifier: Modifier = Modifier, label: String? = null, now: java.time.Instant = AppClock.now()) {
     val colors = PlTheme.colors
-    val open = rememberNewsOpener()
+    val open = com.plbox.app.ui.news.rememberNewsOpenerFrom()
+    // E6: a video with a stream plays in-app, expanding from this still.
+    val from = if (item.streamUrl != null) "club-news" else null
     Row(
         modifier
             .padding(horizontal = Space.screen)
             .fillMaxWidth()
             .clip(shape)
             .background(colors.card)
-            .clickable(onClickLabel = "Read") { open(item) }
+            .clickable(onClickLabel = if (from != null) "Play" else "Read") { open(item, from) }
             .heightIn(min = 72.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -204,7 +206,12 @@ fun NewsRow(item: NewsItem, shape: Shape, modifier: Modifier = Modifier, label: 
         }
         if (item.image != null) {
             Box(Modifier.width(112.dp).height(84.dp), contentAlignment = Alignment.Center) {
-                NewsImage(Images.sized(item.image, 320), Modifier.width(112.dp).height(84.dp), aspect = 4f / 3f, shape = RoundedCornerShape(Radii.thumbnail), requestWidth = 320)
+                NewsImage(
+                    if (from != null) item.image else Images.sized(item.image, 320), Modifier.width(112.dp).height(84.dp), aspect = 4f / 3f,
+                    shape = RoundedCornerShape(Radii.thumbnail),
+                    requestWidth = if (from != null) com.plbox.app.ui.media.MediaOverlayState.VIDEO_POSTER_PX else 320,
+                    sharedKey = com.plbox.app.ui.media.MediaKeys.video(item.id, from),
+                )
                 if (item.kind == NewsKind.Video) PlayMedallion(32.dp)
             }
         } else if (item.kind == NewsKind.Video) {

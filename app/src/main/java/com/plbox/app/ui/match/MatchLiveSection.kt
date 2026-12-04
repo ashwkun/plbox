@@ -66,6 +66,7 @@ internal fun MatchLiveSection(
     val state = rememberLazyListState()
     val stagger = rememberStagger()
     var allMoments by rememberSaveable { mutableStateOf(false) }
+    val media = com.plbox.app.ui.media.LocalMatchMedia.current
     CentreList(contentPadding, state) {
         if (model == null) {
             sectionSkeleton(listOf(152, 228, 160))
@@ -75,8 +76,8 @@ internal fun MatchLiveSection(
         val summary = model.summary
         when {
             live != null -> liveBlocks(model, live, stagger, allMoments, { allMoments = true }, onSection)
-            summary != null && keptLive -> afterWhistleBlocks(model, summary, state, stagger, onSection)
-            summary != null -> summaryBlocks(model, summary, stagger, allMoments, { allMoments = true }, onSection)
+            summary != null && keptLive -> afterWhistleBlocks(model, summary, state, stagger, onSection, media)
+            summary != null -> summaryBlocks(model, summary, stagger, allMoments, { allMoments = true }, onSection, media)
             else -> item(key = "none") {
                 EmptyState(R.drawable.ic_bolt, "Goals, cards and changes will appear here as they happen.")
             }
@@ -184,6 +185,7 @@ private fun LazyListScope.summaryBlocks(
     allMoments: Boolean,
     onAll: () -> Unit,
     onSection: (String) -> Unit,
+    media: com.plbox.app.ui.media.MatchMedia? = null,
 ) {
     val m = model.match
     s.banner?.let { b -> block("banner", stagger) { BannerCard(b) } }
@@ -191,6 +193,7 @@ private fun LazyListScope.summaryBlocks(
     val archived = s.layout == SummaryLayout.Archived
     if (!archived) s.whatItMeans?.let { w -> whatItMeans(model, w, stagger) }
     moments(model, s.moments, stagger, allMoments, onAll)
+    photosBlock(media, stagger)
     s.top?.let { t -> topPerformers(model, t, stagger) }
     s.momentum?.let { mb ->
         block("momentum", stagger) {
@@ -208,6 +211,7 @@ private fun LazyListScope.summaryBlocks(
         block("reading", stagger) {
             SectionHeader("Report and reaction")
             ReadingList(s.reading)
+            ReactionVideos(com.plbox.app.ui.media.LocalMatchMedia.current?.reactions.orEmpty())
         }
     }
     elsewhere(model.elsewhere)
@@ -230,6 +234,7 @@ private fun LazyListScope.afterWhistleBlocks(
     state: LazyListState,
     stagger: Stagger,
     onSection: (String) -> Unit,
+    media: com.plbox.app.ui.media.MatchMedia? = null,
 ) {
     val m = model.match
     s.highlights?.let { h ->
@@ -248,6 +253,7 @@ private fun LazyListScope.afterWhistleBlocks(
         block("momentsHead", stagger) { SectionHeader("Key events") }
         momentItems(momentRows(s.moments.asReversed()), m, model.names, model.focusClubId)
     }
+    photosBlock(media, stagger)
     s.keyStats?.let { ks ->
         block("keyStats", stagger) {
             SectionHeader("Key stats", action = "All stats", onAction = { onSection(CentreBuilder.STATS) })
@@ -260,6 +266,7 @@ private fun LazyListScope.afterWhistleBlocks(
         block("reading", stagger) {
             SectionHeader("Report and reaction")
             ReadingList(s.reading)
+            ReactionVideos(com.plbox.app.ui.media.LocalMatchMedia.current?.reactions.orEmpty())
         }
     }
     if (!s.info.isEmpty) {

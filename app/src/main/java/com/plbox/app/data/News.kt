@@ -47,6 +47,8 @@ data class StoryDto(
     val leadMedia: StoryMediaDto? = null,
     val tags: List<StoryTagDto> = emptyList(),
     val references: List<StoryRefDto> = emptyList(),
+    /** Videos: `{"mediaKindStreamingUrl": …}` (E6); any shape tolerated. */
+    val additionalInfo: kotlinx.serialization.json.JsonElement? = null,
 )
 
 @Serializable
@@ -140,6 +142,7 @@ object NewsRules {
             matchIds = refs("SDP_FOOTBALL_MATCH"),
             playerIds = refs("SDP_FOOTBALL_PLAYER"),
             tags = dto.tags.mapNotNull { it.label },
+            streamUrl = if (video) com.plbox.app.data.ext.VideoRules.streamOf(dto.additionalInfo) else null,
         )
     }
 

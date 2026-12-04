@@ -82,6 +82,7 @@ fun ClubOverviewSection(vm: ClubPageViewModel, contentPadding: PaddingValues, on
     val news = newsLoad.value
     val state = rememberLazyListState()
     val nav = com.plbox.app.ui.nav.LocalNavigator.current
+    val ground = com.plbox.app.ui.media.rememberClubGround(core?.club?.id)
     CompositionLocalProvider(LocalClubExtras provides extras, LocalClubTop provides topLoad.value) {
         LazyColumn(
             Modifier.fillMaxSize().testTag("club-overview"),
@@ -154,6 +155,11 @@ fun ClubOverviewSection(vm: ClubPageViewModel, contentPadding: PaddingValues, on
                         }
                     }
                 }
+            }
+            // E5: the club's ground, after its season blocks (absent when TheSportsDB fails).
+            ground?.let { v ->
+                item("ground-h") { SectionHeader("Ground", Modifier.animateItem()) }
+                item("ground") { com.plbox.app.ui.media.GroundCard(v, Modifier.animateItem().entrance(blocks.size + 1)) }
             }
         }
     }

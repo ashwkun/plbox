@@ -272,7 +272,11 @@ private fun GoalNowRow(l: NowLine, goal: NowGoal, match: Match, fresh: Boolean) 
     ) {
         Row(Modifier.fillMaxWidth().heightIn(min = 96.dp), verticalAlignment = Alignment.CenterVertically) {
             // The scorer's cut-out bottom-flush on the club field; the ball while he isn't named (or an own goal).
-            Box(Modifier.width(76.dp).height(96.dp), contentAlignment = Alignment.BottomCenter) {
+            // E4: the goal's photo instead, once the PL has published one.
+            val photo = com.plbox.app.ui.media.LocalMatchMedia.current?.nowGoalPhoto(goal.scorerId)
+            if (photo != null) {
+                com.plbox.app.ui.media.GoalPhotoThumb(photo, MediaFrom.NOW, Modifier.padding(end = 12.dp).width(96.dp).height(96.dp))
+            } else Box(Modifier.width(76.dp).height(96.dp), contentAlignment = Alignment.BottomCenter) {
                 if (goal.scorerId != null) {
                     PlayerCutout(goal.scorerId, CutoutSize.M, clubId = club.id, clickable = false, contentDescription = null, sharedFrom = "now-goal")
                 } else {

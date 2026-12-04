@@ -119,6 +119,7 @@ fun MatchPreviewSection(detail: MatchDetail?, contentPadding: PaddingValues) {
     val followed = followedOf(m)
     val p = remember(detail, extrasLoad.value, fplLoad.value, followed) { PreviewModel.build(detail, extrasLoad.value, fplLoad.value, followed) }
     val fplPending = fplLoad.loading && fplLoad.value == null
+    val press = com.plbox.app.ui.media.LocalMatchMedia.current?.pressConference
 
     SectionList(contentPadding) {
         var i = 0
@@ -212,10 +213,11 @@ fun MatchPreviewSection(detail: MatchDetail?, contentPadding: PaddingValues) {
                 OfficialsCard(p.officials, p.managers, Modifier.entrance(e))
             }
         }
-        // 9. Reading.
-        if (p.reading.isNotEmpty()) {
+        // 9. Reading (E6: may lead with one press conference).
+        if (p.reading.isNotEmpty() || press != null) {
             item(key = "reading-header") { SectionHeader("Reading") }
             val e = i++
+            press?.let { v -> item(key = "press-${v.id}") { PressConferenceRow(v, Modifier.entrance(e)) } }
             p.reading.forEachIndexed { k, n ->
                 item(key = "read-${n.id}") { ReadingRow(n, k, p.reading.size, Modifier.entrance(e)) }
             }
