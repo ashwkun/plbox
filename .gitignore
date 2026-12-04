@@ -13,3 +13,4 @@ build/
 .kotlin/
 /dist
 .claude/
+/shots-latest
