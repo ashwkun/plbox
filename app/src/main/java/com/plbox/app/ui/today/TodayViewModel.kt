@@ -74,6 +74,8 @@ data class TodayExtras(
     val h2h: Map<String, AllTimeH2H>,
     /** PL names of the focus clubs' squads by PL id (FPL `code`), so team news prints "van de Ven" (A.6). */
     val names: Map<String, com.plbox.app.model.PersonName> = emptyMap(),
+    /** E1/E2 by match id (content.md "Fourth update"): UK TV for S1–S3 focus cards, ratings for S7. */
+    val enrich: Map<String, com.plbox.app.data.ext.MatchExtras> = emptyMap(),
 )
 
 data class TodayState(
@@ -226,6 +228,13 @@ class TodayViewModel(private val app: PlboxApp) : FeedViewModel() {
             big?.let { m -> runCatching { mapOf(m.id to league.headToHead(m.home.club.id, m.away.club.id)) }.getOrNull() }.orEmpty()
         }
         val squads = clubs.map { id -> async { runCatching { league.names.squad(id, force) }.getOrDefault(emptyList()) } }
+        val enrich = c.focus.filter { it.phase == Phase.S1 || it.phase == Phase.S2 || it.phase == Phase.S3 || it.phase == Phase.S7 }
+            .map { it.match }.distinctBy { it.id }.map { m ->
+                async {
+                    val d = c.details[m.id]
+                    m.id to com.plbox.app.data.ext.MatchEnrich.load(app.http, m, d?.homeLineup, d?.awayLineup, force, shots = false)
+                }
+            }
         val news = matchNews.awaitAll().toMap()
         val awardList = awards.await()
         TodayExtras(
@@ -240,6 +249,7 @@ class TodayViewModel(private val app: PlboxApp) : FeedViewModel() {
             lastXi = lastXi.awaitAll().toMap(),
             h2h = h2h.await(),
             names = squads.awaitAll().flatten().associate { it.ref.id to it.ref.name },
+            enrich = enrich.awaitAll().toMap(),
         )
     }
 

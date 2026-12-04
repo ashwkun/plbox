@@ -284,7 +284,9 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
                 val sheet = (m.opponentOf(side).score ?: 1) == 0
                 TodayFacts.topPerformer(fix, fpl, side, sheet)
             } else null
-            val player = perf?.let { performerPlate(it, fix, ev, m) } ?: side?.let { mostGoals(ev, it) }
+            // E1: in S7 the followed side's top-rated player leads line 7 ("Top rated: Bergvall 7.5 · 365Scores").
+            val rated = if (p == Phase.S7 && club != null) e?.enrich?.get(m.id)?.ratings?.top(club == home.id) else null
+            val player = rated?.let { ratedPlate(it) } ?: perf?.let { performerPlate(it, fix, ev, m) } ?: side?.let { mostGoals(ev, it) }
             // The other panel: on the no-club hero that side's scorer with most goals, surname only (its scorer
             // line has the minutes); a followed club's card never shows the opponent's player.
             val other = side?.let { if (it == home.id) away.id else home.id }
@@ -295,7 +297,8 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
                 impact()
                 TodayFacts.banLines(ev, club, fpl, matchNo, picker.next(club), ev.filter { it.isRed }).forEach { lines += FactLine(LineKind.Ban, it) }
                 injuries(d, club)?.let { lines += FactLine(LineKind.Injury, it) }
-                if (player == null && perf != null) lines += FactLine(LineKind.Performer, "Top performer: ${perf.name} · ${perf.reason}")
+                if (rated != null && rated.plId == null) lines += FactLine(LineKind.Performer, TodayEnrich.topRatedLine(rated))
+                else if (player == null && perf != null) lines += FactLine(LineKind.Performer, "Top performer: ${perf.name} · ${perf.reason}")
             }
             if (p == Phase.S7) xg(d)?.let { lines += FactLine(LineKind.Stats, it) }
             nextLine()
@@ -317,7 +320,7 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             }
             Phase.S1 -> {
                 eyebrow = if (club != null && noMatchThisRound(club)) "No Premier League match this round" else null
-                status = TodayRules.s1When(m, now, zone)
+                status = TodayEnrich.withTv(TodayRules.s1When(m, now, zone), e?.enrich?.get(m.id))
                 detail = club?.let { "v ${TodayRules.opponent(m, it)} · ${Format.matchweek(m.matchweek)}" }
                 clubLines(includeBan = false)
                 lastMet(m, d)?.let { lines += FactLine(LineKind.Last, it) }
@@ -326,7 +329,7 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             }
             Phase.S2, Phase.S3 -> {
                 lead = Lead.Time
-                status = TodayRules.kickoffStatus(m, now) ?: TodayRules.countdown(m.kickoff, now)
+                status = TodayEnrich.withTv(TodayRules.kickoffStatus(m, now) ?: TodayRules.countdown(m.kickoff, now), e?.enrich?.get(m.id))
                 val xi = c.xi[m.id]
                 val ourXi = xi != null && (if (club == null) xi.any else xi.of(m, club))
                 if (p == Phase.S3 && ourXi) {
@@ -472,6 +475,10 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
         // Surname only on the plate: line 3 already has "Bergvall 60'" (no goal count or ball twice on one card).
         return KeyPlayer(perf.plId, surnameFor(perf.plId, perf.name, ev, m), caption = caption)
     }
+
+    /** E1: the S7 key player from ratings, captioned "Top rated · 7.5 · 365Scores" (needs his PL id for the cut-out). */
+    private fun ratedPlate(r: com.plbox.app.data.ext.PlayerRating): KeyPlayer? =
+        r.plId?.let { KeyPlayer(it, r.name, caption = TodayEnrich.topRatedCaption(r), shirt = r.shirt) }
 
     /** A side's scorer with most goals (latest on a tie), surname only; own goals don't count. */
     private fun mostGoals(ev: List<MatchEvent>, clubId: String): KeyPlayer? =

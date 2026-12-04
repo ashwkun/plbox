@@ -177,7 +177,7 @@ internal fun MatchHeader(
                 // The header ends 16 dp under the ScoreBlock (or the longest scorer list).
                 Spacer(Modifier.height(16.dp))
             }
-            InfoBand(header, stroke = homeStroke || awayStroke)
+            InfoBand(header, stroke = homeStroke || awayStroke, tv = headerTv(match, phase))
         }
         OtherMatchStrip(otherLive)
     }
@@ -662,7 +662,7 @@ private fun MutePill(match: Match, stroke: Boolean) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InfoBand(header: HeaderModel?, stroke: Boolean) {
+private fun InfoBand(header: HeaderModel?, stroke: Boolean, tv: com.plbox.app.data.ext.TvListing? = null) {
     val colors = PlTheme.colors
     val parts = header?.info.orEmpty()
     val chip = header?.chip
@@ -696,6 +696,8 @@ private fun InfoBand(header: HeaderModel?, stroke: Boolean) {
                     Text(p.text, style = PlTheme.typography.labelMedium, color = colors.onInkVariant, maxLines = 1)
                 }
             }
+            // E2: the UK channel, S1–S6 (content.md "Fourth update").
+            if (tv != null) TvInfoPart(tv)
         }
     }
 }

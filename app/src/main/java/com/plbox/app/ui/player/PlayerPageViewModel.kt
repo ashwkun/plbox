@@ -36,7 +36,12 @@ data class RankChip(val rank: Int, val text: String, val board: String)
 
 /** One "Recent matches" row: the club's result and, when LINEUPS/EVENTS answered, his part in it. */
 @Immutable
-data class RecentRow(val match: Match, val inv: Involvement?)
+data class RecentRow(
+    val match: Match,
+    val inv: Involvement?,
+    /** E1: his 365Scores rating, only when that match's payload is already cached (content.md "Fourth update"). */
+    val rating: com.plbox.app.data.ext.PlayerRating? = null,
+)
 
 @Immutable
 data class PlayerSeasonData(
@@ -132,7 +137,14 @@ class PlayerPageViewModel(private val app: PlboxApp, val playerId: String) : Fee
         val recentMatches = season.filter { it.involves(club.id) && it.isFinished && !it.abandoned && it.id != thisMatch?.match?.id }
             .sortedByDescending { it.kickoff }.take(5)
         val recent = recentMatches.map { m ->
-            async { RecentRow(m, runCatching { PlayerLogic.involvement(league.sheet(m), playerId, club.id) }.getOrNull()) }
+            async {
+                val sheet = runCatching { league.sheet(m) }.getOrNull()
+                RecentRow(
+                    m,
+                    sheet?.let { runCatching { PlayerLogic.involvement(it, playerId, club.id) }.getOrNull() },
+                    sheet?.let { com.plbox.app.data.ext.MatchEnrich.cachedRating(app.http, m, it.home, it.away, playerId) },
+                )
+            }
         }.awaitAll()
         PlayerMatchesData(focus, thisMatch, recent)
     }

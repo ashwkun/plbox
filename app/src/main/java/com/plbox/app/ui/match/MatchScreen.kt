@@ -133,6 +133,8 @@ fun MatchScreen(matchId: String, section: String?, from: String? = null) {
     val centreLoads = listOf(centre.live.state, centre.content.state, centre.tables.state).map { it.collectAsStateWithLifecycle().value.refreshing }
     val refreshing = load.refreshing || centreLoads.any { it }
 
+    // E1–E3 (ratings, UK TV, shot map) for the header and every tab; absent until loaded or when a source fails.
+    ProvideMatchExtras(app, matchId, vm.detail.state) {
     TintedToward(homeFill) {
       PageRefreshBox(refreshing = refreshing, onRefresh = { vm.refresh(); centre.refresh() }) {
         DetailScaffold(
@@ -161,6 +163,7 @@ fun MatchScreen(matchId: String, section: String?, from: String? = null) {
           }
         }
       }
+    }
     }
 }
 

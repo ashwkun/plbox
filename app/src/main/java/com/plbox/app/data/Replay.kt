@@ -77,6 +77,8 @@ class Replay(private val assets: AssetManager) : Interceptor {
             ?: recordTo?.let { File(it, "$k.json").takeIf(File::isFile)?.readText() }
         if (body != null) return answer(request, body)
         recordTo?.let { return record(chain, it, k) }
+        // An optional enrichment the scene didn't record is simply absent (404), never today's live data.
+        if (optional(k)) return answer(request, "404")
         misses += "$k ← ${request.url}"
         Log.w(TAG, "scene $s has no $k (${request.url})")
         if (!strict) return chain.proceed(request)
@@ -158,11 +160,36 @@ class Replay(private val assets: AssetManager) : Interceptor {
                 }
                 host == "resources.premierleague.com" && "/config/" in url.encodedPath ->
                     "config_" + url.pathSegments.last().removeSuffix(".json")
-                else -> null
+                else -> extKey(url)
             }
         }
 
         private const val CONTENT_PATH = "/content/premierleague/"
+
+        /**
+         * The optional match enrichments (content.md E1–E3), each under its source's prefix:
+         * - 365Scores (`webws.365scores.com`): `365_game@gameId=4741972`, `365_games@startDate=03-12-2026&endDate=03-12-2026`.
+         * - LiveScore (`prod-public-api.livescore.com`): `livescore_stage_soccer_england_premier-league_0`.
+         * - ESPN: `espn_scoreboard@dates=20261203`, `espn_plays_401878749@page=1`.
+         */
+        private fun extKey(url: HttpUrl): String? = when (url.host) {
+            "webws.365scores.com" -> {
+                val path = url.encodedPath.removePrefix("/web/").trim('/').replace('/', '_')
+                named("365_$path", listOf("gameId", "startDate", "endDate").mapNotNull { p -> url.queryParameter(p)?.let { "$p=${safe(it)}" } })
+            }
+            "prod-public-api.livescore.com" ->
+                "livescore_" + url.encodedPath.removePrefix("/v1/api/app/").trim('/').replace('/', '_')
+            "site.api.espn.com" ->
+                named("espn_" + url.pathSegments.last(), listOfNotNull(url.queryParameter("dates")?.let { "dates=${safe(it)}" }))
+            "sports.core.api.espn.com" -> {
+                val event = url.pathSegments.getOrNull(url.pathSegments.indexOf("events") + 1)
+                named("espn_${url.pathSegments.last()}_$event", listOfNotNull(url.queryParameter("page")?.let { "page=${safe(it)}" }))
+            }
+            else -> null
+        }
+
+        /** Keys of optional enrichments: unrecorded in a scene, they answer 404 (the block is absent). */
+        fun optional(key: String): Boolean = key.startsWith("365_") || key.startsWith("livescore_") || key.startsWith("espn_")
 
         private fun named(path: String, picks: List<String>) =
             if (picks.isEmpty()) path else path + "@" + picks.joinToString("&")

@@ -181,7 +181,8 @@ private fun LazyListScope.page(
                 shape = groupShape(i, group.matches.size),
                 sharedFrom = FROM_MATCHES,
                 tag = tagFor(m, view.number, live),
-                subLine = subLineFor(m, now, watched, live?.moments?.get(m.id)) ?: if (m.state == MatchState.FullTime && !m.abandoned) "FT" else null,
+                subLine = withTv(subLineFor(m, now, watched, live?.moments?.get(m.id)), m, LocalMatchesTv.current)
+                    ?: if (m.state == MatchState.FullTime && !m.abandoned) "FT" else null,
                 highlights = m.isFinished && m.id in highlights,
             )
         }

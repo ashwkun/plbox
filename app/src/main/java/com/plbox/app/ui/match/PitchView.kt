@@ -102,6 +102,8 @@ private const val TO_CENTRE = 56f
 private const val WRAP_EXTRA = 14f
 /** The solo half (last XI) keeps 20 dp under its goal line for the formation tag. */
 private const val SOLO_EXTRA = 20f
+/** E1: the rating chip's height under a token's name (16 dp chip + 2 dp gap, less the slack a line already has). */
+private const val RATING_EXTRA = 14f
 
 /** Line spacing by the number of lines: four lines spread wide, five and six closer. */
 internal fun lineStep(lines: Int): Float = when {
@@ -114,11 +116,12 @@ internal fun lineStep(lines: Int): Float = when {
  * Each line's centre from the card edge at its own goal (the goalkeeper first, 44 dp in from the goal line), spaced
  * by the line count with 14 dp more after any line whose labels wrap; and the half's height to the halfway line.
  */
-internal fun lineDepths(wrapped: List<Boolean>): Pair<List<Float>, Float> {
+internal fun lineDepths(wrapped: List<Boolean>, extra: Float = 0f): Pair<List<Float>, Float> {
     if (wrapped.isEmpty()) return emptyList<Float>() to (INSET + FROM_GOAL + TO_CENTRE)
-    val step = lineStep(wrapped.size)
+    val step = lineStep(wrapped.size) + extra
     val out = ArrayList<Float>(wrapped.size)
-    var y = INSET + FROM_GOAL
+    // The extra room also goes in front of the goalkeeper, whose chip would otherwise reach the goal line at the bottom.
+    var y = INSET + FROM_GOAL + extra
     wrapped.forEachIndexed { i, w ->
         out += y
         y += (if (i < wrapped.lastIndex) step else 0f) + if (w) WRAP_EXTRA else 0f
@@ -162,8 +165,10 @@ internal fun PitchView(
     }
     val bottomWraps = remember(bottom.lineup, labelW) { wraps(bottom) }
     val topWraps = remember(top?.lineup, labelW) { wraps(top) }
-    val (bottomDepths, bottomHalf) = remember(bottomWraps) { lineDepths(bottomWraps) }
-    val (topDepths, topHalf) = remember(topWraps) { lineDepths(topWraps) }
+    // E1: rating chips under the names take a little more room per line.
+    val rated = if (LocalMatchExtras.current.ratings != null) RATING_EXTRA else 0f
+    val (bottomDepths, bottomHalf) = remember(bottomWraps, rated) { lineDepths(bottomWraps, rated) }
+    val (topDepths, topHalf) = remember(topWraps, rated) { lineDepths(topWraps, rated) }
     val half = if (top != null) maxOf(bottomHalf, topHalf) else bottomHalf
     val height = if (top != null) half * 2 else half + SOLO_EXTRA
     OnColour {
@@ -334,6 +339,7 @@ private fun PlayerToken(
             maxLines = if (mayWrap(name)) 2 else 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (!decor.ghost) RatingChipFor(p.ref.id, Modifier.padding(top = 2.dp), onPitch = true)
     }
 }
 
@@ -491,12 +497,15 @@ internal fun PlayerListRow(p: LineupPlayer, club: Club, m: MatchCentre.Marks?, m
             // Second line: the substitution minute, then the match marks (the name keeps the full width).
             val line = listOfNotNull(m?.on?.let { "↑ $it" }, m?.off?.let { "↓ $it" }).joinToString("  ")
             val marked = m != null && (m.goals + m.ownGoals + m.assists > 0 || m.yellow || m.red || m.secondYellow || m.bonus != null)
-            if (line.isNotEmpty() || marked) {
+            // E1: the rating chip ends the second line, so it never takes width from the name.
+            val rated = LocalMatchExtras.current.ratings?.get(p.ref.id) != null
+            if (line.isNotEmpty() || marked || rated) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (line.isNotEmpty()) {
                         Text(line, style = PlTheme.typography.labelSmall, color = if (m?.on != null) colors.win else colors.loss)
                     }
                     if (marked) InlineMarks(m!!, Modifier.padding(start = if (line.isNotEmpty()) 6.dp else 0.dp))
+                    if (rated) RatingChipFor(p.ref.id, Modifier.padding(start = if (line.isNotEmpty() || marked) 6.dp else 0.dp))
                 }
             }
         }
