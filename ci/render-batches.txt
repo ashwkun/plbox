@@ -8,3 +8,4 @@ live     | today,matches,table,stats,news,search,alerts,club:3,player:223340,pla
 extra    | stats:clubs-xg,table:5,matches:20,search:sal,story:4771167                                | live                            | light | 3
 nofollow | today                                                                                     | live,pre                        | light |
 media    | video:6:4756727,photos:2645324:0,media-tiles:6 | ft | light,dark | 6 | 915
+morning  | today,table,match:2645324,news | next-morning | light | 6
