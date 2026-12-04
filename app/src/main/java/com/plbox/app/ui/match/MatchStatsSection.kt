@@ -75,6 +75,9 @@ fun MatchStatsSection(detail: MatchDetail?, contentPadding: PaddingValues) {
     }
     val colors = PlTheme.colors
     val (homeColor, awayColor) = rememberMatchColors(m)
+    // E3: the shot map goes directly after the top rows (xG, possession and the Attack group with shots).
+    val shots = LocalMatchExtras.current.shots
+    val shotsLoading = LocalMatchExtrasLoading.current
     SectionList(contentPadding) {
         when {
             stats == null && load.loading -> sectionSkeleton(listOf(176, 112, 300))
@@ -93,12 +96,14 @@ fun MatchStatsSection(detail: MatchDetail?, contentPadding: PaddingValues) {
                     }
                 }
                 var row = 0
+                val shotsAfter = stats.groups.indexOfFirst { it.title == "Attack" }.coerceAtLeast(0)
                 stats.groups.forEachIndexed { gi, g ->
                     val first = row
                     row += g.lines.size
                     item(key = "group-${g.title}") {
                         StatGroupCard(g, homeColor, awayColor, first, Modifier.padding(top = Space.cardGap).entrance(2 + gi))
                     }
+                    if (gi == shotsAfter) shotMapItem(m, shots, shotsLoading, homeColor, awayColor, 3 + gi, stats.xg?.let { it.home to it.away })
                 }
                 item(key = "end") { Spacer(Modifier.height(Space.listEnd)) }
             }

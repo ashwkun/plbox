@@ -413,6 +413,7 @@ internal fun RecentMatchRow(r: RecentRow, clubId: String, shape: Shape, modifier
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (inv != null) InvolvementGlyphs(inv, 11.dp)
+                r.rating?.rating?.let { com.plbox.app.ui.match.RatingChip(it, star = false) }
             }
         }
         Spacer(Modifier.width(8.dp))

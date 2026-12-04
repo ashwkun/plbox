@@ -375,6 +375,7 @@ private fun OfficialLineups(
                                 animatedScope = scope,
                             )
                             Legend(newIds.isNotEmpty(), bonusMap.isNotEmpty(), bonus?.final == true)
+                            RatingsCaption()
                             // A substitute shown on the pitch (no first shape) keeps his shared element there.
                             val onPitch = listOfNotNull(homePitch, awayPitch).flatMap { l -> l.starters.map { it.ref.id } }.toSet()
                             Benches(m, home, away, marks, onPitch, Modifier.padding(top = Space.cardGap))

@@ -92,6 +92,8 @@ fun MatchesScreen(matchweek: Int?) {
     val highlightsLoad by vm.highlights.state.collectAsStateWithLifecycle()
     val settings = LocalSettings.current
     val season = seasonLoad.value
+    // E2: UK TV on the unplayed rows of the current and next round.
+    val tv = rememberMatchesTv(context.app, season)
     val shellWeek = LocalShellData.current.value?.matchweek
     val reduced = rememberReducedMotion()
     val scope = rememberCoroutineScope()
@@ -229,7 +231,7 @@ fun MatchesScreen(matchweek: Int?) {
                             else kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - index) < 1f
                         }
                     }
-                    androidx.compose.runtime.CompositionLocalProvider(com.plbox.app.ui.components.LocalPageActive provides active) {
+                    androidx.compose.runtime.CompositionLocalProvider(com.plbox.app.ui.components.LocalPageActive provides active, LocalMatchesTv provides tv) {
                     RoundPageList(
                         view = view,
                         error = seasonLoad.error,

@@ -66,6 +66,8 @@ internal fun MatchLiveSection(
     val state = rememberLazyListState()
     val stagger = rememberStagger()
     var allMoments by rememberSaveable { mutableStateOf(false) }
+    // E1: Summary block 4 leads with Top rated once ratings are final (content.md "Fourth update").
+    val rated = LocalMatchExtras.current.ratings?.takeIf { it.final && it.hasTopRated() }
     CentreList(contentPadding, state) {
         if (model == null) {
             sectionSkeleton(listOf(152, 228, 160))
@@ -75,8 +77,8 @@ internal fun MatchLiveSection(
         val summary = model.summary
         when {
             live != null -> liveBlocks(model, live, stagger, allMoments, { allMoments = true }, onSection)
-            summary != null && keptLive -> afterWhistleBlocks(model, summary, state, stagger, onSection)
-            summary != null -> summaryBlocks(model, summary, stagger, allMoments, { allMoments = true }, onSection)
+            summary != null && keptLive -> afterWhistleBlocks(model, summary, state, stagger, onSection, rated)
+            summary != null -> summaryBlocks(model, summary, stagger, allMoments, { allMoments = true }, onSection, rated)
             else -> item(key = "none") {
                 EmptyState(R.drawable.ic_bolt, "Goals, cards and changes will appear here as they happen.")
             }
@@ -184,6 +186,7 @@ private fun LazyListScope.summaryBlocks(
     allMoments: Boolean,
     onAll: () -> Unit,
     onSection: (String) -> Unit,
+    rated: com.plbox.app.data.ext.Ratings? = null,
 ) {
     val m = model.match
     s.banner?.let { b -> block("banner", stagger) { BannerCard(b) } }
@@ -191,7 +194,7 @@ private fun LazyListScope.summaryBlocks(
     val archived = s.layout == SummaryLayout.Archived
     if (!archived) s.whatItMeans?.let { w -> whatItMeans(model, w, stagger) }
     moments(model, s.moments, stagger, allMoments, onAll)
-    s.top?.let { t -> topPerformers(model, t, stagger) }
+    topPerformers(model, s.top, stagger, rated)
     s.momentum?.let { mb ->
         block("momentum", stagger) {
             MomentumCard(m, mb, model.names::surname, Modifier.padding(start = Space.screen, end = Space.screen, top = Space.sectionAbove))
@@ -230,6 +233,7 @@ private fun LazyListScope.afterWhistleBlocks(
     state: LazyListState,
     stagger: Stagger,
     onSection: (String) -> Unit,
+    rated: com.plbox.app.data.ext.Ratings? = null,
 ) {
     val m = model.match
     s.highlights?.let { h ->
@@ -255,7 +259,7 @@ private fun LazyListScope.afterWhistleBlocks(
         }
     }
     elsewhere(model.elsewhere)
-    s.top?.let { t -> topPerformers(model, t, stagger) }
+    topPerformers(model, s.top, stagger, rated)
     if (s.reading.isNotEmpty()) {
         block("reading", stagger) {
             SectionHeader("Report and reaction")
@@ -289,11 +293,24 @@ private fun LazyListScope.moments(model: CentreModel, all: List<Moment>, stagger
     if (shown.size < all.size) moreRow("momentsAll", "Show all (${all.size})", onAll)
 }
 
-private fun LazyListScope.topPerformers(model: CentreModel, t: com.plbox.app.data.matchcentre.TopPerformers, stagger: Stagger) {
-    if (t.players.isEmpty()) return
+private fun LazyListScope.topPerformers(model: CentreModel, t: com.plbox.app.data.matchcentre.TopPerformers?, stagger: Stagger, rated: com.plbox.app.data.ext.Ratings?) {
+    val fpl = t?.takeIf { it.players.isNotEmpty() }
+    if (rated != null) {
+        // E1: Top rated (both sides' top-rated players), then the FPL bonus card underneath as before.
+        block("top", stagger) {
+            SectionHeader("Top rated", subtitle = rated.caption)
+            TopRatedCard(model.match, rated)
+            if (fpl != null) {
+                FplBonusLabel(fpl.provisional)
+                TopPerformersCard(fpl, model.match, model.names)
+            }
+        }
+        return
+    }
+    if (fpl == null) return
     block("top", stagger) {
-        SectionHeader("Top performers", subtitle = if (t.provisional) "FPL bonus · provisional" else "FPL bonus")
-        TopPerformersCard(t, model.match, model.names)
+        SectionHeader("Top performers", subtitle = if (fpl.provisional) "FPL bonus · provisional" else "FPL bonus")
+        TopPerformersCard(fpl, model.match, model.names)
     }
 }
 

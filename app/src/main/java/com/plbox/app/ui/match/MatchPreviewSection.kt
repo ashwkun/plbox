@@ -119,6 +119,8 @@ fun MatchPreviewSection(detail: MatchDetail?, contentPadding: PaddingValues) {
     val followed = followedOf(m)
     val p = remember(detail, extrasLoad.value, fplLoad.value, followed) { PreviewModel.build(detail, extrasLoad.value, fplLoad.value, followed) }
     val fplPending = fplLoad.loading && fplLoad.value == null
+    // E2: block 8 gains a first row "On Sky Sports Main Event · also Sky Sports Premier League".
+    val tv = LocalMatchExtras.current.tv?.takeIf { com.plbox.app.data.ext.MatchEnrich.tvShown(m) }
 
     SectionList(contentPadding) {
         var i = 0
@@ -205,11 +207,11 @@ fun MatchPreviewSection(detail: MatchDetail?, contentPadding: PaddingValues) {
             }
         }
         // 8. Officials and managers.
-        if (p.officials.isNotEmpty() || p.managers.any { it.second != null }) {
+        if (tv != null || p.officials.isNotEmpty() || p.managers.any { it.second != null }) {
             val e = i++
             item(key = "officials") {
                 SectionHeader("Officials and managers")
-                OfficialsCard(p.officials, p.managers, Modifier.entrance(e))
+                OfficialsCard(p.officials, p.managers, Modifier.entrance(e), tv)
             }
         }
         // 9. Reading.
@@ -799,9 +801,13 @@ internal fun segmentWidths(counts: List<Int>, total: Dp, min: Dp): List<Dp> {
 // ---- 8. Officials and managers ---------------------------------------------------------------------
 
 @Composable
-private fun OfficialsCard(officials: List<Official>, managers: List<Pair<Club, PersonName?>>, modifier: Modifier = Modifier) {
+private fun OfficialsCard(officials: List<Official>, managers: List<Pair<Club, PersonName?>>, modifier: Modifier = Modifier, tv: com.plbox.app.data.ext.TvListing? = null) {
     val colors = PlTheme.colors
     DetailCard(modifier) {
+        if (tv != null) {
+            TvRow(tv)
+            if (officials.isNotEmpty() || managers.any { it.second != null }) Spacer(Modifier.height(4.dp))
+        }
         if (managers.any { it.second != null }) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 managers.forEach { (club, name) ->
