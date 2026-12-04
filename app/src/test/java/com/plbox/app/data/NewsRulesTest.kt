@@ -125,4 +125,16 @@ class NewsRulesTest {
     @Test fun `undated items are skipped`() {
         assertNull(NewsRules.story(StoryDto(id = 1, title = "No date")))
     }
+
+    @Test fun `match items read as the match they are about (A7)`() {
+        assertEquals("Highlights · Spurs 1–1 Fulham", NewsPresent.cleanTitle("WATCH HIGHLIGHTS: Spurs 1-1 Fulham"))
+        assertEquals("Spurs v Fulham: Five things", NewsPresent.cleanTitle("Spurs v Fulham: Five things"))
+        assertEquals(NewsPresent.MatchKind.Highlights, NewsPresent.matchKind("WATCH HIGHLIGHTS: Spurs 1-1 Fulham", emptyList(), listOf("2645324")))
+        assertEquals(NewsPresent.MatchKind.Report, NewsPresent.matchKind("Report", emptyList(), listOf("2645324")))
+        // A round-up of three matches is about none of them.
+        assertNull(NewsPresent.matchKind("Report", listOf("Match Report"), listOf("1", "2", "3")))
+        assertNull(NewsPresent.matchKind("Report", emptyList(), emptyList()))
+        assertEquals(3, NewsPresent.words("<p>One <b>two</b></p><script>var x = 1;</script><p>three</p>"))
+        assertEquals(0, NewsPresent.words("<p> </p>"))
+    }
 }

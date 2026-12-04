@@ -92,6 +92,9 @@ fun TableRowItem(
     val followed = line.club.id in settings.followed
     val bg = if (followed) colors.followTint else colors.card
     val edge = if (followed) ClubColors.dataColor(line.club.palette, bg, colors.isDark) else null
+    // Both corner pairs animate (A28): on a reorder a row's place in its group changes while it glides, so the
+    // outer 28 dp / inner corners must morph with it rather than snap.
+    val topRadius by animateDpAsState(top, PlTheme.motion.defaultSpatialSpec(), label = "rowTopCorners")
     val bottomRadius by animateDpAsState(if (expanded) Radii.tile else bottom, PlTheme.motion.defaultSpatialSpec(), label = "rowCorners")
     val zoneColor = when (line.zone) {
         Zone.ChampionsLeague -> colors.zoneUcl
@@ -107,7 +110,7 @@ fun TableRowItem(
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottomRadius, bottomEnd = bottomRadius))
+            .clip(RoundedCornerShape(topStart = topRadius, topEnd = topRadius, bottomStart = bottomRadius, bottomEnd = bottomRadius))
             .background(bg)
             .drawBehind { edge?.let { drawRect(it, Offset.Zero, Size(3.dp.toPx(), size.height)) } },
     ) {
@@ -131,12 +134,12 @@ fun TableRowItem(
             crestClickable = true,
             nameTrailing = if (line.playing != null) ({ LiveDot(Modifier.padding(start = 6.dp), size = 6.dp) }) else null,
             under = when {
-                line.playing != null -> ({ PlayingChip(line.playing, line.club.id) })
+                line.playing != null -> ({ PlayingChip(line.playing, line.club.id, followed) })
                 split != Split.Overall -> ({
                     Text(
                         "${line.record.won}-${line.record.drawn}-${line.record.lost}",
                         style = PlTheme.typography.labelMedium,
-                        color = colors.caption,
+                        color = if (followed) colors.onSurfaceVariant else colors.caption,
                     )
                 })
                 else -> null
@@ -159,13 +162,14 @@ fun TableRowItem(
     }
 }
 
-/** "1–1 70'" from the club's side in a liveContainer chip, then "v FUL". */
+/**
+ * The live chip under a playing club's name: the score home–away (Principle 11, never from the club's side) with
+ * the clock ("0–1 22'", "1–1 HT", "1–1 Stopped 67'") in a liveContainer pill, then "v FUL" / "at TOT", which is
+ * the only orientation cue.
+ */
 @Composable
-private fun PlayingChip(m: Match, clubId: String) {
+internal fun PlayingChip(m: Match, clubId: String, followed: Boolean = false) {
     val colors = PlTheme.colors
-    val mine = m.sideOf(clubId)?.score
-    val theirs = m.opponentOf(clubId).score
-    val clock = if (m.suspended) "Stopped ${m.stoppedAt.orEmpty()}".trim() else m.clockLabel.orEmpty()
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
             Modifier
@@ -174,7 +178,7 @@ private fun PlayingChip(m: Match, clubId: String) {
                 .padding(horizontal = 8.dp, vertical = 1.dp),
         ) {
             Text(
-                listOfNotNull(Format.score(mine, theirs), clock.takeIf { it.isNotEmpty() }).joinToString(" "),
+                playingChipText(m),
                 style = PlType.score2XS,
                 color = colors.onLiveContainer,
                 maxLines = 1,
@@ -183,10 +187,16 @@ private fun PlayingChip(m: Match, clubId: String) {
         Text(
             "${if (m.isHome(clubId)) "v" else "at"} ${m.opponentOf(clubId).club.abbr}",
             style = PlTheme.typography.labelSmall,
-            color = colors.caption,
+            color = if (followed) colors.onSurfaceVariant else colors.caption,
             maxLines = 1,
         )
     }
+}
+
+/** "0–1 22'": the score home–away plus the clock ("HT", "Stopped 67'"), the same on either club's row. */
+internal fun playingChipText(m: Match): String {
+    val clock = if (m.suspended) "Stopped ${m.stoppedAt.orEmpty()}".trim() else m.clockLabel.orEmpty()
+    return listOfNotNull(Format.score(m), clock.takeIf { it.isNotEmpty() }).joinToString(" ")
 }
 
 /** The expanded part: figures, splits, next fixture with its bell, "Open Spurs". */

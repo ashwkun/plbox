@@ -683,7 +683,7 @@ private fun Chrome() = Section("Chrome", "SectionToolbar (with and without the B
         var live by remember { mutableIntStateOf(0) }
         var club by remember { mutableIntStateOf(2) }
         var bell by remember { mutableStateOf(true) }
-        SectionToolbar(Sections.forMatch(S.live), live, { live = it }, fab = { BellFab(bell, { bell = it }) })
+        SectionToolbar(Sections.forMatch(S.live), live, { live = it }, fab = { BellFab(bell, { bell = it }) }, newKeys = setOf("lineups"))
         SectionToolbar(Sections.forMatch(S.pre), 1, {}, fab = { BellFab(false, {}) })
         SectionToolbar(Sections.club, club, { club = it })
     }

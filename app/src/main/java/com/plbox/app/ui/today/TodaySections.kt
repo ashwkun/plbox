@@ -74,6 +74,9 @@ import com.plbox.app.ui.components.LowerThirdPlate
 import com.plbox.app.ui.components.NewsImage
 import com.plbox.app.ui.components.PhotoScrim
 import com.plbox.app.ui.components.entrance
+import com.plbox.app.ui.components.PodiumSpec
+import com.plbox.app.ui.components.plAnimateItem
+import com.plbox.app.ui.components.podiumRise
 import com.plbox.app.ui.components.PlIcon
 import com.plbox.app.ui.components.PlayerAvatar
 import com.plbox.app.ui.components.PlayerCutout
@@ -85,6 +88,7 @@ import com.plbox.app.ui.nav.LocalAppActions
 import com.plbox.app.ui.nav.LocalNavigator
 import com.plbox.app.ui.nav.LocalSettings
 import com.plbox.app.ui.nav.SharedKeys
+import com.plbox.app.ui.nav.sharedScoreBug
 import com.plbox.app.ui.nav.Tab
 import com.plbox.app.ui.theme.ClubColors
 import com.plbox.app.ui.theme.PlMotion
@@ -122,12 +126,9 @@ private class Counter { var n = 0; fun next() = n++ }
 @Composable
 private fun LazyItemScope.itemMotion(index: Int, entrance: Boolean): Modifier {
     val reduced = rememberReducedMotion()
-    val base = if (reduced) Modifier else Modifier.animateItem(
-        fadeInSpec = PlTheme.motion.defaultEffectsSpec(),
-        placementSpec = PlTheme.motion.defaultSpatialSpec(),
-        fadeOutSpec = PlTheme.motion.fastEffectsSpec(),
-    )
-    // The app's one entrance (components/Entrance.kt): 16 dp rise, 32 ms steps, 8 at most (≤ 600 ms in all).
+    val base = if (reduced) Modifier else plAnimateItem()
+    // The app's one entrance clock (components/Entrance.kt, A13): 16 dp rise on fastSpatial, fade on defaultEffects,
+    // 32 ms per item, 6 steps at most, so the first screen is complete about 350 ms after it starts.
     return base.entrance(index, play = entrance)
 }
 
@@ -274,14 +275,25 @@ private fun LiveHeader(live: Int, more: Int, modifier: Modifier) {
     ) {
         Text("Live now", style = PlTheme.typography.titleLarge, color = colors.onSurface, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.width(10.dp))
-        if (live > 0) {
+        // The live-count pill enters and leaves like a status chip (A15: fade + scale-in 0.85 over a fast fade-out)
+        // and its count rolls, so KO and FT never hard-swap the header.
+        val shown = remember { androidx.compose.animation.core.MutableTransitionState(live > 0) }
+        shown.targetState = live > 0
+        var last by remember { androidx.compose.runtime.mutableIntStateOf(live) }
+        if (live > 0) last = live
+        androidx.compose.animation.AnimatedVisibility(
+            shown,
+            enter = androidx.compose.animation.fadeIn(PlTheme.motion.defaultEffectsSpec()) +
+                androidx.compose.animation.scaleIn(PlTheme.motion.fastSpatialSpec(), initialScale = 0.85f),
+            exit = androidx.compose.animation.fadeOut(PlTheme.motion.fastEffectsSpec()),
+        ) {
             Row(
                 Modifier.clip(CircleShape).background(colors.liveContainer).padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LiveDot(size = 6.dp)
                 Spacer(Modifier.width(6.dp))
-                Text("$live", style = PlType.scoreXS, color = colors.live)
+                com.plbox.app.ui.components.RollingNumber(last, PlType.scoreXS, color = colors.live)
             }
         }
         Spacer(Modifier.weight(1f))
@@ -431,10 +443,13 @@ private fun DayHeader(label: String, modifier: Modifier, first: Boolean) {
 }
 
 /**
- * A result row (content.md §3.2 D, A4): per side crest 24, short name, score right-aligned in one column, and one
- * scorer line under it (bodySmall onSurfaceVariant). No per-row "FT" (the section is results); "Abandoned" after
- * the score when it applies. Every row reserves a 32 dp trailing slot so scores line up; it holds a 32 dp well
- * circle with a 20 dp play arrow when highlights exist. A followed club's row is tinted with a 3 dp edge bar.
+ * A result row (content.md §3.2 D, A4, A10): per side a 22 dp row (crest 22, short name in bodyLarge) and directly
+ * under it one scorer line (bodySmall, 16 sp, comma-joined, overflowing as "+n", never a cut name); 4 dp between
+ * the sides, 8 dp vertical padding (two-scorer rows 84 dp, 0-0 rows 60 dp). The two scores sit in one 28 dp column,
+ * which is the shared score bug ([SharedKeys.scoreBug] FROM_RESULTS, A29), so crests and score fly together. No
+ * per-row "FT" (the section is results); "Abandoned" under the sides when it applies. Every row reserves a 32 dp
+ * trailing slot so scores line up; it holds a 32 dp well circle with a 20 dp play arrow when highlights exist. A
+ * followed club's row is tinted with a 3 dp edge bar.
  */
 @Composable
 private fun ResultRow(row: MatchRowUi, shape: androidx.compose.ui.graphics.Shape, modifier: Modifier) {
@@ -465,13 +480,22 @@ private fun ResultRow(row: MatchRowUi, shape: androidx.compose.ui.graphics.Shape
             .drawBehind { edge?.let { drawRect(it, Offset.Zero, Size(3.dp.toPx(), size.height)) } }
             .clickable(interaction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClickLabel = "Open match") { nav.openMatch(m.id, from = FROM_RESULTS) }
             .testTag("match-row")
-            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            ResultSide(m.id, true, m.home.club, hs, row.homeScorers, m.home.redCards, lost = hs < aws, followed = homeFollowed)
-            ResultSide(m.id, false, m.away.club, aws, row.awayScorers, m.away.redCards, lost = aws < hs, followed = awayFollowed)
+        val scorerH = with(androidx.compose.ui.platform.LocalDensity.current) { SCORER_LINE.toDp() }
+        // Tagged for TodayRenderTest's row-height check (A10); the row itself stays match-row.
+        Column(Modifier.weight(1f).testTag("result-sides")) {
+            ResultSide(m.id, true, m.home.club, row.homeScorers, m.home.redCards, lost = hs < aws, followed = homeFollowed, scorerH)
+            Spacer(Modifier.height(RESULT_SIDE_GAP))
+            ResultSide(m.id, false, m.away.club, row.awayScorers, m.away.redCards, lost = aws < hs, followed = awayFollowed, scorerH)
             if (m.abandoned) Text("Abandoned", style = PlTheme.typography.labelSmall, color = colors.caption)
+        }
+        // Both scores in one column, each centred on its side's name row: the one shared score bug (A29).
+        Column(Modifier.align(Alignment.Top).width(28.dp).sharedScoreBug(SharedKeys.scoreBug(m.id, FROM_RESULTS))) {
+            ResultScore(hs, lost = hs < aws)
+            Spacer(Modifier.height(RESULT_SIDE_GAP + if (row.homeScorers.isNotEmpty()) scorerH else 0.dp))
+            ResultScore(aws, lost = aws < hs)
         }
         Spacer(Modifier.width(8.dp))
         // The trailing slot is always reserved, so every row's scores sit in the same column.
@@ -496,33 +520,47 @@ private fun ResultRow(row: MatchRowUi, shape: androidx.compose.ui.graphics.Shape
     }
 }
 
+private val RESULT_ROW = 22.dp
+private val RESULT_SIDE_GAP = 4.dp
+private val SCORER_LINE = 16.sp
+
+@Composable
+private fun ResultScore(score: Int, lost: Boolean) {
+    val colors = PlTheme.colors
+    Box(Modifier.fillMaxWidth().height(RESULT_ROW), contentAlignment = Alignment.CenterEnd) {
+        Text("$score", style = PlType.scoreS, color = if (lost) colors.onSurfaceVariant else colors.onSurface, textAlign = TextAlign.End, maxLines = 1)
+    }
+}
+
 @Composable
 private fun ResultSide(
-    matchId: String, home: Boolean, club: com.plbox.app.model.Club, score: Int, scorers: String?, reds: Int, lost: Boolean, followed: Boolean,
+    matchId: String, home: Boolean, club: com.plbox.app.model.Club, scorers: List<String>, reds: Int, lost: Boolean, followed: Boolean,
+    scorerH: Dp,
 ) {
     val colors = PlTheme.colors
     Column {
-        Row(Modifier.height(24.dp), verticalAlignment = Alignment.CenterVertically) {
-            ClubCrest(club, 24.dp, clickable = false, sharedKey = SharedKeys.matchCrest(matchId, home, FROM_RESULTS))
+        Row(Modifier.height(RESULT_ROW), verticalAlignment = Alignment.CenterVertically) {
+            ClubCrest(club, RESULT_ROW, clickable = false, sharedKey = SharedKeys.matchCrest(matchId, home, FROM_RESULTS))
             Spacer(Modifier.width(10.dp))
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AutoName(
                     club.shortName, Modifier.weight(1f, fill = false),
-                    style = PlTheme.typography.titleSmall.copy(fontWeight = if (lost) FontWeight.Normal else FontWeight.Medium),
+                    style = PlTheme.typography.bodyLarge.copy(lineHeight = 20.sp, fontWeight = if (lost) FontWeight.Normal else FontWeight.Medium),
                     min = 13.sp, color = if (lost && !followed) colors.onSurfaceVariant else colors.onSurface,
                 )
                 RedCardMark(reds)
             }
-            Text(
-                "$score", style = PlType.scoreS, color = if (lost) colors.onSurfaceVariant else colors.onSurface,
-                textAlign = TextAlign.End, modifier = Modifier.width(28.dp),
-            )
         }
-        if (scorers != null) {
-            Text(
-                scorers, style = PlTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 34.dp, end = 28.dp),
-            )
+        if (scorers.isNotEmpty()) {
+            val style = PlTheme.typography.bodySmall.copy(lineHeight = SCORER_LINE)
+            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.padding(start = RESULT_ROW + 10.dp).height(scorerH).fillMaxWidth().testTag("result-scorers")) {
+                val width = constraints.maxWidth
+                val line = remember(scorers, width, style) {
+                    TodayFacts.fitEntries(scorers) { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width <= width }
+                }
+                Text(line, style = style, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -718,6 +756,7 @@ private fun LazyListScope.newsItems(s: NewsSection, cb: TodayListCallbacks, c: C
                 NewsRow(
                     news, from, groupShape(k, count),
                     itemMotion(i, cb.entrance).padding(top = if (n == 0) 0.dp else if (k == 0) Space.cardGap else Space.groupGap),
+                    matches = s.matches,
                 ) { cb.onStory(news, from) }
             }
         }
@@ -768,7 +807,9 @@ private fun NewsHero(n: NewsItem, from: String, modifier: Modifier, onClick: () 
 }
 
 @Composable
-private fun NewsRow(n: NewsItem, from: String, shape: androidx.compose.ui.graphics.Shape, modifier: Modifier, onClick: () -> Unit) {
+private fun NewsRow(
+    n: NewsItem, from: String, shape: androidx.compose.ui.graphics.Shape, modifier: Modifier, matches: Map<String, com.plbox.app.model.Match> = emptyMap(), onClick: () -> Unit,
+) {
     val colors = PlTheme.colors
     Row(
         modifier
@@ -777,7 +818,8 @@ private fun NewsRow(n: NewsItem, from: String, shape: androidx.compose.ui.graphi
             .clip(shape)
             .background(colors.card)
             .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 108.dp)
+            // Items without a photo use the compact row with a fallback tile (A7).
+            .heightIn(min = if (n.image != null) 108.dp else 88.dp)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -786,9 +828,18 @@ private fun NewsRow(n: NewsItem, from: String, shape: androidx.compose.ui.graphi
             Spacer(Modifier.height(6.dp))
             Text(meta(n), style = PlTheme.typography.labelSmall, color = colors.caption)
         }
+        if (n.image == null) {
+            com.plbox.app.ui.components.NewsArtFallback(
+                n.matchIds, n.clubIds, { id -> matches[id] }, Modifier.size(96.dp, 64.dp), aspect = 96f / 64f, shape = RoundedCornerShape(Radii.thumbnail),
+            )
+        }
         if (n.image != null) {
             Box(Modifier.width(112.dp)) {
-                NewsImage(n.image, Modifier.width(112.dp), aspect = 112f / 84f, shape = RoundedCornerShape(Radii.thumbnail), sharedKey = SharedKeys.newsPhoto(n.id, from), requestWidth = 320)
+                NewsImage(
+                    n.image, Modifier.width(112.dp), aspect = 112f / 84f, shape = RoundedCornerShape(Radii.thumbnail), sharedKey = SharedKeys.newsPhoto(n.id, from), requestWidth = 320,
+                    // Video and highlights stills carry baked-in lettering: letterbox, never crop (A7).
+                    fit = n.kind == NewsKind.Video || n.title.startsWith("Highlights"),
+                )
                 if (n.kind == NewsKind.Video) {
                     Box(Modifier.align(Alignment.Center).size(32.dp).clip(CircleShape).background(colors.ink), contentAlignment = Alignment.Center) {
                         PlIcon(R.drawable.ic_play_arrow, "Video", size = 20.dp, tint = colors.volt)
@@ -980,40 +1031,36 @@ private fun AwardCard(s: AwardSection) {
 
 // ---- G ----------------------------------------------------------------------------------------------------
 
-/** Podium (design.md 4.3): three club panels 2-1-3, bottom-aligned, rising in that order. */
+/**
+ * Podium (design.md 4.3): three club panels 2-1-3, bottom-aligned, on the Stats podium's geometry and rise
+ * ([PodiumSpec], [podiumRise]: one spec for both, A13), sharing the width out by weight.
+ */
 @Composable
 private fun Podium(top: List<Leader>) {
     if (top.isEmpty()) return
-    val order = listOfNotNull(top.getOrNull(1), top.getOrNull(0), top.getOrNull(2))
     Row(
-        Modifier.padding(horizontal = Space.screen).fillMaxWidth().height(220.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.padding(horizontal = Space.screen).fillMaxWidth().height(PodiumSpec.heights[0]),
+        horizontalArrangement = Arrangement.spacedBy(PodiumSpec.gap),
         verticalAlignment = Alignment.Bottom,
     ) {
-        order.forEachIndexed { slot, l ->
-            val first = l === top[0]
-            val h = when {
-                first -> 220.dp
-                l === top.getOrNull(1) -> 188.dp
-                else -> 176.dp
-            }
-            PodiumPanel(l, first, h, slot, Modifier.weight(1f))
+        for (place in PodiumSpec.order) {
+            val l = top.getOrNull(place) ?: continue
+            PodiumPanel(l, place, Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun PodiumPanel(l: Leader, first: Boolean, height: Dp, slot: Int, modifier: Modifier) {
+private fun PodiumPanel(l: Leader, place: Int, modifier: Modifier) {
     val nav = LocalNavigator.current
     val colors = PlTheme.colors
     val club = l.player.clubId?.let { Clubs.get(it) }
-    val reveal by rememberReveal(delayMs = slot * PlMotion.PODIUM_STAGGER_MS, key = "podium-${l.player.id}")
-    val rise = with(androidx.compose.ui.platform.LocalDensity.current) { PlMotion.PODIUM_RISE_DP.dp.toPx() }
+    val first = place == 0
     ClubPanel(
         club?.palette ?: Clubs.FALLBACK,
         modifier
-            .height(height)
-            .graphicsLayer { translationY = (1f - reveal) * rise; alpha = 0.4f + 0.6f * reveal }
+            .height(PodiumSpec.heights[place])
+            .podiumRise(place)
             .clickable(role = Role.Button, onClickLabel = "Open player") { nav.openPlayer(l.player.id, from = FROM_BOOT) }
             .testTag("player-row"),
         shape = RoundedCornerShape(Radii.groupOuter),

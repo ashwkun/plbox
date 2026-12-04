@@ -65,7 +65,6 @@ import com.plbox.app.ui.components.PlayerAvatar
 import com.plbox.app.ui.nav.LocalAppActions
 import com.plbox.app.ui.nav.LocalSettings
 import com.plbox.app.ui.theme.ClubColors
-import com.plbox.app.ui.theme.PlMotion
 import com.plbox.app.ui.theme.PlTheme
 import com.plbox.app.ui.theme.PlType
 import com.plbox.app.ui.theme.Radii
@@ -270,7 +269,8 @@ internal fun SuspendedGlyph(modifier: Modifier = Modifier, height: Dp = 12.dp) =
 @Composable
 internal fun animatedValue(target: Double): Double {
     val reduced = rememberReducedMotion()
-    val v by animateFloatAsState(target.toFloat(), if (reduced) tween(0) else tween(PlMotion.COUNT_UP_MS), label = "value")
+    // A spring, so a count that changes again mid-flight carries on from where it is (A28).
+    val v by animateFloatAsState(target.toFloat(), if (reduced) tween(0) else PlTheme.motion.slowEffectsSpec(), label = "value")
     return v.toDouble()
 }
 

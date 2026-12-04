@@ -26,6 +26,10 @@ import java.util.concurrent.ConcurrentHashMap
  * 4 Dec 2026, so renders are the same on every run. FPL, the leaderboards and news therefore read as
  * post-match in every scene.
  *
+ * A scene may name a `"base"` scene in its `scene.json` (`{"now": "2026-12-04T07:00:00Z", "base": "ft"}`): a call
+ * its own folder doesn't have is answered from the base's folder before [COMMON], so a later moment of the same
+ * payloads (`next-morning`: the `ft` payloads the morning after) needs only its clock.
+ *
  * A call neither has goes to the network, unless [strict] (render tests: it fails, and is listed in
  * [misses]) or [recordTo] is set (it is fetched and saved there, to grow the snapshot).
  * Inert unless a scene is set; the recordings only ship in debug builds.
@@ -44,6 +48,9 @@ class Replay(private val assets: AssetManager) : Interceptor {
     /** Fetch calls nobody recorded and save them into this folder (`app/src/debug/assets/replay/common`). */
     @Volatile var recordTo: File? = null
 
+    /** The scene the current one borrows its payloads from (its `scene.json` `"base"`), or null. */
+    @Volatile private var base: String? = null
+
     /** Calls the scene and [COMMON] didn't have since the scene started, as `key ← url`. */
     val misses: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -51,6 +58,7 @@ class Replay(private val assets: AssetManager) : Interceptor {
     fun play(name: String?): Boolean {
         if (name == null) {
             scene = null
+            base = null
             recordedAt = null
             AppClock.reset()
             misses.clear()
@@ -63,6 +71,7 @@ class Replay(private val assets: AssetManager) : Interceptor {
         now?.let(AppClock::pin)
         recordedAt = now
         misses.clear()
+        base = Regex("\"base\"\\s*:\\s*\"([^\"]+)\"").find(meta)?.groupValues?.get(1)?.takeIf { it != name && it != COMMON }
         scene = name
         return true
     }
@@ -73,7 +82,7 @@ class Replay(private val assets: AssetManager) : Interceptor {
         val request = chain.request()
         val s = scene ?: return chain.proceed(request)
         val k = key(request.url) ?: return chain.proceed(request)
-        val body = read("replay/$s/$k.json") ?: read("replay/$COMMON/$k.json")
+        val body = read("replay/$s/$k.json") ?: base?.let { read("replay/$it/$k.json") } ?: read("replay/$COMMON/$k.json")
             ?: recordTo?.let { File(it, "$k.json").takeIf(File::isFile)?.readText() }
         if (body != null) return answer(request, body)
         recordTo?.let { return record(chain, it, k) }

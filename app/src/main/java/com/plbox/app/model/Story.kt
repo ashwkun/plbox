@@ -36,6 +36,10 @@ data class Story(
     val tags: List<String>,
     /** A video's HLS master (`additionalInfo.mediaKindStreamingUrl`): it plays in-app (content.md E6). */
     val streamUrl: String? = null,
+    /** CONTENT `lastModified`: a match report is created days early and filled after full time (A7). */
+    val updated: Instant? = null,
+    /** Words in the reader-visible body (0 when there is none). */
+    val bodyWords: Int = 0,
 ) {
     val hasBody: Boolean get() = !body.isNullOrBlank()
 
@@ -43,9 +47,17 @@ data class Story(
     val linkHost: String?
         get() = hotlink?.let { runCatching { java.net.URI(it).host }.getOrNull() }?.removePrefix("www.")
 
-    /** Whole minutes to read, from [durationSeconds], for articles only. */
+    /**
+     * Whole minutes to read, for articles only: from [durationSeconds], or from the body at 200 words a minute when
+     * that is longer (A7: a report's duration is set while it is still an empty shell).
+     */
     val readMinutes: Int?
-        get() = if (kind == StoryKind.Article) durationSeconds?.takeIf { it >= 60 }?.let { (it + 30) / 60 } else null
+        get() {
+            if (kind != StoryKind.Article) return null
+            val stated = durationSeconds?.takeIf { it >= 60 }?.let { (it + 30) / 60 }
+            val counted = bodyWords.takeIf { it > 0 }?.let { maxOf(1, (it + 199) / 200) }
+            return listOfNotNull(stated, counted).maxOrNull()
+        }
 }
 
 /** A run of styled text inside a paragraph, list item or quote. Offsets are into [RichText.text]. */

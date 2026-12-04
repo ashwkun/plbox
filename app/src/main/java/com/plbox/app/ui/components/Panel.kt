@@ -140,11 +140,13 @@ private fun Modifier.stripes(onFill: Color): Modifier = drawBehind {
 
 /**
  * The lower-third name plate (design.md 4.1): a 34 dp plate in the scrim colour (near-black in both themes, so it
- * never reads as purple on a club panel) at 96 % with a 1 dp onInk-10 % stroke, so stripes and halos never show
- * through. The leading edge is square-ish (4 dp) and carries the [ring] bar flush and full height (4 dp wide); the
- * trailing end is a pill. A ring colour below 3:1 against the plate (navy, black, claret) is replaced by white.
- * [text] in labelLarge white (autosize 15 → 10), an optional [value] in scoreS volt and a trailing [glyph].
- * Overlap it 24–28 dp onto a cut-out's shoulders.
+ * never reads as purple on a club panel), opaque (A2: kit print, stripes and halos never show through) with a 1 dp
+ * onInk-10 % stroke. The leading edge is square-ish (4 dp) and carries the [ring] bar flush and full height (4 dp
+ * wide); the trailing end is a pill. A ring colour below 3:1 against the plate (navy, black, claret) is replaced by
+ * white. [text] in labelLarge white (autosize 15 → 11), an optional [value] in scoreS volt and a trailing [glyph],
+ * 10 dp in from the ends and 6 dp apart. Never an ellipsis: when the name and the value don't fit on one line with
+ * the name at 11 sp, the value drops to a second line under the name (the plate grows); a name that doesn't fit
+ * alone at 11 sp wraps. Overlap it 24–28 dp onto a cut-out's shoulders.
  */
 @Composable
 fun LowerThirdPlate(
@@ -158,30 +160,62 @@ fun LowerThirdPlate(
     val plate = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 17.dp, bottomEnd = 17.dp)
     val bg = colors.scrim
     val bar = if (com.plbox.app.ui.theme.ClubColors.contrast(ring, bg) < 3.0) Color.White else ring
-    Row(
+    val nameStyle = PlTheme.typography.labelLarge
+    val valueStyle = PlType.scoreS
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier
-            .height(34.dp)
+            .heightIn(min = 34.dp)
             .clip(plate)
-            .background(bg.copy(alpha = 0.96f))
+            .background(bg)
             .border(1.dp, colors.onInk.copy(alpha = 0.10f), plate)
             .drawBehind {
                 drawRect(bar, topLeft = Offset.Zero, size = Size(4.dp.toPx(), size.height))
             }
-            .padding(start = 12.dp, end = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = PLATE_PAD),
+        contentAlignment = Alignment.CenterStart,
     ) {
-        AutoName(
-            text,
-            modifier = Modifier.weight(1f, fill = false),
-            style = PlTheme.typography.labelLarge,
-            min = 10.sp,
-            color = Color.White,
-        )
-        if (value != null) Text(value, style = PlType.scoreS, color = colors.volt)
-        if (glyph != null) glyph()
+        // Does the name fit beside the value (and glyph) at the 11 sp floor? Measured once per text and width.
+        val avail = constraints.maxWidth
+        val gap = with(androidx.compose.ui.platform.LocalDensity.current) { PLATE_GAP.roundToPx() }
+        val glyphW = if (glyph != null) with(androidx.compose.ui.platform.LocalDensity.current) { (PLATE_GLYPH + PLATE_GAP).roundToPx() } else 0
+        val nameMin = androidx.compose.runtime.remember(text, nameStyle) {
+            measurer.measure(text, nameStyle.copy(fontSize = PLATE_MIN), maxLines = 1, softWrap = false).size.width
+        }
+        val valueW = androidx.compose.runtime.remember(value, valueStyle) {
+            value?.let { measurer.measure(it, valueStyle, maxLines = 1, softWrap = false).size.width + gap } ?: 0
+        }
+        val oneLine = !constraints.hasBoundedWidth || nameMin + valueW + glyphW <= avail
+        val nameFits = !constraints.hasBoundedWidth || nameMin + glyphW <= avail
+        if (oneLine) {
+            Row(
+                Modifier.heightIn(min = 34.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PLATE_GAP),
+            ) {
+                AutoName(text, modifier = Modifier.weight(1f, fill = false), style = nameStyle, min = PLATE_MIN, color = Color.White)
+                if (value != null) Text(value, style = valueStyle, color = colors.volt, maxLines = 1, softWrap = false)
+                if (glyph != null) glyph()
+            }
+        } else {
+            Column(Modifier.padding(vertical = 6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PLATE_GAP)) {
+                    AutoName(
+                        text, modifier = Modifier.weight(1f, fill = false), style = nameStyle, min = PLATE_MIN, color = Color.White,
+                        maxLines = if (nameFits) 1 else 2,
+                    )
+                    if (glyph != null) glyph()
+                }
+                if (value != null) Text(value, style = valueStyle, color = colors.volt, maxLines = 1, softWrap = false)
+            }
+        }
     }
 }
+
+private val PLATE_PAD = 10.dp
+private val PLATE_GAP = 6.dp
+private val PLATE_GLYPH = 16.dp
+private val PLATE_MIN = 11.sp
 
 /**
  * ClubPanel + Arch halo + bottom-flush cut-out (design.md 4.1), with an optional top-left [label]

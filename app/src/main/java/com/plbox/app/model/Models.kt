@@ -142,6 +142,19 @@ data class MatchEvent(
     val label: String get() = minuteLabel(half, minute)
 }
 
+/**
+ * This match with its clock moved up to [minute] when it reads earlier (A5): MATCH's clock counts whole minutes
+ * elapsed, while COMMENTARY and EVENTS stamp the minute in progress, so a header could read 70' beside an event
+ * marked 71'. Only while [MatchState.Live], in [half], and not suspended; otherwise unchanged.
+ */
+fun Match.atLeastMinute(half: Half, minute: Int): Match {
+    if (state != MatchState.Live || suspended) return this
+    val current = this.half ?: if ((clockMinutes ?: 0) > 45) Half.Second else Half.First
+    if (current != half) return this
+    val clock = clockMinutes
+    return if (clock != null && clock >= minute) this else copy(clockMinutes = minute)
+}
+
 fun minuteLabel(half: Half, minute: Int): String = when {
     half == Half.First && minute > 45 -> "45+${minute - 45}'"
     half == Half.Second && minute > 90 -> "90+${minute - 90}'"

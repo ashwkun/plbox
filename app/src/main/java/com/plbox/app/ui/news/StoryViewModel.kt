@@ -39,7 +39,10 @@ class StoryViewModel(private val app: PlboxApp, private val id: Long, private va
                 if (ids.isEmpty()) emptyList()
                 else runCatching { app.league.names.resolve(ids, clubIds = story.clubIds.take(4)) }.getOrDefault(emptyMap()).let { m -> ids.mapNotNull(m::get) }
             }
-            StoryPage(story, blocks.await(), matches.await(), players.await())
+            val ms = matches.await()
+            // A match report or highlights item takes its match's title and date (A7).
+            val shown = com.plbox.app.data.NewsPresent.story(story, com.plbox.app.data.NewsPresent.matchOf(story.matchIds) { id -> ms.firstOrNull { it.id == id } })
+            StoryPage(shown, blocks.await(), ms, players.await())
         }
     }
 

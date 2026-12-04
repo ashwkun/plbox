@@ -20,3 +20,9 @@ video list are real and live in `common/` (static, or recorded after full time).
   kick-off hour has a step, and `meta.updated_at` set 20 min before the scene. The Info tab therefore reads
   "Forecast at kick-off · 10° · cloudy · wind 9 km/h": the conditions two hours after kick-off, not a
   forecast anyone published for 20:00Z.
+
+# Head-to-head (`v2_competitions_8_teams_6_headtohead_54.json`)
+
+DERIVED (A30): the scene's own `v2_matches_2645324_preview.json` `headToHead` object, copied as is. The shared
+`common/` file was recorded after full time and already counts tonight's 1-1 (19-9-11, 57-39); before kick-off the
+record is 19 Spurs wins, 8 draws, 11 Fulham wins (56-38), which is what Preview block 7 must read in S0-S3.

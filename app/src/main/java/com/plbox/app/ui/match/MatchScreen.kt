@@ -26,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.plbox.app.R
@@ -145,6 +146,8 @@ fun MatchScreen(matchId: String, section: String?, from: String? = null) {
         DetailScaffold(
             sections = sections,
             section = requested,
+            // ci/capture.sh checks for this before recording the open-match clip (A30).
+            modifier = Modifier.testTag("match-screen"),
             header = { MatchHeader(match, model, homeFill, awayFill, from, model?.otherFollowed.orEmpty(), seed) },
             compactBarFill = PlTheme.colors.ink,
             compactBar = { MatchBar(match) },

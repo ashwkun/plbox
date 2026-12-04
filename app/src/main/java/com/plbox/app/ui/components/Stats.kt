@@ -43,18 +43,18 @@ import com.plbox.app.ui.theme.PlMotion
 import com.plbox.app.ui.theme.PlTheme
 import com.plbox.app.ui.theme.PlType
 import com.plbox.app.ui.theme.rememberReducedMotion
-import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.max
 
 /**
- * A reveal progress 0 → 1 that plays once per screen visit after [delayMs] (stagger), over the theme's
+ * A reveal progress 0 → 1 that plays once per screen visit when its block's entrance starts ([order], the caller's
+ * entrance order on the one entrance clock, A13) plus [delayMs] (stagger), over the theme's
  * defaultSpatial spec, clamped to 0..1 (the spring's overshoot never overdraws a bar). It is saved, so a row
  * scrolled away and back, or a configuration change, does not replay it. 1 immediately with reduced motion.
  * Read `.value` in a draw block so the reveal never recomposes.
  */
 @Composable
-fun rememberReveal(delayMs: Int = 0, key: Any? = Unit): State<Float> {
+fun rememberReveal(delayMs: Int = 0, key: Any? = Unit, order: Int = 0): State<Float> {
     val reduced = rememberReducedMotion()
     val scale = com.plbox.app.ui.theme.motionScale()
     var done by rememberSaveable(key) { mutableStateOf(reduced) }
@@ -65,7 +65,8 @@ fun rememberReveal(delayMs: Int = 0, key: Any? = Unit): State<Float> {
     LaunchedEffect(key) {
         if (done) return@LaunchedEffect
         awaitActive(active)
-        if (delayMs > 0) delay((delayMs * scale).toLong())
+        val wait = entranceDelayMs(order, scale = scale) + (delayMs * scale).toLong()
+        if (wait > 0) frameDelay(wait)
         p.animateTo(1f, spec)
         done = true
     }
@@ -93,8 +94,8 @@ fun StatBar(fraction: Float, color: Color, modifier: Modifier = Modifier, height
 
 /**
  * StatRow (design.md 4.3): a 52 dp mirrored row — [home] value at the start, [label] centred, [away] value at
- * the end, and twin 6 dp bars growing out from the centre (∝ value ÷ the larger value). The leader's value is
- * SemiBold onSurface and its bar full strength; the other side is onSurfaceVariant with its bar at 45 %.
+ * the end, and twin bars growing out from the centre (∝ value ÷ the larger value), both in full data colour (3:1
+ * on the card). The leader's value is onSurface and its bar 6 dp; the other side is onSurfaceVariant with a 4 dp bar.
  * [index] staggers the reveal by 30 ms.
  */
 @Composable
@@ -145,22 +146,29 @@ fun StatRow(
         }
         Spacer(Modifier.height(6.dp))
         Canvas(Modifier.fillMaxWidth().height(6.dp)) {
+            // Both sides in full data colour (A9: a 45 % trailing bar fell under the 3:1 chart-mark bar); the leader
+            // reads by weight instead: its bar 6 dp, the trailing one 4 dp, both centred on one axis.
             val gap = 4.dp.toPx()
             val half = (size.width - gap) / 2f
-            val r = CornerRadius(size.height / 2)
-            drawRoundRect(colors.well, Offset.Zero, Size(half, size.height), r)
-            drawRoundRect(colors.well, Offset(half + gap, 0f), Size(half, size.height), r)
+            val thick = size.height
+            val thin = 4.dp.toPx().coerceAtMost(thick)
+            val hh = if (homeLeads || home == away) thick else thin
+            val ah = if (awayLeads || home == away) thick else thin
+            val hy = (thick - hh) / 2f
+            val ay = (thick - ah) / 2f
+            drawRoundRect(colors.well, Offset(0f, hy), Size(half, hh), CornerRadius(hh / 2))
+            drawRoundRect(colors.well, Offset(half + gap, ay), Size(half, ah), CornerRadius(ah / 2))
             if (top <= 0.0) return@Canvas
             val hw = (half * (home / top).toFloat() * reveal.value).coerceAtLeast(0f)
             val aw = (half * (away / top).toFloat() * reveal.value).coerceAtLeast(0f)
-            if (hw > 0f) drawRoundRect(if (homeLeads || home == away) homeColor else homeColor.copy(alpha = 0.45f), Offset(half - hw, 0f), Size(hw, size.height), r)
-            if (aw > 0f) drawRoundRect(if (awayLeads || home == away) awayColor else awayColor.copy(alpha = 0.45f), Offset(half + gap, 0f), Size(aw, size.height), r)
+            if (hw > 0f) drawRoundRect(homeColor, Offset(half - hw, hy), Size(hw, hh), CornerRadius(hh / 2))
+            if (aw > 0f) drawRoundRect(awayColor, Offset(half + gap, ay), Size(aw, ah), CornerRadius(ah / 2))
         }
     }
 }
 
 /**
- * A number that counts up from 0 on first reveal (500 ms, once per screen visit: saved across scrolling and
+ * A number that counts up from 0 on first reveal, with its block's entrance ([order]; once per visit: saved across scrolling and
  * configuration changes) and then animates to new values ("numbers count to new values" while live). [format]
  * renders the in-between values (e.g. `Format::xgMatch`).
  */
@@ -173,15 +181,21 @@ fun CountUpNumber(
     format: (Double) -> String = { it.toInt().toString() },
     fontWeight: FontWeight? = null,
     textAlign: TextAlign? = null,
+    /** The entrance order of the block it sits in: the count starts with that block's entrance (A13). */
+    order: Int = 0,
 ) {
     val reduced = rememberReducedMotion()
+    val scale = com.plbox.app.ui.theme.motionScale()
     var counted by rememberSaveable { mutableStateOf(reduced) }
     val shown = remember { Animatable(if (counted) value.toFloat() else 0f) }
     // MotionScheme effects spec (no overshoot: a count never passes its value); waits for its page to be in view.
     val spec = PlTheme.motion.slowEffectsSpec<Float>()
     val active = androidx.compose.runtime.rememberUpdatedState(LocalPageActive.current)
     LaunchedEffect(value) {
-        if (!counted) awaitActive(active)
+        if (!counted) {
+            awaitActive(active)
+            frameDelay(entranceDelayMs(order, scale = scale))
+        }
         if (reduced) shown.snapTo(value.toFloat()) else shown.animateTo(value.toFloat(), spec)
         counted = true
     }

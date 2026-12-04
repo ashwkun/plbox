@@ -409,7 +409,7 @@ object PlMappers {
         return NewsItem(
             id = dto.id,
             kind = if (video) NewsKind.Video else NewsKind.Article,
-            title = dto.title.trim(),
+            title = com.plbox.app.data.NewsPresent.cleanTitle(dto.title.trim()),
             summary = (dto.summary ?: dto.description)?.trim()?.takeIf { it.isNotEmpty() },
             published = published,
             image = image?.substringBefore('?'),

@@ -152,7 +152,7 @@ fun rememberNewsOpenerFrom(): (NewsItem, String?) -> Unit {
             val story = n.toPreview()
             when {
                 stories == null -> { runCatching { uri.openUri(n.url) }; Unit }
-                else -> (story.pointer() as? StoryLink.Match)?.let { nav.openMatch(it.id) } ?: stories.open(story, from)
+                else -> (story.pointer() as? StoryLink.Match)?.let { nav.openMatch(it.id, from = from) } ?: stories.open(story, from)
             }
         }
     }
@@ -165,7 +165,7 @@ fun rememberNewsOpenerFrom(): (NewsItem, String?) -> Unit {
 @Composable
 fun StorySheetState.opener(from: String? = null): (Story) -> Unit {
     val nav = LocalNavigator.current
-    return remember(this, nav, from) { { s -> (s.pointer() as? StoryLink.Match)?.let { nav.openMatch(it.id) } ?: open(s, from) } }
+    return remember(this, nav, from) { { s -> (s.pointer() as? StoryLink.Match)?.let { nav.openMatch(it.id, from = from) } ?: open(s, from) } }
 }
 
 /**

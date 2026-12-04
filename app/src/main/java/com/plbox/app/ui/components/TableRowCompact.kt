@@ -141,9 +141,11 @@ fun TableRowCompact(
                 form.isNotEmpty() -> FormPills(form, size = 16.dp, modifier = Modifier.padding(start = 0.dp))
             }
         }
-        Text("$played", style = PlType.scoreXS, color = colors.caption, textAlign = TextAlign.End, modifier = Modifier.width(TableRowDefaults.PW))
+        // The token table never puts caption on followTint (A20): P and GD read onSurfaceVariant on a followed row.
+        val figure = if (followed) colors.onSurfaceVariant else colors.caption
+        Text("$played", style = PlType.scoreXS, color = figure, textAlign = TextAlign.End, modifier = Modifier.width(TableRowDefaults.PW))
         Text(
-            Format.signed(goalDifference), style = PlType.scoreXS, color = colors.caption, textAlign = TextAlign.End,
+            Format.signed(goalDifference), style = PlType.scoreXS, color = figure, textAlign = TextAlign.End,
             modifier = Modifier.width(TableRowDefaults.GdW),
         )
         Box(Modifier.width(TableRowDefaults.PtsW), contentAlignment = Alignment.CenterEnd) {

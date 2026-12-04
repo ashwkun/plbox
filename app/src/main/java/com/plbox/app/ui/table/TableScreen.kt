@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.plbox.app.ui.components.plAnimateItem
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
@@ -282,14 +283,13 @@ fun TableScreen(after: Int?) {
                                 expanded = expanded == line.club.id,
                                 showLeader = view.split == Split.Overall && line.position == 1 && !view.preSeason,
                                 onToggle = { expanded = if (expanded == line.club.id) null else line.club.id },
-                                modifier = Modifier
-                                    .animateItem()
+                                modifier = plAnimateItem()
                                     .padding(horizontal = Space.screen)
                                     .padding(top = gapAbove(i, view.lines.size, view.split)),
                             )
                         }
                         if (view.split == Split.Overall && !view.preSeason) {
-                            item(key = "legend", contentType = "legend") { Legend(Modifier.animateItem()) }
+                            item(key = "legend", contentType = "legend") { Legend(plAnimateItem()) }
                         }
                         if (!view.preSeason && data != null) {
                             item(key = "race", contentType = "race") {
@@ -298,7 +298,7 @@ fun TableScreen(after: Int?) {
                                 val clubs = remember(data.official) { data.official.rows.map { it.club } }
                                 val defaults = remember(data.official, main) { raceDefaults(clubs, main) }
                                 val chips = remember(clubs, defaults) { raceChips(clubs, defaults) }
-                                PointsRaceCard(race, chips, defaults, Modifier.animateItem().padding(horizontal = Space.screen).padding(top = Space.xxl), marker = m?.n)
+                                PointsRaceCard(race, chips, defaults, plAnimateItem().padding(horizontal = Space.screen).padding(top = Space.xxl), marker = m?.n)
                             }
                         }
                     }

@@ -49,6 +49,8 @@ data class StoryDto(
     val references: List<StoryRefDto> = emptyList(),
     /** Videos: `{"mediaKindStreamingUrl": …}` (E6); any shape tolerated. */
     val additionalInfo: kotlinx.serialization.json.JsonElement? = null,
+    /** Epoch millis of the last edit (a report shell is filled after full time). */
+    val lastModified: Long? = null,
 )
 
 @Serializable
@@ -108,6 +110,82 @@ class ContentApi(private val client: OkHttpClient) {
 
 // ---- Mapping and rules ------------------------------------------------------------------------------------------
 
+/**
+ * How a match's own items present on every surface (A7, content.md A.3): one rule for News, Today, Club news and
+ * the Story sheet. A match report ("Report", tagged "Match Report") reads "Match report · Spurs 1–1 Fulham" and a
+ * highlights item "Highlights · Spurs 1–1 Fulham" (AlertCopy.highlightsTitle's words: home first, en dash); both
+ * are dated by their last edit when that is later (a report shell is created days early) and never before full
+ * time. Without the match, a "WATCH HIGHLIGHTS: Spurs 1-1 Fulham" title still loses its shouting.
+ */
+object NewsPresent {
+    enum class MatchKind { Report, Highlights }
+
+    private const val DASH = "\u2013"
+    private val WATCH = Regex("^WATCH\\s+HIGHLIGHTS\\s*:\\s*", RegexOption.IGNORE_CASE)
+    private val SCORE = Regex("(\\d+)\\s*-\\s*(\\d+)")
+    private val markup = Regex("(?is)<(script|style)[^>]*>.*?</\\1>|<[^>]+>")
+    private val spaces = Regex("\\s+")
+
+    /** The item's class when it belongs to one match (at most two match references), else null. */
+    fun matchKind(title: String, tags: List<String>, matchIds: List<String>): MatchKind? {
+        if (matchIds.isEmpty() || matchIds.size > 2) return null
+        fun tagged(t: String) = tags.any { it.equals(t, ignoreCase = true) }
+        return when {
+            tagged("Highlights") || tagged("label:Match highlights") || WATCH.containsMatchIn(title) || title.startsWith("Highlights ·") -> MatchKind.Highlights
+            tagged("Match Report") || title.trim().equals("Report", ignoreCase = true) -> MatchKind.Report
+            else -> null
+        }
+    }
+
+    /** "WATCH HIGHLIGHTS: Spurs 1-1 Fulham" → "Highlights · Spurs 1–1 Fulham"; other titles unchanged. */
+    fun cleanTitle(title: String): String =
+        if (!WATCH.containsMatchIn(title)) title
+        else "Highlights · " + title.replace(WATCH, "").replace(SCORE) { "${it.groupValues[1]}$DASH${it.groupValues[2]}" }
+
+    /** "Spurs 1–1 Fulham". */
+    fun scoreLine(m: Match): String = "${m.home.club.shortName} ${m.home.score ?: 0}$DASH${m.away.score ?: 0} ${m.away.club.shortName}"
+
+    fun title(kind: MatchKind, m: Match): String = when (kind) {
+        MatchKind.Report -> "Match report · ${scoreLine(m)}"
+        MatchKind.Highlights -> "Highlights · ${scoreLine(m)}"
+    }
+
+    /** The date to show: the last edit when later, and never before full time ([ft], else kick-off + 115 min). */
+    fun published(published: Instant, updated: Instant?, m: Match, ft: Instant?): Instant {
+        val edited = updated?.takeIf { it.isAfter(published) } ?: published
+        return maxOf(edited, ft ?: m.kickoff.plus(Duration.ofMinutes(115)))
+    }
+
+    /** The one match an item is about, from [matches] (at most two references). */
+    fun matchOf(matchIds: List<String>, matches: (String) -> Match?): Match? =
+        matchIds.takeIf { it.size in 1..2 }?.firstNotNullOfOrNull(matches)
+
+    /** [s] as its match presents it (finished matches only); unchanged otherwise. */
+    fun story(s: Story, m: Match?, ft: Instant? = null): Story {
+        if (m == null || !m.isFinished || m.id !in s.matchIds) return s
+        val kind = matchKind(s.title, s.tags, s.matchIds) ?: return s
+        return s.copy(title = title(kind, m), published = published(s.published, s.updated, m, ft))
+    }
+
+    fun story(s: Story, matches: Map<String, Match>?): Story =
+        if (matches == null) s else story(s, matchOf(s.matchIds) { matches[it] })
+
+    /** A Today item as its match presents it (A7): the same rule as [story]. */
+    fun item(t: TaggedItem, m: Match?, ft: Instant?): com.plbox.app.model.NewsItem {
+        if (m == null || !m.isFinished || m.id !in t.item.matchIds) return t.item
+        val kind = matchKind(t.item.title, t.tags, t.item.matchIds) ?: return t.item
+        // A report is shown only once it has text (A.3); a shell keeps its own title and is never listed.
+        if (kind == MatchKind.Report && !t.hasBody && t.item.summary == null) return t.item
+        return t.item.copy(title = title(kind, m), published = published(t.item.published, t.updated, m, ft))
+    }
+
+    /** Reader-visible words in a body (scripts and styles dropped). */
+    fun words(body: String): Int {
+        val text = body.replace(markup, " ").replace(spaces, " ").trim()
+        return if (text.isEmpty()) 0 else text.split(' ').size
+    }
+}
+
 object NewsRules {
 
     private const val WEB = "https://www.premierleague.com/en"
@@ -128,7 +206,7 @@ object NewsRules {
         return Story(
             id = dto.id,
             kind = kind,
-            title = (dto.title ?: "").replace(Regex("\\s+"), " ").trim(),
+            title = NewsPresent.cleanTitle((dto.title ?: "").replace(Regex("\\s+"), " ").trim()),
             summary = (dto.summary ?: dto.description ?: dto.subtitle)?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() },
             published = published,
             image = image,
@@ -143,6 +221,8 @@ object NewsRules {
             playerIds = refs("SDP_FOOTBALL_PLAYER"),
             tags = dto.tags.mapNotNull { it.label },
             streamUrl = if (video) com.plbox.app.data.ext.VideoRules.streamOf(dto.additionalInfo) else null,
+            updated = dto.lastModified?.let(Instant::ofEpochMilli),
+            bodyWords = body?.let(NewsPresent::words) ?: 0,
         )
     }
 

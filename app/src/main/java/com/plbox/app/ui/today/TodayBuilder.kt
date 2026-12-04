@@ -9,6 +9,7 @@ import com.plbox.app.model.MatchState
 import com.plbox.app.model.Result
 import com.plbox.app.model.StandingRow
 import com.plbox.app.model.Table
+import com.plbox.app.model.atLeastMinute
 import com.plbox.app.ui.Format
 import com.plbox.app.ui.today.TodayRules.Sec
 import com.plbox.app.data.TableModes
@@ -89,7 +90,15 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
         val past = { t: com.plbox.app.data.TaggedItem -> !t.item.published.isAfter(now.plusSeconds(300)) }
         x.copy(clubNews = x.clubNews.filter(past), matchNews = x.matchNews.mapValues { it.value.filter(past) }, highlights = x.highlights.filterValues(past))
     }
-    private val all = c.all
+    /**
+     * A5: each live focus match with its clock moved up to the newest minute of the current half the card already
+     * shows (the Now line, scorers and cards, key events): MATCH's clock lags COMMENTARY and EVENTS by up to a
+     * minute, and the header must never read earlier than an event under it (Principle 9). The same objects go
+     * into [all], so the strip's chip and the A/T live chips read one minute. HT and FT are untouched.
+     */
+    private val clocked: Map<String, Match> =
+        c.focus.map { it.match }.filter { it.state == MatchState.Live }.associate { it.id to clocked(it) }
+    private val all = c.all.map { clocked[it.id] ?: it }
     private val rows = c.table?.rows.orEmpty()
     private val settings = c.settings
     private val followed = settings.followed
@@ -108,7 +117,7 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
     private fun london(m: Match) = Format.date(m.kickoff, LONDON)
 
     fun build(updatedAt: Instant?): TodayUi {
-        val focus = c.focus
+        val focus = c.focus.map { f -> clocked[f.match.id]?.let { f.copy(match = it) } ?: f }
         val full = focus.filter { noFollow || it.clubId == main || it.phase.matchDay }
         val fIds = full.map { it.match.id }.toSet()
         val live = liveRows(fIds, focus.filter { it !in full }.map { it.match.id }.toSet())
@@ -179,8 +188,25 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
 
     private fun events(m: Match): List<MatchEvent> = (c.details[m.id]?.events ?: c.events[m.id]).orEmpty()
 
+    /** [m] moved up to the newest minute of its current half among its events and its Now line's entry (A5). */
+    private fun clocked(m: Match): Match {
+        val half = TodayRules.half(m)
+        val ev = events(m)
+        val com = (c.commentary[m.id] ?: c.details[m.id]?.commentary).orEmpty()
+        val entry = TodayFacts.nowEntry(m, ev, com, c.periods[m.id].orEmpty(), now, TodayRules.lateAndClose(m))
+        val newest = listOfNotNull(
+            ev.filter { it.half == half }.maxOfOrNull { it.minute },
+            entry?.let { TodayFacts.minuteOf(it.time) }?.takeIf { it.first == half }?.second,
+        ).maxOrNull() ?: return m
+        return m.atLeastMinute(half, newest)
+    }
+
     private fun scorerLine(m: Match, clubId: String, ev: List<MatchEvent>): String? =
         (listOfNotNull(TodayFacts.scorers(ev, clubId)) + TodayFacts.reds(ev, clubId)).joinToString(" · ").ifEmpty { null }
+
+    /** A results row's scorer entries, then its reds, for the row to fit as "+n" (A10). */
+    private fun scorerEntries(clubId: String, ev: List<MatchEvent>): List<String> =
+        TodayFacts.scorerEntries(ev, clubId) + TodayFacts.reds(ev, clubId)
 
     /** The club's top scorer for the key-player zone (pre-match), hidden while he has 0 goals. */
     private fun topScorer(clubId: String): KeyPlayer? {
@@ -193,6 +219,33 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             else -> null
         }
         return KeyPlayer(l.player.id, l.player.name.brief, l.value.toInt().toString(), Glyph.Ball, caption, l.player.shirt)
+    }
+
+    /**
+     * S1/S2 key-player line (§3.4, A2): "Top scorer · Maddison · 3 goals", plus " · doubtful 75%" or " · out" when
+     * FPL flags him, with his face. Hidden while his total is 0.
+     */
+    private fun keyPlayerLine(clubId: String): FactLine? {
+        val l = e?.scorers?.byClub?.get(clubId)?.takeIf { it.value > 0 } ?: return null
+        val n = l.value.toInt()
+        val fpl = e.fpl?.byPl?.get(l.player.id)
+        val mark = when (fpl?.status) {
+            "i", "s", "n" -> " · out"
+            "d" -> fpl.chance?.let { " · doubtful $it%" } ?: " · doubtful"
+            else -> ""
+        }
+        val name = l.player.name.surname
+        val text = "Top scorer · $name · $n goal${if (n == 1) "" else "s"}$mark"
+        return FactLine(LineKind.KeyPlayer, text, faces = listOf(Face(l.player.id, clubId, l.player.shirt, text)))
+    }
+
+    /** The no-club pre-match hero's key players (A2): "Top scorers · Schade 4 · Haaland 11", home first; hidden at 0. */
+    private fun keyPlayersLine(m: Match): FactLine? {
+        val ls = listOf(m.home.club.id, m.away.club.id).mapNotNull { id -> e?.scorers?.byClub?.get(id)?.takeIf { it.value > 0 }?.let { id to it } }
+        if (ls.isEmpty()) return null
+        val faces = ls.map { (id, l) -> Face(l.player.id, id, l.player.shirt, "${l.player.name.surname} ${l.value.toInt()}") }
+        val label = if (faces.size == 1) "Top scorer" else "Top scorers"
+        return FactLine(LineKind.KeyPlayer, (listOf(label) + faces.map { it.label }).joinToString(" · "), faces = faces)
     }
 
     private fun latestScorer(ev: List<MatchEvent>, clubId: String): KeyPlayer? =
@@ -238,19 +291,26 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
         val fpl = e?.fpl
         val matchNo = club?.let { id -> all.count { it.involves(id) && !it.kickoff.isAfter(m.kickoff) } } ?: 0
 
+        // S1: team news, the key player, the ban line. S2: ours, theirs, then the key player (before Stakes). The
+        // no-club hero has no team news: its "Top scorers" line sits after the kick-off and ground lines (A2).
         fun clubLines(includeBan: Boolean) {
-            if (club == null || us == null || them == null) return
-            if (fpl != null) {
-                val names = e?.names.orEmpty()
-                val ours = TodayFacts.teamNews(fpl, club, matchNo)
+            if (club == null) {
+                if (p.preMatch) keyPlayersLine(m)?.let { lines += it }
+                return
+            }
+            if (us == null || them == null) return
+            val names = e?.names.orEmpty()
+            val ours = fpl?.let { TodayFacts.teamNews(it, club, matchNo) }
+            if (fpl != null && ours != null) {
                 lines += FactLine(LineKind.TeamNews, (if (p == Phase.S2 || p == Phase.S3) "${us.shortName} · " else "") + TodayFacts.teamNewsLine(ours, ban = includeBan, names = names))
                 if (p == Phase.S2 || p == Phase.S3) {
                     val theirs = TodayFacts.teamNews(fpl, them.id, matchNo)
                     val line = TodayFacts.teamNewsLine(theirs, ban = false, outAndSuspendedOnly = true, names = names)
                     lines += FactLine(LineKind.TheirNews, "${them.shortName} · $line")
                 }
-                if (p == Phase.S1) TodayFacts.banWarnings(ours, names).forEach { lines += FactLine(LineKind.Ban, it) }
             }
+            if (p == Phase.S1 || p == Phase.S2) keyPlayerLine(club)?.let { lines += it }
+            if (p == Phase.S1 && ours != null) TodayFacts.banWarnings(ours, names).forEach { lines += FactLine(LineKind.Ban, it) }
         }
         fun stakes() {
             if (club == null || seasonStart) return
@@ -293,19 +353,25 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             val otherPlayer = if (club == null) other?.let { mostGoals(ev, it) } else null
             hPlayer = if (side == home.id) player else otherPlayer
             aPlayer = if (side == away.id) player else otherPlayer
+            // §3.4 S7 line 7 (A4): "Top performer · 1 goal · FPL bonus 1 (provisional)", after TableImpact, the ban
+            // and Off injured lines, before xG; the name only when the plate above doesn't carry it. E1's rated path
+            // is unchanged: its plate keeps "Top rated · 7.5 · 365Scores", and the FPL line still shows below it,
+            // unless E1 itself takes line 7 (a rated player without a PL id).
+            val perfLine = if (perf != null) FactLine(LineKind.Performer, performerLine(perf, fix, named = player?.id != perf.plId)) else null
             if (club != null) {
                 impact()
                 TodayFacts.banLines(ev, club, fpl, matchNo, picker.next(club), ev.filter { it.isRed }).forEach { lines += FactLine(LineKind.Ban, it) }
                 injuries(d, club)?.let { lines += FactLine(LineKind.Injury, it) }
                 if (rated != null && rated.plId == null) lines += FactLine(LineKind.Performer, TodayEnrich.topRatedLine(rated))
-                else if (player == null && perf != null) lines += FactLine(LineKind.Performer, "Top performer: ${perf.name} · ${perf.reason}")
-            }
+                else perfLine?.let { lines += it }
+            } else perfLine?.let { lines += it }
             if (p == Phase.S7) xg(d)?.let { lines += FactLine(LineKind.Stats, it) }
             nextLine()
         }
 
         when (p) {
             Phase.S0 -> {
+                if (club == null) keyPlayersLine(m)?.let { lines += it }
                 eyebrow = when {
                     TodayRules.breakUntil(all, londonToday) != null -> "International break"
                     club != null && noMatchThisRound(club) -> "No Premier League match this round"
@@ -323,7 +389,7 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
                 status = TodayEnrich.withTv(TodayRules.s1When(m, now, zone), e?.enrich?.get(m.id))
                 detail = club?.let { "v ${TodayRules.opponent(m, it)} · ${Format.matchweek(m.matchweek)}" }
                 clubLines(includeBan = false)
-                lastMet(m, d)?.let { lines += FactLine(LineKind.Last, it) }
+                lastMet(m, d)?.let { lines += FactLine(LineKind.LastMet, it) }
                 if (club != null) picker.last(club)?.takeIf { Duration.between(it.kickoff, now) < Duration.ofHours(72) }
                     ?.let { last -> TodayRules.lastShort(last, club)?.let { lines += FactLine(LineKind.Last, it) } }
             }
@@ -340,7 +406,8 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
                     val sides = if (club == null) listOfNotNull(hx, ax) else listOfNotNull(d?.lineupOf(club))
                     sides.forEach { x ->
                         val name = Clubs.get(x.clubId).shortName
-                        val ch = TodayFacts.xiChanges(x, e?.lastXi?.get(x.clubId), fpl)
+                        val top = e?.scorers?.byClub?.get(x.clubId)?.player?.id
+                        val ch = TodayFacts.xiChanges(x, e?.lastXi?.get(x.clubId), fpl, headline = setOfNotNull(top))
                         val head = "$name XI" + (ch.count?.let { n -> " · $n change" + if (n == 1) "" else "s" } ?: "")
                         lines += FactLine(LineKind.Xi, head, strong = true)
                         lines += FactLine(LineKind.Xi, TodayFacts.xiText(x), emphasis = ch.ins)
@@ -436,9 +503,14 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             Phase.NotPlayed -> status = "Not played · awaiting update"
         }
 
-        // S1 and S2 (and S3 before our XI): compact panels without pills; both forms are the card's last line.
+        // S1–S3 compact panels and the no-club pre-match hero: no cut-out (the panels are only as tall as their
+        // text); the key player is a fact line with his face instead (A2).
+        if (p == Phase.S1 || p == Phase.S2 || p == Phase.S3 || (club == null && p.preMatch)) { hPlayer = null; aPlayer = null }
+        // S1 and S2 (and S3 before our XI): compact panels without pills; the two form rows are one line — directly
+        // after the panels in S1 (line 3, A18), the card's last line in S2/S3 (line 6).
         if ((p == Phase.S1 || p == Phase.S2 || p == Phase.S3) && (hForm.isNotEmpty() || aForm.isNotEmpty())) {
-            lines += FactLine(LineKind.Form, "Form", forms = hForm to aForm)
+            val form = FactLine(LineKind.Form, "Form", forms = hForm to aForm)
+            if (p == Phase.S1) lines.add(0, form) else lines += form
             hForm = emptyList(); aForm = emptyList()
         }
         val stripText = when {
@@ -463,17 +535,22 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
         )
     }
 
-    /** S7/S8 key player (content.md §3.4 line 7): goals on the plate with the ball glyph; the rest in the caption. */
-    private fun performerPlate(perf: TodayFacts.Performer, fix: com.plbox.app.data.FplFixture?, ev: List<MatchEvent>, m: Match): KeyPlayer {
-        val goals = fix?.goals?.entries?.firstOrNull { e?.fpl?.byFpl?.get(it.key)?.plId == perf.plId }?.value ?: 0
-        val caption = buildString {
-            append("Top performer")
-            if (goals == 0) append(" · ").append(perf.reason)
-            perf.bonus?.takeIf { it > 0 }?.let { append(" · FPL bonus ").append(it) }
-            if (fix?.finished != true) append(" (provisional)")
-        }
-        // Surname only on the plate: line 3 already has "Bergvall 60'" (no goal count or ball twice on one card).
-        return KeyPlayer(perf.plId, surnameFor(perf.plId, perf.name, ev, m), caption = caption)
+    /**
+     * S7/S8 key player (content.md §3.4): his surname on the plate, nothing else — line 3 already has "Bergvall 60'"
+     * and the reason is line 7 ([performerLine]), so the panel carries no caption (A4).
+     */
+    private fun performerPlate(perf: TodayFacts.Performer, fix: com.plbox.app.data.FplFixture?, ev: List<MatchEvent>, m: Match): KeyPlayer =
+        KeyPlayer(perf.plId, surnameFor(perf.plId, perf.name, ev, m))
+
+    /**
+     * Line 7 (A4), in ClubCopy.topPerformer's order and words (A.6): "Top performer · 1 goal · FPL bonus 1
+     * (provisional)" — the reason even when it is goals; the name ("Top performer: Bergvall · …") only when
+     * [named] (no plate above carries it).
+     */
+    private fun performerLine(perf: TodayFacts.Performer, fix: com.plbox.app.data.FplFixture?, named: Boolean): String {
+        val bonus = perf.bonus?.takeIf { it > 0 }?.let { "FPL bonus $it" + if (fix?.finished != true) " (provisional)" else "" }
+        val head = if (named) "Top performer: ${perf.name}" else "Top performer"
+        return listOfNotNull(head, perf.reason.takeIf { it.isNotBlank() }, bonus).joinToString(" · ")
     }
 
     /** E1: the S7 key player from ratings, captioned "Top rated · 7.5 · 365Scores" (needs his PL id for the cut-out). */
@@ -765,7 +842,7 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             DayGroup(date, dayLabel(date, ms), sorted.map { m ->
                 val ev = events(m)
                 MatchRowUi(
-                    m, homeScorers = scorerLine(m, m.home.club.id, ev), awayScorers = scorerLine(m, m.away.club.id, ev),
+                    m, homeScorers = scorerEntries(m.home.club.id, ev), awayScorers = scorerEntries(m.away.club.id, ev),
                     highlights = e?.highlights?.get(m.id)?.let { it.link ?: it.item.url }, belled = m.id in settings.belled,
                     tag = if (!noFollow && affectsYou(m)) "Affects you" else null,
                 )
@@ -885,21 +962,14 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             Phase.Postponed, Phase.Abandoned -> listOf(TodayFacts.Kind.Postponement) to 3
             else -> emptyList<TodayFacts.Kind>() to 5
         }
-        val list = TodayFacts.clubNews(items, m, ft, lead, count).map { presented(it, m, ft) }
-        return list.takeIf { it.isNotEmpty() }?.let { NewsSection("${main?.let { Clubs.get(it).shortName } ?: "Club"} news", it, more = true, key = "N") }
+        val list = TodayFacts.clubNews(items, m, ft, lead, count).map { com.plbox.app.data.NewsPresent.item(it, m, ft) }
+        return list.takeIf { it.isNotEmpty() }?.let { NewsSection("${main?.let { Clubs.get(it).shortName } ?: "Club"} news", it, more = true, key = "N", matches = matchesOf(it)) }
     }
 
     /**
      * The filled "Report" item keeps its bare title and the date its shell was made (a week before kick-off):
      * show it as "Match report · Spurs 1–1 Fulham", dated at the whistle.
      */
-    private fun presented(t: com.plbox.app.data.TaggedItem, m: Match?, ft: Instant?): com.plbox.app.model.NewsItem {
-        if (m == null || TodayFacts.classify(t, m, ft) != TodayFacts.Kind.Report || !t.item.title.trim().equals("Report", ignoreCase = true)) return t.item
-        return t.item.copy(
-            title = "Match report · ${m.home.club.shortName} ${Format.score(m).orEmpty()} ${m.away.club.shortName}",
-            published = maxOf(t.item.published, ft ?: m.kickoff.plus(Duration.ofMinutes(115))),
-        )
-    }
 
     private fun matchReading(first: Phase?, f: Focus?): NewsSection? {
         val m = f?.match ?: return null
@@ -910,8 +980,14 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             else -> return null
         }
         val ft = m.takeIf { it.isFinished }?.let(picker::ftAt)
-        val list = TodayFacts.matchReading(items, m, ft, order).map { presented(it, m, ft) }
-        return list.takeIf { it.isNotEmpty() }?.let { NewsSection(if (first == Phase.S2) "Match reading" else "Report and reaction", it, more = false, key = "M") }
+        val list = TodayFacts.matchReading(items, m, ft, order).map { com.plbox.app.data.NewsPresent.item(it, m, ft) }
+        return list.takeIf { it.isNotEmpty() }?.let { NewsSection(if (first == Phase.S2) "Match reading" else "Report and reaction", it, more = false, key = "M", matches = matchesOf(it)) }
+    }
+
+    /** The matches a news list is about (items with one or two match references), for the fallback tile (A7). */
+    private fun matchesOf(items: List<com.plbox.app.model.NewsItem>): Map<String, Match> {
+        val ids = items.filter { it.matchIds.size in 1..2 }.flatMap { it.matchIds }.toSet()
+        return all.filter { it.id in ids }.associateBy { it.id }
     }
 
     private fun squadWatch(): SquadSection? {

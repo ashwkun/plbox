@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.paddingFromBaseline
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -76,7 +78,7 @@ const val ALERTS_FROM = "alerts"
  * - **Selected** (followed): the club's field fill fades in, the crest's white Cookie9Sided plate scales in behind
  *   it, the volt Cookie4Sided check badge pops in at the top-right, the corners grow 20 → 28 (all fastSpatial), the
  *   name turns onField, and a ToggleOn haptic plays (ToggleOff when unfollowing).
- * - **Main**: a "Main" labelSmall Pill under the name.
+ * - **Main**: a 20 dp "Main" labelSmall Pill at the top-start, 8 dp in (the check badge sits top-end, 8 dp in).
  * - Pressing shrinks the tile slightly (expressive press feedback); long-press opens "Make main club" and
  *   "Open club page" (the crest flies to the Club header).
  * - Unselected in dark: #221F2A with the crest on its light Circle plate.
@@ -96,46 +98,53 @@ fun ClubTile(
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val p by animateFloatAsState(if (selected) 1f else 0f, PlTheme.motion.fastSpatialSpec(), label = "tile")
-    val fill by animateFloatAsState(if (selected) 1f else 0f, PlTheme.motion.fastEffectsSpec(), label = "tileFill")
-    val press by animateFloatAsState(if (pressed) 0.94f else 1f, PlTheme.motion.fastSpatialSpec(), label = "tilePress")
+    // Optimistic (A17): the tile flips on the tap frame; a new value from the settings flow wins again.
+    var shown by remember(selected) { mutableStateOf(selected) }
+    // States read only in layer and draw lambdas, so the morph never recomposes the tile.
+    val p = animateFloatAsState(if (shown) 1f else 0f, PlTheme.motion.fastSpatialSpec(), label = "tile")
+    val fill = animateFloatAsState(if (shown) 1f else 0f, PlTheme.motion.fastEffectsSpec(), label = "tileFill")
+    val press = animateFloatAsState(if (pressed) 0.94f else 1f, PlTheme.motion.fastSpatialSpec(), label = "tilePress")
     var menu by remember { mutableStateOf(false) }
-    val radius = Radii.tile + (Radii.card - Radii.tile) * p.coerceIn(0f, 1f)
-    val shape = RoundedCornerShape(radius)
     val field = Color(club.palette.field)
     val onField = ClubColors.onPanel(club.palette, field)
-    val text = lerp(colors.onSurface, onField, fill)
     val cookie = PlTheme.shapes.club
     val check = PlTheme.shapes.on
     val name = club.shortName
+    val dark = colors.isDark
 
     Box(
         modifier
-            .height(100.dp)
-            .graphicsLayer { scaleX = press; scaleY = press }
+            .height(TILE_H)
+            .graphicsLayer { scaleX = press.value; scaleY = press.value }
             .clearAndSetSemantics {
                 role = Role.Checkbox
-                toggleableState = ToggleableState(selected)
+                toggleableState = ToggleableState(shown)
                 contentDescription = name
                 stateDescription = when {
                     main -> "Following, main club"
-                    selected -> "Following"
+                    shown -> "Following"
                     else -> "Not following"
                 }
                 testTag = "club-tile-${club.id}"
-                onClick(if (selected) "Unfollow $name" else "Follow $name") { onToggle(); true }
+                onClick(if (shown) "Unfollow $name" else "Follow $name") { shown = !shown; onToggle(); true }
                 customActions = listOfNotNull(
                     if (!main) CustomAccessibilityAction("Make $name your main club") { onMakeMain(); true } else null,
                     CustomAccessibilityAction("Open $name club page") { onOpen(); true },
                 )
             }
-            .graphicsLayer { this.shape = shape; clip = true }
+            .graphicsLayer {
+                // Corners grow 20 → 28 with the selection, built in the layer phase.
+                shape = RoundedCornerShape(Radii.tile + (Radii.card - Radii.tile) * p.value.coerceIn(0f, 1f))
+                clip = true
+            }
             .background(colors.card)
+            .drawBehind { if (fill.value > 0f) drawRect(field, alpha = fill.value.coerceIn(0f, 1f)) }
             .combinedClickable(
                 interactionSource = interaction,
                 indication = ripple(),
                 onClick = {
-                    haptics.performHapticFeedback(if (selected) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                    haptics.performHapticFeedback(if (shown) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                    shown = !shown
                     onToggle()
                 },
                 onLongClick = {
@@ -144,90 +153,82 @@ fun ClubTile(
                 },
             ),
     ) {
-        if (fill > 0f) {
-            ClubPanel(club.palette, Modifier.fillMaxSize().graphicsLayer { alpha = fill }, shape = shape, stripes = false) { }
-        }
-        Column(
-            Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Box(Modifier.size(CREST_BOX), contentAlignment = Alignment.Center) {
-                if (colors.isDark && p < 1f) {
-                    // Dark neutral: the light Circle plate, fading out as the club plate scales in.
-                    Box(
-                        Modifier
-                            .size(CREST * CrestDefaults.CIRCLE_PLATE_SCALE)
-                            .graphicsLayer { alpha = 1f - p.coerceIn(0f, 1f) }
-                            .background(colors.crestPlate, CircleShape),
-                    )
-                }
-                if (p > 0f) {
-                    Box(
-                        Modifier
-                            .size(CREST * CrestDefaults.CLUB_PLATE_SCALE)
-                            .graphicsLayer {
-                                scaleX = p; scaleY = p
-                                this.shape = cookie
-                                clip = true
-                            }
-                            .background(Color.White),
-                    )
-                }
-                ClubCrest(
-                    club, CREST,
-                    plate = CrestPlate.None,
-                    clickable = false,
-                    sharedKey = SharedKeys.clubCrest(club.id, ALERTS_FROM),
-                    contentDescription = null,
-                    modifier = Modifier.graphicsLayer {
-                        // On the club plate the badge sits inset, clear of the cookie's scallops.
-                        val s = 1f - (1f - CrestDefaults.CLUB_PLATE_INSET) * p.coerceIn(0f, 1f)
-                        scaleX = s; scaleY = s
-                    },
+        // Fixed slots in every state (A25): crest box 56 dp at top 16, the name's baseline at 92 dp, "Main" at the
+        // top-start and the check at the top-end, both 8 dp in, so nothing moves when a tile is selected.
+        Box(Modifier.align(Alignment.TopCenter).padding(top = 16.dp).size(CREST_BOX), contentAlignment = Alignment.Center) {
+            if (dark) {
+                // Dark neutral: the light Circle plate, fading out as the club plate scales in.
+                Box(
+                    Modifier
+                        .size(CREST * CrestDefaults.CIRCLE_PLATE_SCALE)
+                        .graphicsLayer { alpha = 1f - p.value.coerceIn(0f, 1f) }
+                        .background(colors.crestPlate, CircleShape),
                 )
             }
-            Spacer(Modifier.height(4.dp))
-            AutoName(
-                name,
-                Modifier.fillMaxWidth(),
-                style = PlTheme.typography.labelMedium,
-                min = 11.sp,
-                color = text,
-                textAlign = TextAlign.Center,
-                maxLines = if (name.contains(' ')) 2 else 1,
-            )
-            AnimatedVisibility(
-                visible = main,
-                enter = fadeIn(PlTheme.motion.fastEffectsSpec()) + scaleIn(PlTheme.motion.fastSpatialSpec()),
-                exit = fadeOut(PlTheme.motion.fastEffectsSpec()) + scaleOut(PlTheme.motion.fastSpatialSpec()),
-            ) {
-                Text(
-                    "Main",
-                    style = PlTheme.typography.labelSmall,
-                    color = LightPlColors.onSurface,
-                    modifier = Modifier
-                        .padding(top = 2.dp)
-                        .background(Color.White, CircleShape)
-                        .padding(horizontal = 8.dp),
-                )
-            }
-        }
-        if (p > 0f) {
             Box(
                 Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .size(20.dp)
+                    .size(CREST * CrestDefaults.CLUB_PLATE_SCALE)
                     .graphicsLayer {
-                        scaleX = p; scaleY = p
-                        this.shape = check
+                        val v = p.value.coerceAtLeast(0f)
+                        scaleX = v; scaleY = v
+                        this.shape = cookie
                         clip = true
                     }
-                    .background(colors.volt),
-                contentAlignment = Alignment.Center,
-            ) { PlIcon(R.drawable.ic_check, null, size = 14.dp, tint = colors.onVolt) }
+                    .background(Color.White),
+            )
+            ClubCrest(
+                club, CREST,
+                plate = CrestPlate.None,
+                clickable = false,
+                sharedKey = SharedKeys.clubCrest(club.id, ALERTS_FROM),
+                contentDescription = null,
+                modifier = Modifier.graphicsLayer {
+                    // On the club plate the badge sits inset, clear of the cookie's scallops.
+                    val s = 1f - (1f - CrestDefaults.CLUB_PLATE_INSET) * p.value.coerceIn(0f, 1f)
+                    scaleX = s; scaleY = s
+                },
+            )
         }
+        AutoName(
+            name,
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp)
+                .paddingFromBaseline(top = NAME_BASELINE),
+            style = PlTheme.typography.labelMedium,
+            min = 11.sp,
+            color = if (shown) onField else colors.onSurface,
+            textAlign = TextAlign.Center,
+        )
+        AnimatedVisibility(
+            visible = main,
+            modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+            enter = fadeIn(PlTheme.motion.fastEffectsSpec()) + scaleIn(PlTheme.motion.fastSpatialSpec()),
+            exit = fadeOut(PlTheme.motion.fastEffectsSpec()) + scaleOut(PlTheme.motion.fastSpatialSpec()),
+        ) {
+            Box(
+                Modifier.height(20.dp).background(Color.White, CircleShape).padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Main", style = PlTheme.typography.labelSmall, color = LightPlColors.onSurface, maxLines = 1)
+            }
+        }
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
+                .size(20.dp)
+                .graphicsLayer {
+                    val v = p.value.coerceAtLeast(0f)
+                    scaleX = v; scaleY = v
+                    alpha = v.coerceAtMost(1f)
+                    this.shape = check
+                    clip = true
+                }
+                .background(colors.volt),
+            contentAlignment = Alignment.Center,
+        ) { PlIcon(R.drawable.ic_check, null, size = 14.dp, tint = colors.onVolt) }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (!main) {
                 DropdownMenuItem(
@@ -243,6 +244,8 @@ fun ClubTile(
     }
 }
 
+private val TILE_H = 100.dp
+private val NAME_BASELINE = 92.dp
 private val CREST = 40.dp
-/** The crest's footprint with its club plate (crest × 1.3). */
-private val CREST_BOX = 52.dp
+/** The crest slot (its club plate is crest × 1.3 = 52 dp). */
+private val CREST_BOX = 56.dp

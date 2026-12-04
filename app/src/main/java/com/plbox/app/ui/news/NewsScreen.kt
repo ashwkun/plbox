@@ -22,7 +22,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -67,6 +66,8 @@ import com.plbox.app.ui.theme.Radii
 import com.plbox.app.ui.theme.Space
 import com.plbox.app.ui.theme.groupShape
 import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.graphicsLayer
+import com.plbox.app.ui.components.plAnimateItem
 
 /**
  * The News tab (design.md 3.9, content.md 5.5), route `news`. Stories open in the Story sheet (D7), not a route.
@@ -98,7 +99,16 @@ fun NewsScreen() {
     val previous = remember(filter, pages) { if (pages > 1) vm.list(filter, pages - 1) else null }
     val current by feed.state.collectAsStateWithLifecycle()
     val before = previous?.state?.collectAsStateWithLifecycle()?.value
-    val page = current.value ?: before?.value
+    val loaded = current.value ?: before?.value
+    // A filter switch keeps the last list on screen, dimmed to 0.6, until the new one lands; then animateItem diffs
+    // it into the new list (A27). The skeleton is for the very first load only.
+    val last = remember { arrayOfNulls<NewsPage>(1) }
+    if (loaded != null) last[0] = loaded
+    val page = loaded ?: last[0]?.takeIf { !current.failed }
+    val switching = loaded == null && page != null
+    val dim by androidx.compose.animation.core.animateFloatAsState(
+        if (switching) 0.6f else 1f, PlTheme.motion.defaultEffectsSpec(), label = "newsSwitch",
+    )
     val loadingMore = pages > 1 && current.value == null && !current.failed
 
     val showYourClubs = filter == NewsFilter.Latest && followed.isNotEmpty()
@@ -116,9 +126,10 @@ fun NewsScreen() {
 
     // The entrance plays for the first content only; later refreshes and filters just animate their items.
     var firstLoad by rememberSaveable { mutableStateOf(true) }
+    val motion = com.plbox.app.ui.theme.motionScale()
     LaunchedEffect(page != null) {
         if (page != null && firstLoad) {
-            delay(900)
+            delay((ENTRANCE_WINDOW_MS * motion).toLong())
             firstLoad = false
         }
     }
@@ -174,7 +185,7 @@ fun NewsScreen() {
                         if (showYourClubs && !yours?.value.isNullOrEmpty()) {
                             item("latest-header", contentType = "header") { SectionHeader("Latest") }
                         }
-                        slotsSection(slots.orEmpty(), videos.value.orEmpty(), matches.value, firstLoad, open)
+                        slotsSection(slots.orEmpty(), videos.value.orEmpty(), matches.value, firstLoad, open, dim = { dim })
                         footer(items.size, page.exhausted, loadingMore, onMore = { pages += 1 })
                     }
                 }
@@ -186,6 +197,7 @@ fun NewsScreen() {
 
 /** Shared-element origin of News list photos (A26). */
 internal const val FROM_NEWS = "news"
+private const val ENTRANCE_WINDOW_MS = 900L
 
 /** Latest | followed clubs (crest 20 + short name) | Video, single select; the selected chip is kept in view. */
 @Composable
@@ -259,9 +271,10 @@ private fun LazyListScope.slotsSection(
     matches: Map<String, Match>?,
     play: Boolean,
     onOpen: (Story) -> Unit,
+    dim: () -> Float = { 1f },
 ) {
     itemsIndexed(slots, key = { _, s -> s.key }, contentType = { _, s -> s::class.simpleName }) { i, slot ->
-        val base = Modifier.animateItem().entrance(i, play)
+        val base = plAnimateItem().graphicsLayer { alpha = dim() }.entrance(i, play)
         when (slot) {
             is NewsSlot.Hero -> NewsHero(slot.story, onOpen, base.padding(horizontal = Space.screen).padding(bottom = Space.cardGap))
             is NewsSlot.Row -> NewsRow(
@@ -277,20 +290,22 @@ private fun LazyListScope.slotsSection(
     }
 }
 
-/** The Video strip (design.md 3.9): a HorizontalMultiBrowseCarousel, preferred item width 280: still, then title. */
+/** The Video strip (design.md 3.9, A8): a HorizontalUncontainedCarousel of 280 dp tiles (8 dp apart): still, then title. */
 @Composable
 private fun VideoStrip(videos: List<Story>, onOpen: (Story) -> Unit, modifier: Modifier) {
     Column(modifier.fillMaxWidth()) {
         SectionHeader("Videos", top = Space.m)
         val state = rememberCarouselState { videos.size }
-        HorizontalMultiBrowseCarousel(
+        // Uncontained (A8, like the awards carousel): every item is a whole 280 dp still + title card and the next
+        // one peeks, so no compressed item shows a still over an empty card body.
+        androidx.compose.material3.carousel.HorizontalUncontainedCarousel(
             state = state,
-            preferredItemWidth = NewsSpec.tileW,
-            itemSpacing = Space.carouselGap,
+            itemWidth = NewsSpec.tileW,
+            itemSpacing = 8.dp,
             contentPadding = PaddingValues(horizontal = Space.screen),
             modifier = Modifier.fillMaxWidth().height(NewsSpec.tileH + VIDEO_CAPTION),
         ) { i ->
-            VideoTile(videos[i], onOpen, Modifier.maskClip(RoundedCornerShape(Radii.card)), drawInfo = carouselItemDrawInfo)
+            VideoTile(videos[i], onOpen, Modifier.maskClip(RoundedCornerShape(Radii.card)))
         }
         Spacer(Modifier.height(Space.s))
     }

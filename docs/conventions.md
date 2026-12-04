@@ -73,6 +73,8 @@ The app root sets `Modifier.semantics { testTagsAsResourceId = true }`. Apply th
 | `club-row` | Every tappable club row, crest or header that opens a club |
 | `player-row` | Every tappable player element that opens a player |
 | `bell` | Every match alert toggle |
+| `focus-card` | The wrapper around Today's focus card (the card inside stays `match-row`); `ci/capture.sh`'s open-match clip taps it |
+| `match-screen` | The Match centre's root; `ci/capture.sh` checks for it before recording the open-match clip |
 
 A node carries one tag, so a card that opens a match is `match-row` even when it is also something more specific (the Club page's focus cards, Today's hero). Rows that only expand (a Table row) are not `club-row`; their crest and "Open <club>" button are.
 | `section-<name>` | Detail-screen section toggles (floating toolbar), e.g. `section-stats`, `section-lineups`, `section-table`, `section-squad` |
@@ -117,6 +119,7 @@ On a device, `plbox://debug/replay/<scene>` pins the clock first, drops every ca
 | `ht` | Half-time |
 | `live2` | Second half in play |
 | `ft` | Just finished |
+| `next-morning` | 07:00 the next day (S8): the `ft` payloads with only the clock moved (`"base": "ft"` in its `scene.json`) |
 
 `goal-before` / `goal-after` are captured either side of a goal, if one was scored, for the score-change animation.
 
@@ -143,7 +146,7 @@ The Robolectric harness (`app/src/test/java/com/plbox/app/ui/ShotsTest.kt`) rend
 |---|---|---|
 | `plbox.shots` | Output directory (required) | — |
 | `plbox.screens` | `today`, `matches`, `matches:<mw>`, `table`, `table:<after mw>`, `stats`, `stats:<board>` (`stats:clubs-xg` for a club board), `news`, `search`, `search:<query>`, `story:<id>`, `alerts`, `gallery`, `match:<id>[:<section>]`, `club:<id>[:<section>]`, `player:<id>` | `today,matches,table,stats,news,alerts,gallery` |
-| `plbox.scenes` | `live` (real network and clock) and/or a replay scene (`pre-early`, `pre`, `live1`, `ht`, `live2`, `ft`, `goal-before`, `goal-after`) | `live` |
+| `plbox.scenes` | `live` (real network and clock) and/or a replay scene (`pre-early`, `pre`, `live1`, `ht`, `live2`, `ft`, `goal-before`, `goal-after`, `next-morning`) | `live` |
 | `plbox.themes` | `light`, `dark` | both |
 | `plbox.follow` | Club ids to follow, e.g. `6` or `6,54` | none |
 | `plbox.height` | Canvas height in dp | 2400 (gallery 13200) |

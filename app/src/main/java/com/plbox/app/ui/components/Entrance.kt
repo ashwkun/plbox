@@ -50,26 +50,28 @@ class Entrance internal constructor(done: Boolean) {
 }
 
 /**
- * The app's one first-load entrance (design.md 1.7, A23): an element fades in and rises, [step] ms after the one
- * before it ([order] 0, 1, 2 …; past [MAX_ORDER] it is simply there, so a cascade ends within ~600 ms). It plays
- * once — the flag is saved, so items that scroll away and back in a lazy list, a return from another screen or a
- * rotation never replay it — only while [play] is true when it first composes (screens pass false once their
- * first content has settled, or when it replaces a skeleton), and only once its page is in view
- * ([LocalPageActive]). Delays follow the animator duration scale; at 0 it is static.
+ * The app's one entrance clock (design.md 1.7, A13): an element fades in (defaultEffects) and rises 16 dp → 0
+ * (fastSpatial), [step] ms after the one before it ([order] 0, 1, 2 …, capped at [MAX_ORDER] steps, so a page is
+ * complete about 350 ms after it starts). It starts on the first frame the element is composed — for a pushed page
+ * that is the push's first frame, concurrent with the page's own scale and fade, so no frame shows a header over an
+ * empty body. It plays once per page per session — the flag is saved, so items that scroll away and back in a lazy
+ * list, a return from another screen or a rotation never replay it — only while [play] is true when it first
+ * composes, and only once its page is in view ([LocalPageActive]). Delays follow the animator duration scale; at 0
+ * it is static.
  */
 @Composable
 fun rememberEntrance(order: Int, play: Boolean = true, step: Long = ENTRANCE_STEP_MS, key: Any? = Unit): Entrance {
     val reduced = rememberReducedMotion()
     val scale = motionScale()
-    var done by rememberSaveable(key) { mutableStateOf(reduced || !play || order > MAX_ORDER) }
+    var done by rememberSaveable(key) { mutableStateOf(reduced || !play) }
     val e = remember(key) { Entrance(done) }
-    val spatial = PlTheme.motion.defaultSpatialSpec<Float>()
+    val spatial = PlTheme.motion.fastSpatialSpec<Float>()
     val effects = PlTheme.motion.defaultEffectsSpec<Float>()
     val active = rememberUpdatedState(LocalPageActive.current)
     LaunchedEffect(key) {
         if (done) return@LaunchedEffect
         awaitActive(active)
-        frameDelay((order.coerceIn(0, MAX_ORDER) * step * scale).toLong())
+        frameDelay(entranceDelayMs(order, step, scale))
         coroutineScope {
             launch { e.fade.animateTo(1f, effects) }
             e.rise.animateTo(1f, spatial)
@@ -78,6 +80,10 @@ fun rememberEntrance(order: Int, play: Boolean = true, step: Long = ENTRANCE_STE
     }
     return e
 }
+
+/** When [order]'s entrance starts, in ms after its page is in view (the clock reveals and count-ups share). */
+fun entranceDelayMs(order: Int, step: Long = ENTRANCE_STEP_MS, scale: Float = 1f): Long =
+    (order.coerceIn(0, MAX_ORDER) * step * scale).toLong()
 
 /** [rememberEntrance] applied in the layer phase: rise [rise] and fade in. No relayout. */
 @Composable
@@ -97,13 +103,28 @@ fun Modifier.revealed(e: Entrance, rise: Dp = ENTRANCE_RISE): Modifier {
 }
 
 /** Entrance rise. */
-val ENTRANCE_RISE = 16.dp
+val ENTRANCE_RISE = com.plbox.app.ui.theme.PlMotion.ENTRANCE_RISE_DP.dp
 
-/** Entrance step between consecutive elements (30–40 ms). */
-const val ENTRANCE_STEP_MS = 32L
+/** Entrance step between consecutive elements. */
+const val ENTRANCE_STEP_MS = com.plbox.app.ui.theme.PlMotion.ENTRANCE_STEP_MS.toLong()
 
-/** Elements past this order appear at once (8 steps of [ENTRANCE_STEP_MS] ≈ 260 ms, plus the spring ≈ 300 ms). */
-const val MAX_ORDER = 8
+/**
+ * Orders past this start with the last step (6 × [ENTRANCE_STEP_MS] ≈ 190 ms, plus the fast spring ≈ 350 ms in
+ * all), so a long page never trickles in.
+ */
+const val MAX_ORDER = com.plbox.app.ui.theme.PlMotion.ENTRANCE_STEPS
+
+/**
+ * [LazyItemScope.animateItem] on the motion scheme (A28): fade in on defaultEffects, glide on defaultSpatial, fade
+ * out on fastEffects. Use it for every list row that can be added, removed or reordered (Table, Matches, Stats), so
+ * one reorder reads at one speed everywhere.
+ */
+@Composable
+fun androidx.compose.foundation.lazy.LazyItemScope.plAnimateItem(): Modifier = Modifier.animateItem(
+    fadeInSpec = PlTheme.motion.defaultEffectsSpec(),
+    placementSpec = PlTheme.motion.defaultSpatialSpec(),
+    fadeOutSpec = PlTheme.motion.fastEffectsSpec(),
+)
 
 /**
  * Waits [millis] on the frame clock (not the wall clock), so a stagger stays in step with the frames it delays and

@@ -20,10 +20,15 @@ data class SearchResults(val query: String, val clubs: List<Club>, val players: 
 /**
  * The local search index (design.md 3.5): the 20 clubs (TEAMS) and every squad player (SQUAD × 20). Matching is
  * diacritics-insensitive on name, display and short name; exact matches rank first, then name starts, then word
- * starts, then anywhere (two characters or more). Players are found the way people type them: by surname first
- * ("sa" → Saka, Saliba before Sander Berge), then by first name, then any word, then anywhere.
+ * starts, then anywhere (two characters or more). Players are found the way people type them (A26): an exact name,
+ * then a surname that starts with the query ("sal" → Saliba, Salia), then a first name that does, each tier by
+ * FPL minutes this season ([minutes], PL id → minutes), most first, so the regular starter leads. Word and
+ * anywhere matches only show when nothing starts with the query (no "Marmoush" for "sal").
  */
-class SearchIndex(val clubs: List<Club>, val players: List<SearchPlayer>) {
+class SearchIndex(val clubs: List<Club>, val players: List<SearchPlayer>, private val minutes: Map<String, Int> = emptyMap()) {
+
+    /** The same index with FPL minutes for the player tie-break. */
+    fun withMinutes(minutes: Map<String, Int>): SearchIndex = SearchIndex(clubs, players, minutes)
 
     private val clubKeys = clubs.map { c -> c to listOf(c.name, c.shortName, c.abbr).map(::fold).distinct() }
 
@@ -41,13 +46,18 @@ class SearchIndex(val clubs: List<Club>, val players: List<SearchPlayer>) {
         if (q.isEmpty()) return SearchResults(raw, emptyList(), emptyList())
         val c = clubKeys.mapNotNull { (club, keys) -> score(keys, q)?.let { club to it } }
             .sortedWith(compareBy({ it.second }, { it.first.name })).map { it.first }
-        val p = playerKeys.mapNotNull { k -> playerScore(k.surname, k.names, q)?.let { k to it } }
-            .sortedWith(compareBy({ it.second }, { it.first.surname }, { it.first.names.first() }))
+        val scored = playerKeys.mapNotNull { k -> playerScore(k.surname, k.names, q)?.let { k to it } }
+        // Fuzzy (word or anywhere) matches only when no name starts with the query.
+        val prefix = scored.any { it.second <= PREFIX }
+        val p = scored.filter { !prefix || it.second <= PREFIX }
+            .sortedWith(compareBy({ it.second }, { -(minutes[it.first.player.player.id] ?: 0) }, { it.first.surname }, { it.first.names.first() }))
             .map { it.first.player }.distinctBy { it.player.id }.take(maxPlayers)
         return SearchResults(raw, c, p)
     }
 
     companion object {
+        /** [playerScore] up to here is a prefix match (exact, surname, first or display name). */
+        private const val PREFIX = 2
         private val MARKS = Regex("\\p{Mn}+")
         private val NON_ALNUM = Regex("[^a-z0-9]+")
         private val SPECIAL = mapOf('ø' to "o", 'æ' to "ae", 'œ' to "oe", 'ß' to "ss", 'ł' to "l", 'đ' to "d", 'ı' to "i", 'ð' to "d", 'þ' to "th")

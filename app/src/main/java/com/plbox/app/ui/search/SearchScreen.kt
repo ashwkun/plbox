@@ -116,15 +116,11 @@ fun SearchScreen(initialQuery: String = "") {
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val list = rememberLazyListState()
-    // Focus (and the keyboard) once the field has finished growing out of the search button.
-    val enter = com.plbox.app.ui.nav.LocalNavAnimatedScope.current
+    // Focus on the first frame (A26), so the keyboard rises while the field grows out of the search button instead
+    // of after the push has settled; the results keep imePadding.
     LaunchedEffect(Unit) {
         if (initialQuery.isNotEmpty()) return@LaunchedEffect
-        if (enter != null) {
-            androidx.compose.runtime.snapshotFlow {
-                enter.transition.currentState == androidx.compose.animation.EnterExitState.Visible && !enter.transition.isRunning
-            }.first { it }
-        }
+        androidx.compose.runtime.withFrameNanos { }
         runCatching { focus.requestFocus() }
     }
     // A new query starts at the top of its results.
@@ -368,7 +364,8 @@ private fun ClubResult(c: Club, shape: Shape, onClub: (Club) -> Unit, modifier: 
 private fun PlayerResult(p: SearchPlayer, shape: Shape, onPlayer: (SearchPlayer) -> Unit, modifier: Modifier) {
     val colors = PlTheme.colors
     val ref = p.player.ref
-    val line = remember(p) { listOfNotNull(p.club.shortName, ref.position.label.takeIf { it.isNotEmpty() }).joinToString(" · ") }
+    // The shirt number once, in the meta line (A26).
+    val line = remember(p) { listOfNotNull(p.club.shortName, ref.position.label.takeIf { it.isNotEmpty() }, ref.shirt?.let { "#$it" }).joinToString(" · ") }
     Row(
         modifier
             .fillMaxWidth()
@@ -393,6 +390,5 @@ private fun PlayerResult(p: SearchPlayer, shape: Shape, onPlayer: (SearchPlayer)
                 Text(line, style = PlTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1)
             }
         }
-        ref.shirt?.let { Text("$it", style = PlType.scoreXS, color = colors.caption, modifier = Modifier.padding(start = 8.dp)) }
     }
 }

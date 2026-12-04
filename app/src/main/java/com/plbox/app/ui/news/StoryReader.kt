@@ -116,6 +116,8 @@ private object Reader {
 /** Shared-element origins in the reader: match cards in the body, and the "In this story" chips. */
 internal const val FROM_READER = "reader"
 internal const val FROM_READER_CHIPS = "reader-chips"
+/** In-text links and linked match previews: the destination keys its header by this origin (A29). */
+internal const val FROM_READER_LINK = "reader-link"
 
 @Composable
 internal fun StoryPane(
@@ -130,7 +132,7 @@ internal fun StoryPane(
     val vm = feedViewModel(key = "story-${request.id}") { StoryViewModel(context.app, request.id, request.video, request.preview) }
     val load by vm.page.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
-    val open: (Story) -> Unit = { s -> (s.pointer() as? StoryLink.Match)?.let { m -> onLeave { nav.openMatch(m.id) } } ?: onOpenStory(s) }
+    val open: (Story) -> Unit = { s -> (s.pointer() as? StoryLink.Match)?.let { m -> onLeave { nav.openMatch(m.id, from = FROM_READER_LINK) } } ?: onOpenStory(s) }
     StoryReader(request.preview, load, canGoBack, onBack, onLeave, open, onRetry = { vm.page.refresh() }, topInset = topInset, photoKey = request.photoKey)
 }
 
@@ -164,9 +166,9 @@ fun StoryReader(
     val web: (String) -> Unit = { url -> Browser.open(context, url, colors.ink, colors.isDark) }
     val onLink: (String) -> Unit = { url ->
         when (val l = StoryLink.of(url)) {
-            is StoryLink.Club -> onLeave { nav.openClub(l.id) }
-            is StoryLink.Player -> onLeave { nav.openPlayer(l.id) }
-            is StoryLink.Match -> onLeave { nav.openMatch(l.id) }
+            is StoryLink.Club -> onLeave { nav.openClub(l.id, from = FROM_READER_LINK) }
+            is StoryLink.Player -> onLeave { nav.openPlayer(l.id, from = FROM_READER_LINK) }
+            is StoryLink.Match -> onLeave { nav.openMatch(l.id, from = FROM_READER_LINK) }
             is StoryLink.News -> if (l.id != story?.id) onOpenStory(placeholder(l.id, false)) else Unit
             is StoryLink.Video -> web(url)
             StoryLink.Table -> onLeave { nav.openTable() }
@@ -183,7 +185,7 @@ fun StoryReader(
                 contentPadding = PaddingValues(bottom = Space.listEnd),
             ) {
                 item("photo", contentType = "photo") {
-                    StoryPhoto(story, canGoBack, onBack, onWatch = { story?.let { web(it.webUrl) } }, photoKey = photoKey)
+                    StoryPhoto(story, canGoBack, onBack, onWatch = { story?.let { web(it.webUrl) } }, photoKey = photoKey, matches = page?.matches.orEmpty())
                 }
                 if (story != null) {
                     item("head", contentType = "head") { StoryHead(story, Modifier.entrance(0)) }
@@ -214,12 +216,18 @@ private fun placeholder(id: Long, video: Boolean) = Story(
 )
 
 @Composable
-private fun StoryPhoto(story: Story?, canGoBack: Boolean, onBack: () -> Unit, onWatch: () -> Unit, photoKey: Any? = null) {
+private fun StoryPhoto(story: Story?, canGoBack: Boolean, onBack: () -> Unit, onWatch: () -> Unit, photoKey: Any? = null, matches: List<Match> = emptyList()) {
     val colors = PlTheme.colors
     val shape = RoundedCornerShape(topStart = Radii.card, topEnd = Radii.card)
-    val hasPhoto = story?.image != null || story == null || story.title.isEmpty()
+    // Every story has a visual header (A7): its photo, or for a photo-less item (a match report) the fallback tile.
+    val hasPhoto = true
     Box(Modifier.fillMaxWidth()) {
-        if (hasPhoto) {
+        if (story != null && story.image == null && story.title.isNotEmpty()) {
+            com.plbox.app.ui.components.NewsArtFallback(
+                story.matchIds, story.clubIds, { id -> matches.firstOrNull { it.id == id } }, Modifier.fillMaxWidth().settle(), shape = shape,
+            )
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(32.dp, 4.dp).background(Color.White.copy(alpha = 0.75f), CircleShape))
+        } else if (hasPhoto) {
             val video = story?.kind == StoryKind.Video
             // A photo flying in from the list lands as is; otherwise it settles in.
             Box((if (photoKey == null) Modifier.settle() else Modifier).then(if (video) Modifier.clickable(role = Role.Button, onClickLabel = "Watch", onClick = onWatch) else Modifier)) {
@@ -506,9 +514,11 @@ private fun InThisStory(page: StoryPage, onLeave: (() -> Unit) -> Unit, modifier
             }
             clubs.forEach { c ->
                 AssistChip(
-                    onClick = { onLeave { nav.openClub(c.id) } },
+                    onClick = { onLeave { nav.openClub(c.id, from = FROM_READER_CHIPS) } },
                     label = { Text(c.shortName) },
-                    leadingIcon = { ClubCrest(c, 20.dp, clickable = false, contentDescription = null) },
+                    leadingIcon = {
+                        ClubCrest(c, 20.dp, clickable = false, contentDescription = null, sharedKey = com.plbox.app.ui.nav.SharedKeys.clubCrest(c.id, FROM_READER_CHIPS))
+                    },
                     modifier = Modifier.testTag("club-row"),
                     colors = AssistChipDefaults.assistChipColors(containerColor = colors.surface),
                 )
@@ -516,9 +526,11 @@ private fun InThisStory(page: StoryPage, onLeave: (() -> Unit) -> Unit, modifier
             page.players.forEach { p: PlayerRef ->
                 val club = p.clubId?.let { Clubs.get(it) }
                 AssistChip(
-                    onClick = { onLeave { nav.openPlayer(p.id, hint = PlayerHint(p.clubId, p.shirt, p.name.display)) } },
+                    onClick = { onLeave { nav.openPlayer(p.id, from = FROM_READER_CHIPS, hint = PlayerHint(p.clubId, p.shirt, p.name.display)) } },
                     label = { Text(Format.full(p.name)) },
-                    leadingIcon = { PlayerAvatar(p.id, AvatarSize.XS, club?.palette, shirt = p.shirt, name = p.name, clickable = false, contentDescription = null) },
+                    leadingIcon = {
+                        PlayerAvatar(p.id, AvatarSize.XS, club?.palette, shirt = p.shirt, name = p.name, clickable = false, contentDescription = null, sharedFrom = FROM_READER_CHIPS)
+                    },
                     modifier = Modifier.testTag("player-row"),
                     colors = AssistChipDefaults.assistChipColors(containerColor = colors.surface),
                 )
