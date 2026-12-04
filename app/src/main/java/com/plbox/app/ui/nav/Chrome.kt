@@ -626,7 +626,7 @@ fun DetailScaffold(
         )
         HorizontalPager(
             state = pager,
-            key = { sections[it].key },
+            key = { sections.getOrNull(it)?.key ?: it },
             beyondViewportPageCount = 0,
             modifier = Modifier
                 .fillMaxWidth()

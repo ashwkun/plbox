@@ -1,101 +1,327 @@
 package com.plbox.app.ui.match
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.plbox.app.R
-import com.plbox.app.model.EventKind
-import com.plbox.app.model.MatchDetail
-import com.plbox.app.ui.components.BallGlyph
-import com.plbox.app.ui.components.CardGlyph
-import com.plbox.app.ui.components.ClubCrest
+import com.plbox.app.data.matchcentre.CentreBuilder
+import com.plbox.app.data.matchcentre.CentreModel
+import com.plbox.app.data.matchcentre.ElsewhereRow
+import com.plbox.app.data.matchcentre.KeyMoments
+import com.plbox.app.data.matchcentre.LiveLayout
+import com.plbox.app.data.matchcentre.LiveModel
+import com.plbox.app.data.matchcentre.Moment
+import com.plbox.app.data.matchcentre.SummaryLayout
+import com.plbox.app.data.matchcentre.SummaryModel
 import com.plbox.app.ui.components.EmptyState
-import com.plbox.app.ui.components.MomentumBars
+import com.plbox.app.ui.components.InkPanel
+import com.plbox.app.ui.components.PlIcon
+import com.plbox.app.ui.components.PlIcons
+import com.plbox.app.ui.components.ScoreLineRow
 import com.plbox.app.ui.components.SectionHeader
-import com.plbox.app.ui.components.SubGlyph
-import com.plbox.app.ui.components.cardColour
-import com.plbox.app.ui.theme.ClubColors
 import com.plbox.app.ui.theme.PlTheme
-import com.plbox.app.ui.theme.PlType
-import com.plbox.app.ui.theme.Radii
 import com.plbox.app.ui.theme.Space
 import com.plbox.app.ui.theme.groupShape
 
+/** Key events in a live layout: the latest 12, then "All" (content.md 4.5 block 5). */
+private const val LIVE_MOMENTS = 12
+
 /**
- * Live (in play) and Summary (full time) section (design.md 3.8 "Live and Summary"). [detail] is null while it
- * loads. Foundation stub: the momentum card and key moments, newest first. Owner: the Match builder.
+ * Live (S4–S6) and Summary (S7–S9 Abandoned) (content.md 4.5, 4.6; design.md 3.8). One list in a fixed block order
+ * per layout; blocks enter and leave in their own slot, so nothing moves. [model] is null while the centre builds.
+ * [keptLive]: the screen was open at the whistle, so the live order stays (4.5 "Full time with the screen open").
  */
 @Composable
-fun MatchLiveSection(detail: MatchDetail?, contentPadding: PaddingValues) {
-    val colors = PlTheme.colors
-    SectionList(contentPadding) {
-        if (detail == null) {
-            sectionSkeleton()
-            return@SectionList
+internal fun MatchLiveSection(
+    model: CentreModel?,
+    contentPadding: PaddingValues,
+    keptLive: Boolean,
+    onSection: (String) -> Unit,
+) {
+    val state = rememberLazyListState()
+    val stagger = rememberStagger()
+    var allMoments by rememberSaveable { mutableStateOf(false) }
+    CentreList(contentPadding, state) {
+        if (model == null) {
+            sectionSkeleton(listOf(152, 228, 160))
+            return@CentreList
         }
-        val m = detail.match
-        if (detail.momentum.isNotEmpty()) {
-            item(key = "momentum") {
-                SectionHeader("Momentum", top = Space.s)
-                val (h, a) = ClubColors.dataPair(m.home.club.palette, m.away.club.palette, colors.card, colors.isDark, colors.onSurfaceVariant)
-                Box(
-                    Modifier.padding(horizontal = Space.screen).fillMaxWidth().clip(RoundedCornerShape(Radii.card)).background(colors.card).padding(16.dp),
-                ) {
-                    MomentumBars(detail.momentum, h, a, Modifier.fillMaxWidth().height(160.dp))
-                }
+        val live = model.live
+        val summary = model.summary
+        when {
+            live != null -> liveBlocks(model, live, stagger, allMoments, { allMoments = true }, onSection)
+            summary != null && keptLive -> afterWhistleBlocks(model, summary, state, stagger, onSection)
+            summary != null -> summaryBlocks(model, summary, stagger, allMoments, { allMoments = true }, onSection)
+            else -> item(key = "none") {
+                EmptyState(R.drawable.ic_bolt, "Goals, cards and changes will appear here as they happen.")
             }
         }
-        val events = detail.events.sortedWith(compareByDescending<com.plbox.app.model.MatchEvent> { it.half }.thenByDescending { it.minute })
-        item(key = "moments") { SectionHeader("Key moments", top = if (detail.momentum.isEmpty()) Space.s else Space.sectionAbove) }
-        if (events.isEmpty()) {
-            item(key = "none") { EmptyState(R.drawable.ic_bolt, "Goals, cards and changes will appear here as they happen.") }
+    }
+}
+
+// ---- Live (4.5) ----------------------------------------------------------------------------------------
+
+private fun LazyListScope.liveBlocks(
+    model: CentreModel,
+    live: LiveModel,
+    stagger: Stagger,
+    allMoments: Boolean,
+    onAll: () -> Unit,
+    onSection: (String) -> Unit,
+) {
+    val m = model.match
+    if (live.layout == LiveLayout.HalfTime) {
+        live.ht?.let { ht ->
+            block("ht", stagger) {
+                SectionHeader("Half-time", top = Space.s)
+                HtCardView(ht, m)
+            }
         }
-        items(events.size, key = { events[it].key }) { i ->
-            val e = events[i]
-            val club = if (e.clubId == m.home.club.id) m.home.club else m.away.club
-            Row(
+    } else if (live.now.isNotEmpty()) {
+        block("now", stagger) {
+            SectionHeader("Now", top = Space.s)
+            NowBlock(live.now, m)
+        }
+    }
+    if (live.xi.isNotEmpty()) {
+        block("xi", stagger) {
+            SectionHeader("Starting XIs", action = "Line-ups", onAction = { onSection(CentreBuilder.LINEUPS) })
+            XiBlock(live.xi, m) { onSection(CentreBuilder.LINEUPS) }
+        }
+    }
+    live.momentum?.let { mb ->
+        block("momentum", stagger) {
+            MomentumCard(m, mb, model.names::surname, Modifier.padding(start = Space.screen, end = Space.screen, top = Space.sectionAbove), added = model.header.added)
+        }
+    }
+    live.asItStands?.let { a ->
+        block("asItStands", stagger) { AsItStandsCard(a) }
+    }
+    if (live.moments.isNotEmpty()) {
+        val shown = if (allMoments) live.moments else live.moments.take(LIVE_MOMENTS)
+        val more = live.moments.size - shown.size
+        block("momentsHead", stagger) {
+            SectionHeader("Key events", action = if (more > 0) "All" else null, onAction = onAll)
+        }
+        momentItems(momentRows(shown), m, model.names, model.focusClubId)
+        if (more > 0) moreRow("momentsAll", "All key events (${live.moments.size})", onAll)
+    }
+    live.keyStats?.let { ks ->
+        block("keyStats", stagger) {
+            SectionHeader("Key stats", action = "All stats", onAction = { onSection(CentreBuilder.STATS) })
+            KeyStatsCard(ks, m)
+        }
+    }
+    elsewhere(model.elsewhere)
+}
+
+// ---- Summary (4.6) ---------------------------------------------------------------------------------------
+
+private fun LazyListScope.summaryBlocks(
+    model: CentreModel,
+    s: SummaryModel,
+    stagger: Stagger,
+    allMoments: Boolean,
+    onAll: () -> Unit,
+    onSection: (String) -> Unit,
+) {
+    val m = model.match
+    s.banner?.let { b -> block("banner", stagger) { BannerCard(b) } }
+    s.highlights?.let { h -> block("highlights", stagger) { HighlightsTile(h, m, Modifier.padding(top = Space.s)) } }
+    val archived = s.layout == SummaryLayout.Archived
+    if (!archived) s.whatItMeans?.let { w -> whatItMeans(model, w, stagger) }
+    moments(model, s.moments, stagger, allMoments, onAll)
+    s.top?.let { t -> topPerformers(model, t, stagger) }
+    s.momentum?.let { mb ->
+        block("momentum", stagger) {
+            MomentumCard(m, mb, model.names::surname, Modifier.padding(start = Space.screen, end = Space.screen, top = Space.sectionAbove))
+        }
+    }
+    s.keyStats?.let { ks ->
+        block("keyStats", stagger) {
+            SectionHeader("Key stats", action = "All stats", onAction = { onSection(CentreBuilder.STATS) })
+            KeyStatsCard(ks, m)
+        }
+    }
+    if (archived) s.whatItMeans?.let { w -> whatItMeans(model, w, stagger) }
+    if (s.reading.isNotEmpty()) {
+        block("reading", stagger) {
+            SectionHeader("Report and reaction")
+            ReadingList(s.reading)
+        }
+    }
+    elsewhere(model.elsewhere)
+    if (!s.info.isEmpty) {
+        block("info", stagger) {
+            SectionHeader("Match info")
+            MatchInfoCard(s.info, m)
+        }
+    }
+}
+
+/**
+ * Full time with the screen open (4.5): Now leaves, As it stands is swapped in place for What it means, key events
+ * keep newest first. Highlights join at the top only while the list is at the top; the rest of the Summary joins
+ * below, so nothing above the reader moves.
+ */
+private fun LazyListScope.afterWhistleBlocks(
+    model: CentreModel,
+    s: SummaryModel,
+    state: LazyListState,
+    stagger: Stagger,
+    onSection: (String) -> Unit,
+) {
+    val m = model.match
+    s.highlights?.let { h ->
+        item(key = "highlights") {
+            val atTop = remember { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 }
+            if (atTop) HighlightsTile(h, m, Modifier.padding(top = Space.s))
+        }
+    }
+    s.momentum?.let { mb ->
+        block("momentum", stagger) {
+            MomentumCard(m, mb, model.names::surname, Modifier.padding(start = Space.screen, end = Space.screen, top = Space.sectionAbove))
+        }
+    }
+    s.whatItMeans?.let { w -> whatItMeans(model, w, stagger) }
+    if (s.moments.isNotEmpty()) {
+        block("momentsHead", stagger) { SectionHeader("Key events") }
+        momentItems(momentRows(s.moments.asReversed()), m, model.names, model.focusClubId)
+    }
+    s.keyStats?.let { ks ->
+        block("keyStats", stagger) {
+            SectionHeader("Key stats", action = "All stats", onAction = { onSection(CentreBuilder.STATS) })
+            KeyStatsCard(ks, m)
+        }
+    }
+    elsewhere(model.elsewhere)
+    s.top?.let { t -> topPerformers(model, t, stagger) }
+    if (s.reading.isNotEmpty()) {
+        block("reading", stagger) {
+            SectionHeader("Report and reaction")
+            ReadingList(s.reading)
+        }
+    }
+    if (!s.info.isEmpty) {
+        block("info", stagger) {
+            SectionHeader("Match info")
+            MatchInfoCard(s.info, m)
+        }
+    }
+}
+
+// ---- Shared blocks --------------------------------------------------------------------------------------
+
+private fun LazyListScope.whatItMeans(model: CentreModel, w: com.plbox.app.data.matchcentre.WhatItMeans, stagger: Stagger) {
+    block("whatItMeans", stagger) {
+        SectionHeader("What it means")
+        WhatItMeansCard(w, model.match)
+    }
+}
+
+/** Chronological key events, with other subs and yellows folded under "Show all (n)" (4.6 block 3). */
+private fun LazyListScope.moments(model: CentreModel, all: List<Moment>, stagger: Stagger, expanded: Boolean, onAll: () -> Unit) {
+    if (all.isEmpty()) return
+    val folded = all.count(KeyMoments::folded)
+    val shown = if (expanded || folded == 0) all else all.filterNot(KeyMoments::folded)
+    block("momentsHead", stagger) { SectionHeader("Key events") }
+    momentItems(momentRows(shown), model.match, model.names, model.focusClubId)
+    if (shown.size < all.size) moreRow("momentsAll", "Show all (${all.size})", onAll)
+}
+
+private fun LazyListScope.topPerformers(model: CentreModel, t: com.plbox.app.data.matchcentre.TopPerformers, stagger: Stagger) {
+    if (t.players.isEmpty()) return
+    block("top", stagger) {
+        SectionHeader("Top performers", subtitle = if (t.provisional) "FPL bonus · provisional" else "FPL bonus")
+        TopPerformersCard(t, model.match, model.names)
+    }
+}
+
+private fun LazyListScope.elsewhere(rows: List<ElsewhereRow>) {
+    if (rows.isEmpty()) return
+    item(key = "elsewhereHead") { SectionHeader("Elsewhere", modifier = Modifier.animateItem()) }
+    rows.forEachIndexed { i, r ->
+        item(key = "elsewhere:${r.match.id}") {
+            ScoreLineRow(
+                r.match,
                 Modifier
-                    .padding(horizontal = Space.screen, vertical = 1.dp)
-                    .fillMaxWidth()
-                    .clip(groupShape(i, events.size))
-                    .background(colors.card)
-                    .heightIn(min = 56.dp)
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(Modifier.size(48.dp, 24.dp).clip(RoundedCornerShape(50)).background(colors.well), contentAlignment = Alignment.Center) {
-                    Text(e.label, style = PlType.scoreXS, color = colors.onSurface)
-                }
-                when {
-                    e.isGoal -> BallGlyph(size = 20.dp, tint = colors.onSurface)
-                    e.kind == EventKind.Substitution -> SubGlyph(on = true)
-                    else -> e.kind.cardColour()?.let { CardGlyph(it) }
-                }
-                Text(
-                    listOfNotNull(e.player?.short, e.other?.short?.let { if (e.kind == EventKind.Substitution) "for $it" else "assist $it" }).joinToString(" · ").ifBlank { club.shortName },
-                    style = PlTheme.typography.titleSmall,
-                    color = colors.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                ClubCrest(club, 20.dp, contentDescription = club.shortName)
+                    .animateItem()
+                    .padding(horizontal = Space.screen)
+                    .padding(top = if (i == 0) 0.dp else Space.groupGap),
+                shape = groupShape(i, rows.size),
+                sharedFrom = "match-elsewhere",
+                tag = r.tag,
+            )
+        }
+    }
+}
+
+/** A list block keyed [key], with the first-load stagger and `animateItem`. */
+private fun LazyListScope.block(key: String, stagger: Stagger, content: @Composable LazyItemScope.() -> Unit) {
+    item(key = key, contentType = key) {
+        androidx.compose.foundation.layout.Column(Modifier.animateItem().staggered(stagger, key)) { content() }
+    }
+}
+
+/** "All key events (14)" / "Show all (18)": a full-width text action under the list. */
+private fun LazyListScope.moreRow(key: String, label: String, onClick: () -> Unit) {
+    item(key = key) {
+        val colors = PlTheme.colors
+        Box(
+            Modifier
+                .animateItem()
+                .padding(horizontal = Space.screen)
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(50))
+                .clickable(role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, style = PlTheme.typography.labelLarge, color = colors.primary)
+                PlIcon(R.drawable.ic_expand_more, null, size = 20.dp, tint = colors.primary)
             }
+        }
+    }
+}
+
+/** "Abandoned after 67' · awaiting a decision" (4.6 S9 Abandoned): an ink banner over the list. */
+@Composable
+private fun BannerCard(text: String) {
+    val colors = PlTheme.colors
+    InkPanel(
+        Modifier.padding(horizontal = Space.screen, vertical = Space.s).fillMaxWidth().heightIn(min = 56.dp),
+        shape = RoundedCornerShape(com.plbox.app.ui.theme.Radii.groupOuter),
+    ) {
+        Row(
+            Modifier.align(Alignment.CenterStart).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            PlIcon(R.drawable.ic_error, null, size = 20.dp, tint = colors.volt)
+            Text(text, style = PlTheme.typography.titleSmall, color = colors.onInk)
         }
     }
 }
