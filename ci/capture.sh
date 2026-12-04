@@ -124,7 +124,8 @@ goal_change() {
   link "plbox://match/2645324"; sleep 5
   link "plbox://debug/replay/goal-after"; sleep 25
 }
-table_tour() { scroll; tap club-row; sleep 3; adb shell input keyevent KEYCODE_BACK; sleep 2; }
+# A table row expands first; its "Open <club>" button (club-row) then opens the Club page.
+table_tour() { scroll; tap table-row; sleep 2; tap club-row; sleep 3; adb shell input keyevent KEYCODE_BACK; sleep 2; }
 link "plbox://debug/replay/live2"
 link "plbox://tab/today"; sleep 5
 clip open-match 12 open_and_back
