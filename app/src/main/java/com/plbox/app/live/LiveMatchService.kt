@@ -9,40 +9,40 @@ import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.plbox.app.app
-import com.plbox.app.data.Alert
-import com.plbox.app.data.Settings
-import com.plbox.app.model.EventKind
 import com.plbox.app.model.Match
-import com.plbox.app.model.MatchEvent
 import com.plbox.app.model.MatchState
+import com.plbox.app.ui.Format
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Duration
-import java.time.Instant
 
 /**
- * Runs while a match you care about is close or in play. Polls the Premier
- * League API, turns new events into alerts, and keeps the pinned live score
- * up to date. Started by an exact alarm shortly before kick-off and stops
- * itself once every watched match has finished.
+ * Runs while a match you care about is close or in play. Polls the Premier League API, hands each watched match
+ * to [AlertRunner] (which alerts per content.md 6.3) and keeps up to two Live Updates pinned (6.4). Started by an
+ * exact alarm before kick-off; stops itself once every watched match has finished, leaving any after-FT work
+ * (silent table rewrites, highlights) to [FollowUpWorker].
  */
 class LiveMatchService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var loop: Job? = null
     private lateinit var notifier: MatchNotifier
+    private lateinit var runner: AlertRunner
+    private val wake = Channel<Unit>(Channel.CONFLATED)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         notifier = MatchNotifier(this)
+        runner = AlertRunner(this, notifier)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -60,6 +60,8 @@ class LiveMatchService : Service() {
         }
         if (loop?.isActive != true) {
             loop = scope.launch { runLoop() }
+        } else if (intent?.getBooleanExtra(EXTRA_POKE, false) == true) {
+            wake.trySend(Unit)
         }
         return START_STICKY
     }
@@ -74,7 +76,8 @@ class LiveMatchService : Service() {
         while (scope.isActive) {
             val wait = runCatching { step(tick++) }.getOrElse { RETRY }
             if (wait == null) break
-            delay(wait.toMillis())
+            // A notification action (mute, unpin) wakes the loop early.
+            withTimeoutOrNull(wait.toMillis()) { wake.receive() }
         }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -85,35 +88,21 @@ class LiveMatchService : Service() {
         val app = applicationContext.app
         val settings = app.prefs.current()
         val now = com.plbox.app.model.AppClock.now()
-        val league = app.league
-        val matches = league.between(now.minus(Duration.ofHours(4)), now.plus(LEAD), force = true)
+        val zone = Format.zone()
+        val matches = app.league.between(now.minus(Duration.ofHours(4)), now.plus(LEAD), force = true)
 
-        val watched = matches.filter {
-            settings.watches(it.id, it.home.club.id, it.away.club.id) && it.state != MatchState.Postponed
-        }
-        val muted = Muted.get(this)
-        val events = HashMap<String, List<MatchEvent>>()
-        for (match in watched) {
-            val evs = if (match.state == MatchState.Scheduled) emptyList() else runCatching { league.events(match) }.getOrNull()
-            // Without events we can't tell a new goal from an old one; try again next poll.
-            if (evs == null) continue
-            events[match.id] = evs
-            process(match, evs, settings, tick, now, match.id in muted)
-        }
+        // Followed clubs' matches (muted ones too: Live score and the silent FT still apply) and belled matches.
+        val watched = matches.filter { (settings.followsEither(it) || it.id in settings.belled) }
+        val polled = watched.mapNotNull { m -> runCatching { runner.poll(m, settings, now, tick, zone) }.getOrNull() }
 
-        val active = watched.filter { it.isLive || it.state == MatchState.Scheduled }
+        val active = watched.filter { it.isLive || (it.state == MatchState.Scheduled && it.kickoff.isBefore(now.plus(LEAD))) }
         if (active.isEmpty()) {
             notifier.cancelLive()
+            if (polled.any { it.match.isFinished }) FollowUpWorker.schedule(this)
             return null
         }
-        val focus = settings.followed
-        val primary = active.sortedWith(
-            compareByDescending<Match> { it.isLive }
-                .thenByDescending { it.home.club.id in focus || it.away.club.id in focus }
-                .thenBy { it.kickoff },
-        ).first()
-        val others = active.filter { it.id != primary.id && it.isLive }
-        notifier.postLive(notifier.live(primary, events[primary.id].orEmpty(), others, settings.liveUpdates, primary.id in muted))
+        pin(polled, settings.liveUpdates, zone, active)
+        if (polled.any { it.match.isFinished }) FollowUpWorker.schedule(this)
 
         val soon = active.any { it.state == MatchState.Scheduled && it.kickoff.isBefore(now.plus(Duration.ofMinutes(10))) }
         return when {
@@ -122,69 +111,47 @@ class LiveMatchService : Service() {
         }
     }
 
-    private suspend fun process(match: Match, events: List<MatchEvent>, settings: Settings, tick: Int, now: Instant, muted: Boolean) {
-        val prefs = applicationContext.app.prefs
-        val seen = prefs.seen(match.id)
-        val fresh = mutableListOf<String>()
-        val loud = !muted
-
-        // First sight of a match that's already under way: catch up quietly.
-        if (seen.isEmpty() && match.state != MatchState.Scheduled) {
-            fresh += "attached"
-            fresh += "ko"
-            if (match.state == MatchState.HalfTime || match.state == MatchState.FullTime || match.minute > 46) fresh += "ht"
-            if (match.state == MatchState.FullTime) fresh += "ft"
-            fresh += events.map { it.key }
-            prefs.markSeen(match.id, fresh)
-            return
-        }
-        if (seen.isEmpty()) fresh += "attached"
-
-        // Line-ups land roughly an hour before kick-off; check every few polls.
-        if (match.state == MatchState.Scheduled && settings.alert(Alert.Lineups) && "xi" !in seen && tick % 2 == 0 &&
-            now.isAfter(match.kickoff.minus(Duration.ofMinutes(80)))
-        ) {
-            val lineups = runCatching { applicationContext.app.league.lineups(match, force = true) }.getOrNull()
-            val side = listOf(match.home, match.away).firstOrNull { it.club.id in settings.followed } ?: match.home
-            val lineup = if (side === match.home) lineups?.first else lineups?.second
-            if (lineup != null && lineup.starters.size >= 11) {
-                if (loud) notifier.lineups(match, lineup, side.club)
-                fresh += "xi"
+    /**
+     * At most two Live Updates (content.md 6.4): the main club's match first, then another followed club's, then
+     * belled (earliest kick-off). Further live matches go into a subText; a dismissed or unpinned one stays away.
+     */
+    private suspend fun pin(polled: List<AlertRunner.Polled>, enabled: Boolean, zone: java.time.ZoneId, active: List<Match>) {
+        val candidates = polled.filter { enabled && !it.state.liveDismissed && LiveUpdates.phase(it.match, it.snap.now) != null }
+            .sortedWith(
+                compareByDescending<AlertRunner.Polled> { it.scope.main != null && it.match.involves(it.scope.main) }
+                    .thenByDescending { AlertEngine.focusClub(it.match, it.scope) != null }
+                    .thenBy { it.match.kickoff },
+            )
+        val pinned = candidates.take(MatchNotifier.LIVE_SLOTS)
+        val pinnedIds = pinned.map { it.match.id }.toSet()
+        val others = polled.map { it.match }.filter { it.isLive && it.id !in pinnedIds }
+        pinned.forEachIndexed { slot, p ->
+            val model = LiveUpdates.build(p.snap, p.state, AlertEngine.focusClub(p.match, p.scope), others, p.scope.muted, zone)
+            if (model != null) {
+                runner.store.update(p.match.id) { it.copy(progress = maxOf(it.progress, model.progress)) }
+                notifier.postLive(slot, notifier.live(model, promote = true))
+            } else {
+                notifier.cancelLive(slot)
             }
         }
-
-        if (match.state != MatchState.Scheduled && "ko" !in seen) {
-            if (loud && settings.alert(Alert.Kickoff)) notifier.kickoff(match)
-            fresh += "ko"
+        for (slot in pinned.size until MatchNotifier.LIVE_SLOTS) notifier.cancelLive(slot)
+        // The service must keep a foreground notification: name the match being watched when nothing is pinned.
+        if (pinned.isEmpty()) {
+            val m = active.sortedBy { it.kickoff }.first()
+            notifier.postLive(0, notifier.watching(AlertCopy.fixture(m), m.id))
         }
-        for (event in events) {
-            if (event.key in seen) continue
-            when {
-                event.isGoal -> if (loud && settings.alert(Alert.Goals)) notifier.goal(match, event, events)
-                event.isRed -> if (loud && settings.alert(Alert.Cards)) notifier.redCard(match, event)
-            }
-            fresh += event.key
-        }
-        if (match.state == MatchState.HalfTime && "ht" !in seen) {
-            if (loud && settings.alert(Alert.Results)) notifier.halfTime(match)
-            fresh += "ht"
-        } else if (match.state == MatchState.Live && match.half == com.plbox.app.model.Half.Second && "ht" !in seen) {
-            fresh += "ht"
-        }
-        if (match.state == MatchState.FullTime && "ft" !in seen) {
-            if (settings.alert(Alert.Results)) notifier.fullTime(match, settings.followed)
-            fresh += "ft"
-        }
-        if (fresh.isNotEmpty()) prefs.markSeen(match.id, fresh)
     }
 
     companion object {
         /** How far ahead of kick-off a match counts as "on". */
         val LEAD: Duration = Duration.ofMinutes(80)
         private val RETRY: Duration = Duration.ofSeconds(45)
+        private const val EXTRA_POKE = "poke"
 
-        fun start(context: Context) {
-            runCatching { ContextCompat.startForegroundService(context, Intent(context, LiveMatchService::class.java)) }
+        fun start(context: Context, poke: Boolean = false) {
+            runCatching {
+                ContextCompat.startForegroundService(context, Intent(context, LiveMatchService::class.java).putExtra(EXTRA_POKE, poke))
+            }
         }
     }
 }

@@ -71,18 +71,22 @@ class PlboxApp : Application(), SingletonImageLoader.Factory {
     private fun createChannels() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannelGroup(NotificationChannelGroup(GROUP, "Matches"))
+        // content.md 6.1: ids kept from 0.1, display names renamed, `news` added.
         val channels = listOf(
-            NotificationChannel(CH_GOALS, "Goals", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "A goal in a match you follow"
+            NotificationChannel(CH_GOALS, "Goals and red cards", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Goals, goals ruled out, penalties and red cards in your matches"
             },
-            NotificationChannel(CH_EVENTS, "Match events", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Kick-off, red cards, half-time and full-time"
+            NotificationChannel(CH_EVENTS, "Match status", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Kick-off, half-time, full time, abandoned"
             },
-            NotificationChannel(CH_PREMATCH, "Before kick-off", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Line-ups and reminders"
+            NotificationChannel(CH_PREMATCH, "Line-ups and fixtures", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Line-ups, kick-off moved, time confirmed, postponed"
+            },
+            NotificationChannel(CH_NEWS, "Team news and highlights", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Team news, bans, highlights and monthly awards, without sound"
             },
             NotificationChannel(CH_LIVE, "Live score", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "The ongoing score while a match is on"
+                description = "The pinned score while your match is on"
                 setShowBadge(false)
             },
         )
@@ -96,6 +100,7 @@ class PlboxApp : Application(), SingletonImageLoader.Factory {
         const val CH_EVENTS = "events"
         const val CH_PREMATCH = "prematch"
         const val CH_LIVE = "live"
+        const val CH_NEWS = "news"
     }
 }
 
