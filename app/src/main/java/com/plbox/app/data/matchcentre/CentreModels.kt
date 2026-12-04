@@ -212,6 +212,9 @@ data class TopPerformer(
     val bonus: Int,
     /** "1 goal", "6 saves, clean sheet", "14 defensive actions", "30 BPS". */
     val reason: String,
+    /** 1-based BPS rank; players level on BPS share it ([tied], shown "=3"). */
+    val rank: Int = 1,
+    val tied: Boolean = false,
 )
 
 data class TopPerformers(val players: List<TopPerformer>, val provisional: Boolean)

@@ -65,7 +65,6 @@ import com.plbox.app.ui.components.SubGlyph
 import com.plbox.app.ui.theme.PlTheme
 import com.plbox.app.ui.theme.PlType
 import com.plbox.app.ui.theme.Space
-import com.plbox.app.ui.theme.groupShape
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -104,8 +103,11 @@ internal fun MatchCommentarySection(
     val colors = PlTheme.colors
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    var keyOnly by rememberSaveable { mutableStateOf(false) }
     val finished = model?.situation?.phase?.let { it.finished || it == com.plbox.app.data.matchcentre.Phase.Abandoned } == true
+    // After FT the page opens on Key, oldest first (content.md 4.8); live it stays on All. The reader's own choice
+    // sticks once made, and a screen that was open at the whistle keeps what it showed.
+    var keyChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val keyOnly = keyChoice ?: (finished && !keptLive)
     var latestFirst by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val newestFirst = latestFirst ?: (!finished || keptLive)
     val all = model?.commentary
@@ -149,7 +151,7 @@ internal fun MatchCommentarySection(
                         listOf("Key" to true, "All" to false).forEachIndexed { i, (label, key) ->
                             ToggleButton(
                                 checked = keyOnly == key,
-                                onCheckedChange = { keyOnly = key },
+                                onCheckedChange = { keyChoice = key },
                                 modifier = Modifier.height(40.dp),
                                 shapes = if (i == 0) ButtonGroupDefaults.connectedLeadingButtonShapes() else ButtonGroupDefaults.connectedTrailingButtonShapes(),
                                 colors = ToggleButtonDefaults.colors(
@@ -182,10 +184,11 @@ internal fun MatchCommentarySection(
                     EmptyState(R.drawable.ic_chat, if (keyOnly) "No key moments yet." else "Commentary will appear here as it comes in.")
                 }
             }
+            // One card for the page: each entry is a slice of it (no per-entry cards), 12 dp apart, 16 dp inside.
             items(lines.size, key = { lines[it].key }, contentType = { if (CommentaryKinds.isPeriod(lines[it])) 1 else 0 }) { i ->
                 val c = lines[i]
-                Box(Modifier.animateItem()) {
-                    if (CommentaryKinds.isPeriod(c)) PeriodLine(c) else CommentaryRow(c, i, lines.size)
+                CardSlice(first = i == 0, last = i == lines.lastIndex, Modifier.animateItem()) {
+                    if (CommentaryKinds.isPeriod(c)) PeriodLine(c) else CommentaryRow(c)
                 }
             }
             if (newestFirst && model.commentaryMore) {
@@ -223,39 +226,57 @@ internal fun MatchCommentarySection(
     }
 }
 
-/** A commentary entry: minute, type glyph, text. Goals sit on ink with a volt ball. */
+/** A slice of the page's one commentary card: the card's top corners on the first entry, its bottom on the last. */
 @Composable
-private fun CommentaryRow(c: CommentaryLine, index: Int, count: Int) {
+private fun CardSlice(first: Boolean, last: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val r = com.plbox.app.ui.theme.Radii.card
+    Box(
+        modifier
+            .padding(horizontal = Space.screen)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = if (first) r else 0.dp, topEnd = if (first) r else 0.dp, bottomStart = if (last) r else 0.dp, bottomEnd = if (last) r else 0.dp))
+            .background(PlTheme.colors.card)
+            .padding(horizontal = 16.dp)
+            .padding(top = if (first) 16.dp else 6.dp, bottom = if (last) 16.dp else 6.dp),
+    ) { content() }
+}
+
+/**
+ * A commentary entry: minute, type glyph, text. Key entries (goals, cards, subs, VAR, chances) are SemiBold with
+ * their glyph; a goal's minute sits in an ink pill with the volt ball.
+ */
+@Composable
+private fun CommentaryRow(c: CommentaryLine) {
     val colors = PlTheme.colors
     val goal = CommentaryKinds.isGoal(c)
     val key = CommentaryKinds.isKey(c)
-    val bg = if (goal) colors.ink else colors.card
-    val fg = if (goal) colors.onInk else colors.onSurface
     Row(
         Modifier
-            .padding(horizontal = Space.screen)
-            .padding(bottom = Space.groupGap)
             .fillMaxWidth()
-            .clip(groupShape(index, count))
-            .background(bg)
-            .heightIn(min = 52.dp)
-            .padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+            .heightIn(min = 40.dp)
             .clearAndSetSemantics { contentDescription = listOfNotNull(c.minuteLabel?.let { "Minute $it" }, c.text).joinToString(". ") },
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            c.minuteLabel ?: "",
-            style = PlType.scoreXS,
-            color = if (goal) colors.volt else if (key) colors.onSurface else colors.caption,
-            modifier = Modifier.width(52.dp - 12.dp),
-            textAlign = TextAlign.End,
-        )
+        Box(Modifier.width(44.dp).heightIn(min = 22.dp), contentAlignment = Alignment.TopEnd) {
+            val minute = c.minuteLabel ?: ""
+            if (goal && minute.isNotEmpty()) {
+                Text(
+                    minute,
+                    style = PlType.scoreXS,
+                    color = colors.volt,
+                    maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.ink).padding(horizontal = 6.dp, vertical = 1.dp),
+                )
+            } else {
+                Text(minute, style = PlType.scoreXS, color = if (key) colors.onSurface else colors.caption, maxLines = 1, textAlign = TextAlign.End)
+            }
+        }
         Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { CommentaryGlyph(c, goal) }
         Text(
             c.text,
             style = PlTheme.typography.bodyMedium,
-            fontWeight = if (key) FontWeight.Medium else null,
-            color = fg,
+            fontWeight = if (key) FontWeight.SemiBold else null,
+            color = colors.onSurface,
             modifier = Modifier.weight(1f),
         )
     }
@@ -267,7 +288,7 @@ private fun CommentaryGlyph(c: CommentaryLine, goal: Boolean) {
     val colors = PlTheme.colors
     val quiet = colors.onSurfaceVariant
     when {
-        goal -> BallGlyph(size = 18.dp, tint = colors.volt, contentDescription = null)
+        goal -> BallGlyph(size = 18.dp, tint = colors.onSurface, contentDescription = null)
         c.type == "yellow card" -> CardGlyph(CardColour.Yellow, height = 14.dp)
         c.type == "secondyellow card" -> CardGlyph(CardColour.SecondYellow, height = 14.dp)
         c.type == "red card" -> CardGlyph(CardColour.Red, height = 14.dp)
@@ -288,14 +309,14 @@ private fun CommentaryGlyph(c: CommentaryLine, goal: Boolean) {
 @Composable
 private fun PeriodLine(c: CommentaryLine) {
     val colors = PlTheme.colors
-    Box(Modifier.fillMaxWidth().padding(vertical = Space.s), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().padding(vertical = Space.xs), contentAlignment = Alignment.Center) {
         Text(
             c.text.trimEnd('.'),
             style = PlTheme.typography.labelMedium,
             color = colors.onSurfaceVariant,
             textAlign = TextAlign.Center,
             modifier = Modifier
-                .padding(horizontal = Space.screen + 16.dp)
+                .padding(horizontal = 16.dp)
                 .clip(RoundedCornerShape(50))
                 .background(colors.chip)
                 .heightIn(min = 32.dp)

@@ -226,4 +226,12 @@ class PlayerLogicTest {
         assertEquals("De Zerbi", managers["6"])
         assertEquals("Arbeloa Coca", managers["54"])
     }
+
+    @Test fun `an availability note 14 days old or more reads since its date`() {
+        val now = java.time.Instant.parse("2026-12-04T12:00:00Z")
+        val london = java.time.ZoneId.of("Europe/London")
+        org.junit.Assert.assertEquals("since 22 Oct", com.plbox.app.ui.player.PlayerCopy.newsAge(java.time.Instant.parse("2026-10-22T09:30:00Z"), now, london))
+        org.junit.Assert.assertEquals("updated 3 d ago", com.plbox.app.ui.player.PlayerCopy.newsAge(java.time.Instant.parse("2026-12-01T12:00:00Z"), now, london))
+        org.junit.Assert.assertNull(com.plbox.app.ui.player.PlayerCopy.newsAge(null, now, london))
+    }
 }

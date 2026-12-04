@@ -1,5 +1,7 @@
 package com.plbox.app.ui.match
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -124,9 +126,7 @@ internal class MinuteAxis(val first: Int, val second: Int, val firstOnly: Boolea
 @Composable
 internal fun MomentumCard(match: Match, block: MomentumBlock, names: (String?) -> String?, modifier: Modifier = Modifier, added: Int? = null) {
     val colors = PlTheme.colors
-    val (homeColor, awayColor) = remember(match.home.club.id, match.away.club.id, colors.card, colors.isDark) {
-        ClubColors.dataPair(match.home.club.palette, match.away.club.palette, colors.card, colors.isDark, colors.onSurfaceVariant)
-    }
+    val (homeColor, awayColor) = rememberMatchColors(match)
     Column(
         modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.card)).background(colors.card).padding(16.dp),
     ) {
@@ -183,6 +183,14 @@ private fun MomentumPlot(match: Match, block: MomentumBlock, homeColor: Color, a
         reveal.animateTo(1f, tween(PlMotion.MOMENTUM_MAX_MS, easing = LinearEasing))
         revealed = true
     }
+    // Later polls: the newest bars grow from the axis (defaultSpatial) instead of appearing at full height.
+    var settled by remember(match.id, block.firstHalfOnly) { mutableIntStateOf(points.size) }
+    val newGrow = remember(match.id, block.firstHalfOnly, points.size) { Animatable(if (points.size > settled) 0f else 1f) }
+    val growSpec = PlTheme.motion.defaultSpatialSpec<Float>()
+    LaunchedEffect(newGrow) {
+        if (newGrow.value < 1f && !reduced) newGrow.animateTo(1f, growSpec) else newGrow.snapTo(1f)
+        settled = points.size
+    }
     val first = remember(facts) {
         facts.lengths[1] ?: max(45, max(points.filter { it.half == Half.First }.maxOfOrNull { it.minute } ?: 45, block.goals.filter { it.half == Half.First }.maxOfOrNull { it.minute } ?: 45))
     }
@@ -205,7 +213,9 @@ private fun MomentumPlot(match: Match, block: MomentumBlock, homeColor: Color, a
         val awayPlaced = remember(axis, awayMarkers) { placeMarkers(awayMarkers.map { it to axis.x(it.half, it.minute) }.sortedBy { it.second }, minGap) }
         val homeBand = if (homePlaced.any { it.lane == 1 }) BAND_TWO_LANES else BAND
         val awayBand = if (awayPlaced.any { it.lane == 1 }) BAND_TWO_LANES else BAND
-        val maxAbs = remember(points) { points.maxOfOrNull { abs(it.combined) }?.takeIf { it > 0f } ?: 1f }
+        val peak = remember(points) { points.maxOfOrNull { abs(it.combined) }?.takeIf { it > 0f } ?: 1f }
+        // The y-scale eases to a new peak (slowEffects) rather than every bar jumping when one outgrows it.
+        val maxAbs by animateFloatAsState(peak, PlTheme.motion.slowEffectsSpec(), label = "momentum-peak")
         val lateFrom = remember(points, block.emphasiseLate) {
             if (!block.emphasiseLate) null else points.lastOrNull()?.let { last -> (if (last.half == Half.Second) last.minute else 90) - 20 }
         }
@@ -226,7 +236,7 @@ private fun MomentumPlot(match: Match, block: MomentumBlock, homeColor: Color, a
                     val stagger = minOf(PlMotion.MOMENTUM_STAGGER_MS.toFloat(), (PlMotion.MOMENTUM_MAX_MS - 200f) / n)
                     val t = reveal.value * PlMotion.MOMENTUM_MAX_MS
                     points.forEachIndexed { i, p ->
-                        val grow = ((t - i * stagger) / 200f).coerceIn(0f, 1f)
+                        val grow = ((t - i * stagger) / 200f).coerceIn(0f, 1f) * (if (i >= settled) newGrow.value else 1f)
                         if (grow <= 0f) return@forEachIndexed
                         val v = p.combined
                         val h = (abs(v) / maxAbs * barMax * grow).coerceAtLeast(if (v != 0f) 2.dp.toPx() * grow else 0f)

@@ -110,7 +110,7 @@ internal fun MatchTableSection(model: CentreModel?, contentPadding: PaddingValue
                     transitionSpec = { fadeIn(inSpec) togetherWith fadeOut(outSpec) },
                     label = "tableTitle",
                 ) { (title, subtitle) ->
-                    Column(Modifier.padding(start = 4.dp)) {
+                    Column {
                         Text(arrowed(title), style = PlTheme.typography.titleMedium, color = colors.onSurface)
                         subtitle?.let { Text(it, style = PlTheme.typography.bodySmall, color = colors.caption) }
                     }

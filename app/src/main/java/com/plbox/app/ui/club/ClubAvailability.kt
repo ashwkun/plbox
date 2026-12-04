@@ -1,5 +1,6 @@
 package com.plbox.app.ui.club
 
+import com.plbox.app.data.matchcentre.TeamNewsRules
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,7 +52,7 @@ data class ClubAvailability(
             boot ?: return None
             val refs: Map<String, PlayerRef> = squad.orEmpty().associate { it.id to it.ref }
             val played = season.count { it.involves(clubId) && it.isFinished }
-            val news = MatchCentre.teamNews(clubId, boot, full = true, now = now, squad = refs, matchNumber = played + 1)
+            val news = TeamNewsRules.arrange(MatchCentre.teamNews(clubId, boot, full = true, now = now, squad = refs, matchNumber = played + 1), boot)
             return ClubAvailability(true, news.rows, boot.fetchedAt)
         }
     }
@@ -89,10 +90,16 @@ internal fun LazyListScope.squadWatchBlock(
                 Text(emptyText.orEmpty(), style = PlTheme.typography.bodyMedium, color = PlTheme.colors.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
             } else {
                 Column(Modifier.fillMaxWidth()) {
-                    avail.rows.take(8).forEach { PlayerNewsRow(it, club, sharedFrom = FROM_WATCH) }
-                    if (avail.rows.size > 8) {
+                    // One booking from a ban is its own group, always listed, never counted into "And n more".
+                    val (flagged, ban) = TeamNewsRules.split(avail.rows)
+                    flagged.take(8).forEach { PlayerNewsRow(it, club, sharedFrom = FROM_WATCH) }
+                    if (flagged.size > 8) {
                         Spacer(Modifier.height(4.dp))
-                        Text("And ${avail.rows.size - 8} more in the squad list", style = PlTheme.typography.labelMedium, color = PlTheme.colors.caption)
+                        Text("And ${flagged.size - 8} more in the squad list", style = PlTheme.typography.labelMedium, color = PlTheme.colors.caption)
+                    }
+                    if (ban.isNotEmpty()) {
+                        if (flagged.isNotEmpty()) Spacer(Modifier.height(8.dp))
+                        ban.forEach { PlayerNewsRow(it, club, sharedFrom = FROM_WATCH) }
                     }
                 }
             }

@@ -1,5 +1,9 @@
 package com.plbox.app.ui.player
 
+import com.plbox.app.ui.components.rememberEntranceWindow
+import com.plbox.app.ui.components.LocalEntranceWindow
+import androidx.compose.animation.animateColorAsState
+import com.plbox.app.ui.components.PageRefreshBox
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -112,6 +116,8 @@ fun PlayerScreen(playerId: String, from: String? = null, hint: PlayerHint? = nul
     val fill = Color(palette.field)
     val name = player?.ref?.name ?: hint?.name?.let(::hintName)
     val shirt = player?.ref?.shirt ?: hint?.shirt
+    // Pull to refresh: every feed of the page, forced (B16).
+    PageRefreshBox(refreshing = season.refreshing, onRefresh = vm::refresh) {
     DetailScaffold(
         sections = listOf(DetailSection("overview", "Overview", R.drawable.ic_person, R.drawable.ic_person)),
         section = null,
@@ -131,7 +137,8 @@ fun PlayerScreen(playerId: String, from: String? = null, hint: PlayerHint? = nul
         compactBar = { PlayerCompactBar(playerId, name?.let(Format::full), palette, fill, shirt, name) },
         headerLuminanceLight = ClubColors.lightStatusIcons(fill),
     ) { _, padding ->
-        PlayerBody(vm, padding)
+        CompositionLocalProvider(LocalEntranceWindow provides rememberEntranceWindow()) { PlayerBody(vm, padding) }
+    }
     }
 }
 
@@ -158,10 +165,11 @@ private fun PlayerHeader(
 ) {
     val nav = LocalNavigator.current
     val palette = club?.palette ?: Clubs.FALLBACK
-    val fill = Color(palette.field)
-    val on = ClubColors.onPanel(palette, fill)
+    // The palette eases in (defaultEffects) when the club lands after a push without a hint, instead of snapping.
+    val fill by animateColorAsState(Color(palette.field), PlTheme.motion.defaultEffectsSpec(), label = "player-field")
+    val on by animateColorAsState(ClubColors.onPanel(palette, Color(palette.field)), PlTheme.motion.defaultEffectsSpec(), label = "player-on")
     val age = remember(player?.birth) { player?.age(AppClock.today()) }
-    ImmersiveHeader(background = { ClubPanel(palette, Modifier.matchParentSize(), stroke = false) {} }) {
+    ImmersiveHeader(background = { ClubPanel(palette, Modifier.matchParentSize(), fill = fill, onFill = on, stroke = false) {} }) {
         CompositionLocalProvider(LocalPanelFill provides fill, LocalContentColor provides on) {
             Box(Modifier.fillMaxWidth().heightIn(min = 280.dp).testTag("player-header")) {
                 if (shirt != null) {

@@ -11,6 +11,9 @@ import com.plbox.app.model.MatchEvent
  * line. Pure, so the wording is unit-tested.
  */
 object PlayerCopy {
+    /** A recent match's score, home–away whichever side he played for (Principle 11): "0–1" for Liverpool 0–1 Arsenal. */
+    fun score(m: com.plbox.app.model.Match): String = "${m.home.score ?: 0}\u2013${m.away.score ?: 0}"
+
 
     private fun minute(e: MatchEvent): String = e.label + if (e.kind == EventKind.PenaltyGoal) " (pen)" else ""
 
@@ -99,6 +102,16 @@ object PlayerCopy {
     }
 
     /** "Arsenal's", "Spurs'". */
+    /**
+     * When FPL's news was added, for the availability banner: "updated 3 h ago" while it is fresh; from 14 days on,
+     * "since 22 Oct" (a long injury is current, not stale). The Squad watch row keeps "updated n d ago".
+     */
+    fun newsAge(at: java.time.Instant?, now: java.time.Instant, zone: java.time.ZoneId = com.plbox.app.ui.Format.zone()): String? {
+        at ?: return null
+        if (java.time.Duration.between(at, now).toDays() < 14) return com.plbox.app.data.MatchCentre.updatedText(at, now)
+        return "since " + com.plbox.app.data.MatchCentre.dayMonth(at.atZone(zone).toLocalDate())
+    }
+
     fun possessive(name: String): String = if (name.endsWith("s")) "$name'" else "$name's"
 
     private fun ordinal(n: Int): String {

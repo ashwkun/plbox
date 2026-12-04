@@ -74,9 +74,7 @@ fun MatchStatsSection(detail: MatchDetail?, contentPadding: PaddingValues) {
         load.value?.let { MatchCentre.fullStats(it, homeId, awayId, detail.events) }
     }
     val colors = PlTheme.colors
-    val (homeColor, awayColor) = remember(m.home.club, m.away.club, colors) {
-        ClubColors.dataPair(m.home.club.palette, m.away.club.palette, colors.card, colors.isDark, colors.onSurfaceVariant)
-    }
+    val (homeColor, awayColor) = rememberMatchColors(m)
     SectionList(contentPadding) {
         when {
             stats == null && load.loading -> sectionSkeleton(listOf(176, 112, 300))

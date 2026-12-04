@@ -185,6 +185,8 @@ data class AlertScope(
     /** "Mute this match" / "Mute until full time": every row silenced except Live score; FT posts silently. */
     val muted: Boolean,
     val rows: Map<com.plbox.app.data.Alert, Boolean>,
+    /** The Match centre is showing this match ([VisibleMatch]): goals, reds and penalties post silently. */
+    val visible: Boolean = false,
 ) {
     fun on(row: com.plbox.app.data.Alert): Boolean = rows[row] ?: row.default
 }

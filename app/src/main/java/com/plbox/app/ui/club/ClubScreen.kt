@@ -1,5 +1,12 @@
 package com.plbox.app.ui.club
 
+import com.plbox.app.ui.components.rememberEntranceWindow
+import com.plbox.app.ui.components.LocalEntranceWindow
+import androidx.compose.runtime.remember
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.animateContentSize
+import com.plbox.app.ui.components.PageRefreshBox
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -101,6 +108,8 @@ fun ClubScreen(teamId: String, section: String?, from: String? = null) {
     // In-page links ("More" news, Fixtures) move the pager through the route the scaffold already follows.
     var route by rememberSaveable { mutableStateOf(section) }
     LaunchedEffect(section) { if (section != null) route = section }
+    // Pull to refresh: every feed of the page, forced (B16).
+    PageRefreshBox(refreshing = core.refreshing || extras.refreshing, onRefresh = vm::refresh) {
     DetailScaffold(
         sections = Sections.club,
         section = route,
@@ -110,12 +119,15 @@ fun ClubScreen(teamId: String, section: String?, from: String? = null) {
         compactBar = { ClubCompactBar(club, fill) },
         headerLuminanceLight = ClubColors.lightStatusIcons(fill),
     ) { s, padding ->
-        when (s.key) {
-            Sections.matches.key -> ClubMatchesSection(vm, padding)
-            Sections.squad.key -> ClubSquadSection(vm, padding)
-            Sections.news.key -> ClubNewsSection(vm, padding)
-            else -> ClubOverviewSection(vm, padding) { route = it }
+        CompositionLocalProvider(LocalEntranceWindow provides rememberEntranceWindow()) {
+            when (s.key) {
+                Sections.matches.key -> ClubMatchesSection(vm, padding)
+                Sections.squad.key -> ClubSquadSection(vm, padding)
+                Sections.news.key -> ClubNewsSection(vm, padding)
+                else -> ClubOverviewSection(vm, padding) { route = it }
+            }
         }
+    }
     }
 }
 
@@ -126,16 +138,17 @@ fun ClubScreen(teamId: String, section: String?, from: String? = null) {
  */
 @Composable
 private fun ClubHeader(club: Club, core: ClubCore?, extras: ClubExtras?, from: String?) {
-    val row = core?.view?.row
     val ground = core?.matches?.firstOrNull { it.isHome(club.id) }?.venue
     val scorer = extras?.leaders?.firstOrNull { it.label == "Top scorer" }?.leader
     val fill = Color(club.palette.field)
     val on = ClubColors.onPanel(club.palette, fill)
     ImmersiveHeader(
-        background = { ClubPanel(club.palette, Modifier.matchParentSize(), watermark = club, stroke = false) {} },
+        // The crest watermark steps aside while the top scorer's cut-out stands there.
+        background = { ClubPanel(club.palette, Modifier.matchParentSize(), watermark = club.takeIf { scorer == null }, stroke = false) {} },
     ) {
         CompositionLocalProvider(LocalPanelFill provides fill, LocalContentColor provides on) {
-            Box(Modifier.fillMaxWidth().heightIn(min = 272.dp)) {
+            // Lines that land after the first frame fade in, and the header grows to them once (defaultSpatial).
+            Box(Modifier.fillMaxWidth().heightIn(min = 272.dp).animateContentSize(PlTheme.motion.defaultSpatialSpec())) {
                 Row(
                     Modifier.fillMaxWidth().height(56.dp).padding(start = 64.dp, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -157,16 +170,18 @@ private fun ClubHeader(club: Club, core: ClubCore?, extras: ClubExtras?, from: S
                                 sharedFrom = "club-header", clubId = club.id,
                                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp),
                             )
+                            // 16 dp clear of the edge, at most 200 dp wide, so it never crowds the stats row.
                             LowerThirdPlate(
                                 "Top scorer · ${scorer.player.name.surname}",
                                 ring = Color(club.palette.ring),
                                 value = scorer.value.toInt().toString(),
-                                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 14.dp).widthIn(max = 232.dp),
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 14.dp).widthIn(max = 200.dp),
                             )
                         }
                     }
                 }
-                Column(Modifier.padding(start = 20.dp, top = 64.dp, bottom = 20.dp).width(if (scorer != null) 224.dp else 348.dp)) {
+                // A fixed width from the first frame: the top scorer landing later never reflows the name.
+                Column(Modifier.padding(start = 20.dp, top = 64.dp, bottom = 20.dp).width(INFO_W)) {
                     ClubCrest(club, 68.dp, plate = CrestPlate.Club, reservePlate = true, clickable = false, sharedKey = SharedKeys.clubCrest(club.id, from))
                     Spacer(Modifier.height(12.dp))
                     Text(
@@ -176,30 +191,48 @@ private fun ClubHeader(club: Club, core: ClubCore?, extras: ClubExtras?, from: S
                         maxLines = 2,
                         autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(22.sp, 28.sp, 1.sp),
                     )
-                    Format.ground(ground)?.let { Text(it, style = PlTheme.typography.bodyMedium, color = on.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    core?.manager?.let { m ->
-                        Spacer(Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LateLine(Format.ground(ground)) { Text(it, style = PlTheme.typography.bodyMedium, color = on.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    LateLine(core?.manager) { m ->
+                        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PlayerAvatar(m.id, 24.dp, club.palette, name = m.name, clickable = false, contentDescription = null)
                             Text("Manager · ${Format.full(m.name)}", style = PlTheme.typography.bodyMedium, color = on.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    if (row != null) {
-                        Spacer(Modifier.height(12.dp))
-                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Number(row.position.toString(), Format.ordinal(row.position).dropWhile(Char::isDigit), on, "${Format.ordinal(row.position)} in the table")
-                            Number(row.overall.points.toString(), "pts", on, "${row.overall.points} points")
-                            Number(Format.signed(row.overall.goalDifference), "GD", on, "goal difference ${Format.signed(row.overall.goalDifference)}")
-                        }
-                        val results = core.view.form.mapNotNull { it.resultFor(club.id) }
-                        if (results.isNotEmpty()) {
-                            Spacer(Modifier.height(8.dp))
-                            FormPills(results, size = 18.dp)
+                    val stats = core?.view?.let { v -> v.row?.let { r -> r to v.form.mapNotNull { it.resultFor(club.id) } } }
+                    LateLine(stats) { (row, results) ->
+                        Column {
+                            Spacer(Modifier.height(12.dp))
+                            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Number(row.position.toString(), Format.ordinal(row.position).dropWhile(Char::isDigit), on, "${Format.ordinal(row.position)} in the table")
+                                Number(row.overall.points.toString(), "pts", on, "${row.overall.points} points")
+                                Number(Format.signed(row.overall.goalDifference), "GD", on, "goal difference ${Format.signed(row.overall.goalDifference)}")
+                            }
+                            if (results.isNotEmpty()) {
+                                Spacer(Modifier.height(8.dp))
+                                FormPills(results, size = 18.dp)
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+private val INFO_W = 236.dp
+
+/** A header line that may arrive after the first frame: it fades in (defaultEffects) and grows in (defaultSpatial). */
+@Composable
+private fun <T : Any> LateLine(value: T?, content: @Composable (T) -> Unit) {
+    // The last value is kept through the exit, so the line never empties while it fades.
+    var last by remember { mutableStateOf(value) }
+    if (value != null) last = value
+    androidx.compose.animation.AnimatedVisibility(
+        visible = value != null,
+        enter = fadeIn(PlTheme.motion.defaultEffectsSpec()) + expandVertically(PlTheme.motion.defaultSpatialSpec()),
+        exit = fadeOut(PlTheme.motion.fastEffectsSpec()) + shrinkVertically(PlTheme.motion.defaultSpatialSpec()),
+    ) {
+        last?.let { content(it) }
     }
 }
 
@@ -213,7 +246,7 @@ private fun Number(value: String, suffix: String, on: Color, description: String
 
 /**
  * The status chip (5.3 header): "Live 1–0 67'", "HT 1–0", "FT 2–1 · W", "Next · Sun 16:30", "Postponed",
- * "Abandoned 67'". Scores read ours first. Tap opens the match.
+ * "Abandoned 67'". Scores read home–away (Principle 11). Tap opens the match.
  */
 @Composable
 private fun StatusPill(core: ClubCore, on: Color) {
@@ -223,9 +256,9 @@ private fun StatusPill(core: ClubCore, on: Color) {
     val text = when {
         m.abandoned -> "Abandoned ${m.stoppedAt ?: ""}".trim()
         m.state == MatchState.Postponed -> "Postponed"
-        m.state == MatchState.HalfTime -> "HT ${ClubCopy.ours(m, clubId)}"
-        m.isLive -> "Live ${ClubCopy.ours(m, clubId)} ${m.clockLabel ?: ""}".trim()
-        m.isFinished -> "FT ${ClubCopy.ours(m, clubId)}" + (m.resultFor(clubId)?.let { " · ${it.letter}" } ?: "")
+        m.state == MatchState.HalfTime -> "HT ${ClubCopy.score(m)}"
+        m.isLive -> "Live ${ClubCopy.score(m)} ${m.clockLabel ?: ""}".trim()
+        m.isFinished -> "FT ${ClubCopy.score(m)}" + (m.resultFor(clubId)?.let { " · ${it.letter}" } ?: "")
         else -> "Next · ${day(m)} ${if (m.tbc) "TBC" else Format.time(m.kickoff)}"
     }
     val live = m.isLive

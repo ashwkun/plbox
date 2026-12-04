@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -32,6 +33,7 @@ import com.plbox.app.data.matchcentre.ElsewhereRow
 import com.plbox.app.data.matchcentre.KeyMoments
 import com.plbox.app.data.matchcentre.LiveLayout
 import com.plbox.app.data.matchcentre.LiveModel
+import com.plbox.app.data.matchcentre.LiveSlot
 import com.plbox.app.data.matchcentre.Moment
 import com.plbox.app.data.matchcentre.SummaryLayout
 import com.plbox.app.data.matchcentre.SummaryModel
@@ -41,6 +43,7 @@ import com.plbox.app.ui.components.PlIcon
 import com.plbox.app.ui.components.PlIcons
 import com.plbox.app.ui.components.ScoreLineRow
 import com.plbox.app.ui.components.SectionHeader
+import com.plbox.app.ui.components.Skeleton
 import com.plbox.app.ui.theme.PlTheme
 import com.plbox.app.ui.theme.Space
 import com.plbox.app.ui.theme.groupShape
@@ -91,18 +94,21 @@ private fun LazyListScope.liveBlocks(
     onAll: () -> Unit,
     onSection: (String) -> Unit,
 ) {
+    // Fixed slots in the 4.5 order. A slot whose source hasn't answered holds a final-size skeleton under its own
+    // key, and the content crossfades in inside it: nothing is ever inserted above what the reader is looking at.
     val m = model.match
+    val pending = live.pending
     if (live.layout == LiveLayout.HalfTime) {
         live.ht?.let { ht ->
             block("ht", stagger) {
-                SectionHeader("Half-time", top = Space.s)
+                SectionHeader("Half-time", top = 0.dp)
                 HtCardView(ht, m)
             }
         }
-    } else if (live.now.isNotEmpty()) {
+    } else if (live.now.isNotEmpty() || LiveSlot.Now in pending) {
         block("now", stagger) {
-            SectionHeader("Now", top = Space.s)
-            NowBlock(live.now, m)
+            SectionHeader("Now", top = 0.dp)
+            Slot(LiveSlot.Now in pending, NOW_SKELETON) { NowBlock(live.now, m) }
         }
     }
     if (live.xi.isNotEmpty()) {
@@ -111,13 +117,21 @@ private fun LazyListScope.liveBlocks(
             XiBlock(live.xi, m) { onSection(CentreBuilder.LINEUPS) }
         }
     }
-    live.momentum?.let { mb ->
+    if (live.momentum != null || LiveSlot.Momentum in pending) {
         block("momentum", stagger) {
-            MomentumCard(m, mb, model.names::surname, Modifier.padding(start = Space.screen, end = Space.screen, top = Space.sectionAbove), added = model.header.added)
+            Slot(LiveSlot.Momentum in pending, MOMENTUM_SKELETON, Modifier.padding(top = Space.sectionAbove)) {
+                live.momentum?.let { mb ->
+                    MomentumCard(m, mb, model.names::surname, Modifier.padding(start = Space.screen, end = Space.screen, top = Space.sectionAbove), added = model.header.added)
+                }
+            }
         }
     }
-    live.asItStands?.let { a ->
-        block("asItStands", stagger) { AsItStandsCard(a) }
+    if (live.asItStands != null || LiveSlot.AsItStands in pending) {
+        block("asItStands", stagger) {
+            Slot(LiveSlot.AsItStands in pending, AS_IT_STANDS_SKELETON, Modifier.padding(top = Space.sectionAbove)) {
+                live.asItStands?.let { AsItStandsCard(it) }
+            }
+        }
     }
     if (live.moments.isNotEmpty()) {
         val shown = if (allMoments) live.moments else live.moments.take(LIVE_MOMENTS)
@@ -128,13 +142,37 @@ private fun LazyListScope.liveBlocks(
         momentItems(momentRows(shown), m, model.names, model.focusClubId)
         if (more > 0) moreRow("momentsAll", "All key events (${live.moments.size})", onAll)
     }
-    live.keyStats?.let { ks ->
+    if (live.keyStats != null || LiveSlot.KeyStats in pending) {
         block("keyStats", stagger) {
             SectionHeader("Key stats", action = "All stats", onAction = { onSection(CentreBuilder.STATS) })
-            KeyStatsCard(ks, m)
+            Slot(LiveSlot.KeyStats in pending, KEY_STATS_SKELETON) { live.keyStats?.let { KeyStatsCard(it, m) } }
         }
     }
     elsewhere(model.elsewhere)
+}
+
+/** Final-size skeleton heights (dp) of the live slots that load on their own. */
+private const val NOW_SKELETON = 168
+private const val MOMENTUM_SKELETON = 236
+private const val AS_IT_STANDS_SKELETON = 340
+private const val KEY_STATS_SKELETON = 264
+
+/**
+ * One slot's content, or its final-size skeleton while [pending]: a crossfade inside the slot (defaultEffects),
+ * so the slot keeps its key and its place in the list.
+ */
+@Composable
+private fun Slot(pending: Boolean, skeletonHeight: Int, skeletonModifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    androidx.compose.animation.Crossfade(pending, animationSpec = PlTheme.motion.defaultEffectsSpec(), label = "slot") { wait ->
+        if (wait) {
+            Skeleton(
+                skeletonModifier.padding(horizontal = Space.screen).fillMaxWidth().height(skeletonHeight.dp),
+                RoundedCornerShape(com.plbox.app.ui.theme.Radii.card),
+            )
+        } else {
+            androidx.compose.foundation.layout.Column { content() }
+        }
+    }
 }
 
 // ---- Summary (4.6) ---------------------------------------------------------------------------------------
@@ -149,7 +187,7 @@ private fun LazyListScope.summaryBlocks(
 ) {
     val m = model.match
     s.banner?.let { b -> block("banner", stagger) { BannerCard(b) } }
-    s.highlights?.let { h -> block("highlights", stagger) { HighlightsTile(h, m, Modifier.padding(top = Space.s)) } }
+    s.highlights?.let { h -> block("highlights", stagger) { HighlightsTile(h, m) } }
     val archived = s.layout == SummaryLayout.Archived
     if (!archived) s.whatItMeans?.let { w -> whatItMeans(model, w, stagger) }
     moments(model, s.moments, stagger, allMoments, onAll)
@@ -197,7 +235,7 @@ private fun LazyListScope.afterWhistleBlocks(
     s.highlights?.let { h ->
         item(key = "highlights") {
             val atTop = remember { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 }
-            if (atTop) HighlightsTile(h, m, Modifier.padding(top = Space.s))
+            if (atTop) HighlightsTile(h, m)
         }
     }
     s.momentum?.let { mb ->

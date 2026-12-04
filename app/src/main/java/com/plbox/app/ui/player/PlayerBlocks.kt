@@ -49,7 +49,6 @@ import com.plbox.app.model.Player
 import com.plbox.app.model.Position
 import com.plbox.app.model.SeasonStats
 import com.plbox.app.ui.Format
-import com.plbox.app.ui.club.ClubCopy
 import com.plbox.app.ui.club.Eyebrow
 import com.plbox.app.ui.club.PageCard
 import com.plbox.app.ui.club.ResultPill
@@ -361,7 +360,7 @@ private val rowDate = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 
 /**
  * A Recent matches row (64 dp): opponent crest 24 and "Fulham (H)", then "29 Nov · Started · 90 min · 1 goal";
- * our score first in scoreS and the W/D/L pill. A 4 dp result bar on the leading edge. Tap → Match (the crest
+ * the score home–away in scoreS (Principle 11) and the W/D/L pill for his side. A 4 dp result bar on the leading edge. Tap → Match (the crest
  * and score fly to its header).
  */
 @Composable
@@ -418,7 +417,7 @@ internal fun RecentMatchRow(r: RecentRow, clubId: String, shape: Shape, modifier
         }
         Spacer(Modifier.width(8.dp))
         Row(Modifier.sharedScoreBug(SharedKeys.scoreBug(m.id, FROM_RECENT)), verticalAlignment = Alignment.CenterVertically) {
-            Text(ClubCopy.ours(m, clubId), style = PlType.scoreS, color = colors.onSurface)
+            Text(PlayerCopy.score(m), style = PlType.scoreS, color = colors.onSurface)
         }
         Spacer(Modifier.width(10.dp))
         ResultPill(m, clubId)
