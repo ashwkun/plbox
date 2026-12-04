@@ -144,7 +144,7 @@ class PlayerPageViewModel(private val app: PlboxApp, val playerId: String) : Fee
             league.api.content(40, "SDP_FOOTBALL_PLAYER:$playerId").content.mapNotNull(NewsLogic::read)
         }
         return raw.filterNot(NewsLogic::dropped)
-            .filter { !it.item.published.isBefore(cutoff) }
+            .filter { !it.item.published.isBefore(cutoff) && !it.item.published.isAfter(league.clock()) }
             .sortedByDescending { it.item.published }
             .distinctBy { it.item.title.lowercase() }
             .map { it.item }

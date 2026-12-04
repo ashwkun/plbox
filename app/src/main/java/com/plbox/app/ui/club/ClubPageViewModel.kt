@@ -123,7 +123,7 @@ class ClubPageViewModel(private val app: PlboxApp, val clubId: String) : FeedVie
         val season = league.season.all()
         val focus = ClubLogic.focus(season, clubId, league.clock())
         val matchId = focus.match?.id?.takeIf { focus.state != ClubState.Quiet && focus.state != ClubState.Next }
-        NewsLogic.order(league.clubNews(clubId, matchId, force), focus.match, focus.state)
+        NewsLogic.order(league.clubNews(clubId, matchId, force), focus.match, focus.state, league.clock())
     }
 
     /** FPL availability (Squad watch, Squad badges); FPL is optional, so a failure is [ClubAvailability.None]. */

@@ -75,7 +75,9 @@ The app root sets `Modifier.semantics { testTagsAsResourceId = true }`. Apply th
 | `club-row` | Every tappable club row, crest or header that opens a club |
 | `player-row` | Every tappable player element that opens a player |
 | `bell` | Every match alert toggle |
-| `section-<name>` | Detail-screen section toggles (floating toolbar), e.g. `section-stats`, `section-lineups`, `section-squad` |
+
+A node carries one tag, so a card that opens a match is `match-row` even when it is also something more specific (the Club page's focus cards, Today's hero). Rows that only expand (a Table row) are not `club-row`; their crest and "Open <club>" button are.
+| `section-<name>` | Detail-screen section toggles (floating toolbar), e.g. `section-stats`, `section-lineups`, `section-table`, `section-squad` |
 | `back` | The top-bar back button |
 
 ## Deep links
@@ -84,7 +86,7 @@ The app root sets `Modifier.semantics { testTagsAsResourceId = true }`. Apply th
 |---|---|
 | `plbox://tab/<today\|matches\|table\|stats\|news>` | A root tab |
 | `plbox://match/<id>` | Match centre on its state's default tab |
-| `plbox://match/<id>?section=<name>` | Match centre on a given section: `live`, `summary`, `stats`, `lineups`, `commentary`, `preview` |
+| `plbox://match/<id>?section=<name>` | Match centre on a given section: `live`, `summary`, `stats`, `lineups`, `commentary`, `preview`, `table`, `info` (a section the match's state doesn't have opens its default tab) |
 | `plbox://club/<id>[?section=<name>]` | Club page (sections per design.md 3.6) |
 | `plbox://player/<id>` | Player page |
 | `plbox://alerts` | Alerts |
@@ -138,7 +140,7 @@ The Robolectric harness (`app/src/test/java/com/plbox/app/ui/ShotsTest.kt`) rend
 | Property | Values | Default |
 |---|---|---|
 | `plbox.shots` | Output directory (required) | — |
-| `plbox.screens` | `today`, `matches`, `matches:<mw>`, `table`, `table:<after mw>`, `stats`, `stats:<board>`, `news`, `search`, `alerts`, `gallery`, `match:<id>[:<section>]`, `club:<id>[:<section>]`, `player:<id>` | `today,matches,table,stats,news,alerts,gallery` |
+| `plbox.screens` | `today`, `matches`, `matches:<mw>`, `table`, `table:<after mw>`, `stats`, `stats:<board>` (`stats:clubs-xg` for a club board), `news`, `search`, `search:<query>`, `story:<id>`, `alerts`, `gallery`, `match:<id>[:<section>]`, `club:<id>[:<section>]`, `player:<id>` | `today,matches,table,stats,news,alerts,gallery` |
 | `plbox.scenes` | `live` (real network and clock) and/or a replay scene (`pre-early`, `pre`, `live1`, `ht`, `live2`, `ft`, `goal-before`, `goal-after`) | `live` |
 | `plbox.themes` | `light`, `dark` | both |
 | `plbox.follow` | Club ids to follow, e.g. `6` or `6,54` | none |
@@ -151,6 +153,8 @@ With `plbox.insets` the insets are dispatched to the window, so edge-to-edge hea
 ./gradlew :app:testDebugUnitTest --tests '*ShotsTest*' -Dplbox.shots=/tmp/shots \
     -Dplbox.screens=today,match:2645324,club:6 -Dplbox.scenes=live,pre -Dplbox.insets=true
 ```
+
+`--tests '*ShotsTest*'` also runs `StatsNewsShotsTest`, which renders only what the shell can't start on: the story reader (`story:<id>[:video|:nested]`) and a typed search (`search:<query>`); ShotsTest leaves those two to it. The Alerts screen with notifications allowed is `AlertsOnShots` (`--tests '*AlertsOnShots*'`), since Robolectric denies the permission to ShotsTest.
 
 Files are named `<screen>[-<scene>][-dark].png`, with `:` in the screen written as `-`: `today.png`, `today-pre-dark.png`, `match-2645324-pre.png`. The canvas is 412 dp wide at xhdpi and tall, so a whole scrolling screen fits in one image; the bottom bar and the section toolbar sit at the bottom of it. A replay scene answers only the calls it recorded; anything else (a club's next fixture, say) goes to the network and shows today's real data. The shot is taken once no network call or image load has been in flight for 1.5 s. Gradle never skips or caches a run with `plbox.shots` set.
 

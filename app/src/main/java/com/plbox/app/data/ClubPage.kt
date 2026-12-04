@@ -471,8 +471,9 @@ object NewsLogic {
      * previews first; otherwise newest first. Duplicate titles keep the newest. Highlights stay classed so the result
      * card can lead with them.
      */
-    fun order(items: List<TaggedNews>, focus: Match?, state: ClubState): List<ClassedNews> {
-        val kept = items.filterNot(::dropped)
+    fun order(items: List<TaggedNews>, focus: Match?, state: ClubState, now: Instant? = null): List<ClassedNews> {
+        // Items dated after the clock (a replay scene, or a feed's scheduled post) are held back until then.
+        val kept = items.filterNot(::dropped).filter { now == null || !it.item.published.isAfter(now) }
             .sortedByDescending { it.item.published }
             .distinctBy { it.item.id }
             .distinctBy { it.item.title.lowercase().replace(Regex("[^a-z0-9]"), "") }
