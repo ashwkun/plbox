@@ -41,20 +41,20 @@ class MatchUiLogicTest {
 
     @Test fun `tabs never yank`() {
         val pre = listOf("preview", "lineups", "table")
-        assertEquals(pre, MatchTabs.merge(null, pre))
+        assertEquals(pre, MatchTabs.merge(null, pre).order)
         // Kick-off: Live goes first, nothing shown disappears, new tabs are appended.
-        val live = MatchTabs.merge(pre, listOf("live", "lineups", "commentary", "table"))
+        val live = MatchTabs.merge(pre, listOf("live", "lineups", "commentary", "table")).order
         assertEquals(listOf("live", "preview", "lineups", "table", "commentary"), live)
         // Stats switch on mid-match: appended, never inserted.
-        val stats = MatchTabs.merge(live, listOf("live", "stats", "lineups", "commentary", "table"))
+        val stats = MatchTabs.merge(live, listOf("live", "stats", "lineups", "commentary", "table")).order
         assertEquals(live + "stats", stats)
         // Full time: Summary takes Live's slot.
-        val ft = MatchTabs.merge(stats, listOf("summary", "stats", "lineups", "commentary", "table"))
+        val ft = MatchTabs.merge(stats, listOf("summary", "stats", "lineups", "commentary", "table")).order
         assertEquals(listOf("summary", "preview", "lineups", "table", "commentary", "stats"), ft)
         // Opened at full time: the state's own order.
-        assertEquals(listOf("summary", "stats"), MatchTabs.merge(emptyList(), listOf("summary", "stats")))
+        assertEquals(listOf("summary", "stats"), MatchTabs.merge(emptyList(), listOf("summary", "stats")).order)
         // Summary when Live was never shown goes first.
-        assertEquals(listOf("summary", "preview"), MatchTabs.merge(listOf("preview"), listOf("summary")))
+        assertEquals(listOf("summary", "preview"), MatchTabs.merge(listOf("preview"), listOf("summary")).order)
     }
 
     @Test fun `the Key filter keeps what matters and the page hides the line-up note`() {

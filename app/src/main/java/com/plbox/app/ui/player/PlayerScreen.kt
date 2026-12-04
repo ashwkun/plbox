@@ -4,6 +4,7 @@ import com.plbox.app.ui.components.rememberEntranceWindow
 import com.plbox.app.ui.components.LocalEntranceWindow
 import androidx.compose.animation.animateColorAsState
 import com.plbox.app.ui.components.PageRefreshBox
+import com.plbox.app.ui.components.HeaderBottomEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -169,7 +170,13 @@ private fun PlayerHeader(
     val fill by animateColorAsState(Color(palette.field), PlTheme.motion.defaultEffectsSpec(), label = "player-field")
     val on by animateColorAsState(ClubColors.onPanel(palette, Color(palette.field)), PlTheme.motion.defaultEffectsSpec(), label = "player-on")
     val age = remember(player?.birth) { player?.age(AppClock.today()) }
-    ImmersiveHeader(background = { ClubPanel(palette, Modifier.matchParentSize(), fill = fill, onFill = on, stroke = false) {} }) {
+    ImmersiveHeader(
+        background = {
+            ClubPanel(palette, Modifier.matchParentSize(), fill = fill, onFill = on, stroke = false) {}
+            // Dark separation along the bottom curve when the field is close to the surface (quality bar 28).
+            HeaderBottomEdge(fill, on)
+        },
+    ) {
         CompositionLocalProvider(LocalPanelFill provides fill, LocalContentColor provides on) {
             Box(Modifier.fillMaxWidth().heightIn(min = 280.dp).testTag("player-header")) {
                 if (shirt != null) {
@@ -327,7 +334,8 @@ private fun PlayerBody(vm: PlayerPageViewModel, padding: PaddingValues) {
                         if (anyInvolvement) "Recent matches" else "${PlayerCopy.possessive(club.shortName)} last ${recent.size}",
                         Modifier.animateItem(),
                         action = "Fixtures",
-                        onAction = { nav.openClub(club.id, section = "matches") },
+                        // The header's club crest (SharedKeys.clubCrest(id, FROM_PLAYER_HEADER)) flies to the Club header.
+                        onAction = { nav.openClub(club.id, section = "matches", from = FROM_PLAYER_HEADER) },
                     )
                 }
                 recent.forEachIndexed { i, r ->

@@ -1,17 +1,16 @@
 package com.plbox.app.data.matchcentre
 
 import android.content.Context
-import com.plbox.app.model.EventKind
 import com.plbox.app.model.Lineup
 import com.plbox.app.model.LineupPlayer
 import com.plbox.app.model.Match
-import com.plbox.app.model.MatchEvent
 
 /**
  * The XI and shape a club started with, for the S4–S8 pitch (content.md 4.4). MATCH's line-ups follow the game:
  * once a side changes shape, its formation and slots are the current ones, with the starters still listed (so a
  * right-back subbed off at half-time can sit in a forward's slot). The pitch shows the start instead: the shape
- * first seen before kick-off ([FirstXiStore]); without one, the current shape with the players on the pitch now.
+ * first seen before kick-off ([FirstXiStore]); without one, the starters in MATCH's current slots. A substitute is
+ * never drawn on the pitch: he is listed under Substitutes, and the starter he replaced carries an off badge.
  */
 object StartingXi {
     /** A shape as first seen: the formation and the starters' ids by line (goalkeeper first, left to right). */
@@ -29,42 +28,38 @@ object StartingXi {
     }
 
     /**
-     * The pitch line-up: [first] rebuilt from [current]'s players when it holds every one of them; otherwise
-     * [current]'s shape with each starter who went off replaced by whoever came on (following a chain of changes
-     * to the man on the pitch now).
+     * The pitch line-up: [first] rebuilt from [current]'s starters when it holds every one of them; otherwise
+     * [current]'s slots with the starters MATCH lists in them (never a substitute). The formation label is the first
+     * shape's, else MOMENTUM's `formationUsed` for the club ([momentumFormation], "433" → "4-3-3"), else MATCH's.
      */
-    fun resolve(current: Lineup, first: Shape?, events: List<MatchEvent>): Lineup {
+    fun resolve(current: Lineup, first: Shape?, momentumFormation: String? = null): Lineup {
         if (first != null) {
             val starters = current.starters.associateBy { it.ref.id }
-            val all = starters + current.bench.associateBy { it.ref.id }
-            val lines = first.lines.map { line -> line.map { id -> all[id] } }
+            val lines = first.lines.map { line -> line.map { id -> starters[id] } }
             if (lines.all { line -> line.all { it != null } }) {
                 @Suppress("UNCHECKED_CAST")
-                return current.copy(formation = first.formation ?: current.formation, lines = lines as List<List<LineupPlayer>>)
+                return current.copy(
+                    formation = first.formation ?: formationLabel(momentumFormation) ?: current.formation,
+                    lines = lines as List<List<LineupPlayer>>,
+                )
             }
         }
-        val subs = events.filter { it.kind == EventKind.Substitution && it.clubId == current.clubId && it.playerId != null && it.otherId != null }
-            .sortedWith(compareBy({ it.half }, { it.minute }))
-        if (subs.isEmpty()) return current
-        val cameOn = subs.associate { it.otherId!! to it.playerId!! }
-        val bench = current.bench.associateBy { it.ref.id }
-        fun now(id: String): String {
-            var at = id
-            var hops = 0
-            while (hops++ < 6) at = cameOn[at] ?: break
-            return at
-        }
-        val lines = current.lines.map { line ->
-            line.map { p -> bench[now(p.ref.id)] ?: p }
-        }
-        return current.copy(lines = lines)
+        return current.copy(formation = formationLabel(momentumFormation) ?: current.formation)
+    }
+
+    /** Opta's "433" / "4231" as the app writes a formation ("4-3-3", "4-2-3-1"); a dashed one stays as it is. */
+    fun formationLabel(opta: String?): String? {
+        val f = opta?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if ('-' in f) return f
+        if (!f.all { it.isDigit() }) return null
+        return f.toCharArray().joinToString("-")
     }
 }
 
 /**
  * The first shape each club was seen in, per match (on disk, so it survives the app being closed between the
  * line-ups and kick-off). Noted before kick-off and in the first 5 minutes only: later, MATCH may already show a
- * changed shape, and the pitch falls back to the players on it ([StartingXi.resolve]).
+ * changed shape, and the pitch falls back to the starters in MATCH's current slots ([StartingXi.resolve]).
  */
 class FirstXiStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("first_xi", Context.MODE_PRIVATE)

@@ -1,6 +1,8 @@
 package com.plbox.app.live
 
 import com.plbox.app.data.Alert
+import com.plbox.app.data.Fpl
+import com.plbox.app.data.MatchCentre
 import com.plbox.app.model.EventKind
 import com.plbox.app.model.Half
 import com.plbox.app.model.Lineup
@@ -8,6 +10,7 @@ import com.plbox.app.model.Match
 import com.plbox.app.model.MatchEvent
 import com.plbox.app.model.MatchState
 import com.plbox.app.model.PersonName
+import com.plbox.app.model.PlayerRef
 import com.plbox.app.model.minuteLabel
 import kotlinx.serialization.Serializable
 import java.time.Duration
@@ -272,7 +275,8 @@ object AlertEngine {
             val theirLast = if (m.isHome(club)) snap.awayLastXi else snap.homeLastXi
             if (mine == null) return
             if (s.has("xi") && (theirs == null || s.has("xi:opp"))) return
-            val spec = lineupsSpec(m, club, mine, last, theirs, theirLast, snap.fpl)
+            val played = snap.table?.rows?.firstOrNull { it.clubId == club }?.played
+            val spec = lineupsSpec(m, club, mine, last, theirs, theirLast, snap.fpl, snap.boot, played, snap.now, snap.squads[club].orEmpty())
             post(spec.copy(onlyAlertOnce = s.has("xi")), alert = !s.has("xi"))
             flag("xi")
             if (theirs != null) flag("xi:opp")
@@ -824,23 +828,30 @@ object AlertEngine {
     }
 
     /** The line-ups alert (content.md 6.3): XIChanges against LastXI, the XI as text, the opponent appended. */
-    fun lineupsSpec(m: Match, club: String, mine: Lineup, last: Lineup?, theirs: Lineup?, theirLast: Lineup?, fpl: Map<String, FplNote>?): AlertSpec {
+    fun lineupsSpec(
+        m: Match, club: String, mine: Lineup, last: Lineup?, theirs: Lineup?, theirLast: Lineup?, fpl: Map<String, FplNote>?,
+        boot: Fpl.Boot? = null, played: Int? = null, now: Instant = m.kickoff, squad: Map<String, PlayerRef> = emptyMap(),
+    ): AlertSpec {
         val name = AlertCopy.name(m.sideOf(club)!!.club)
+        // The followed club's regulars in neither the XI nor the bench: the Line-ups section's own rule (content.md 4.4).
+        val missing = MatchCentre.notInSquad(mine, last, boot, played, now, squad).map { it.ref }
+        val missingIds = missing.map { it.id }.toSet()
         val ins = last?.let { l -> mine.starters.filter { p -> l.starters.none { it.ref.id == p.ref.id } } }
+        // A LastXI starter who is "not in squad" is told once, on the Not in squad line, not again under Out.
         val outs = last?.let { l -> l.starters.filter { p -> mine.starters.none { it.ref.id == p.ref.id } } }
+            ?.map { p -> p to outReason(p.ref.id, mine, fpl) }
+            ?.filterNot { (p, why) -> why == "not in squad" && p.ref.id in missingIds }
         val text = if (ins == null || outs == null) {
             AlertCopy.formationLine(mine)
         } else {
             AlertCopy.changesText(
                 ins.map { AlertCopy.player(it.ref.name) ?: it.ref.name.display },
-                outs.map { p -> (AlertCopy.player(p.ref.name) ?: p.ref.name.display) to outReason(p.ref.id, mine, fpl) },
+                outs.map { (p, why) -> (AlertCopy.player(p.ref.name) ?: p.ref.name.display) to why },
             )
         }
         val lines = mutableListOf(text)
         if (ins != null) lines += AlertCopy.formationLine(mine)
-        val squad = (mine.starters + mine.bench).map { it.ref.id }.toSet()
-        val missing = fpl?.values.orEmpty().filter { it.clubId == club && it.playerId !in squad && it.status == "u" && it.news.contains("not included in squad", true) }
-        if (missing.isNotEmpty()) lines += AlertCopy.notInSquad(missing.map { it.name })
+        if (missing.isNotEmpty()) lines += AlertCopy.notInSquad(missing.map { AlertCopy.player(it.name) ?: it.name.display })
         if (theirs != null) {
             val opp = m.opponentOf(club).club
             val theirIns = theirLast?.let { l -> theirs.starters.filter { p -> l.starters.none { it.ref.id == p.ref.id } }.map { AlertCopy.player(it.ref.name) ?: it.ref.name.display } }

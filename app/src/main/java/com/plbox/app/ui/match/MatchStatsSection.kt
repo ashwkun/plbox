@@ -173,10 +173,10 @@ private fun XgDuelCard(
         }
         if (xgot != null) {
             Spacer(Modifier.height(4.dp))
-            StatRow(
+            LiveStatRow(
                 label = xgot.label,
-                home = animatedValue(xgot.home),
-                away = animatedValue(xgot.away),
+                home = xgot.home,
+                away = xgot.away,
                 homeColor = homeColor,
                 awayColor = awayColor,
                 format = Format::xgMatch,
@@ -267,10 +267,10 @@ private fun StatGroupCard(g: MatchCentre.StatGroup, homeColor: Color, awayColor:
         )
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
             g.lines.forEachIndexed { i, l ->
-                StatRow(
+                LiveStatRow(
                     label = l.label,
-                    home = animatedValue(l.home),
-                    away = animatedValue(l.away),
+                    home = l.home,
+                    away = l.away,
                     homeColor = homeColor,
                     awayColor = awayColor,
                     format = formatOf(l.format),

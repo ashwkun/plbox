@@ -3,11 +3,13 @@ package com.plbox.app.live
 import android.content.Context
 import com.plbox.app.app
 import com.plbox.app.data.AlertSources
+import com.plbox.app.data.Fpl
 import com.plbox.app.data.League
 import com.plbox.app.data.Settings
 import com.plbox.app.data.clubForm
 import com.plbox.app.data.momentumInfo
 import com.plbox.app.data.nextFixture
+import com.plbox.app.data.squad
 import com.plbox.app.model.Lineup
 import com.plbox.app.model.Match
 import com.plbox.app.model.MatchState
@@ -75,6 +77,11 @@ class AlertRunner(private val context: Context, private val notifier: MatchNotif
             season.count { it.involves(c) && !it.kickoff.isAfter(m.kickoff) }
         }
         val fpl = if (prev.preYellows.isEmpty() && lineups != null && !started) runCatching { fpl(now) }.getOrNull() else null
+        // "Not in squad" reads the same inputs as the Line-ups section: FPL_BOOT (cached by Fpl) and the PL squads.
+        val boot = if (lineups != null && !started && followedSides.isNotEmpty()) runCatching { Fpl.get(app.http).boot() }.getOrNull() else null
+        val squads = if (boot != null) followedSides.associateWith { c ->
+            runCatching { league.squad(c).associate { it.ref.id to it.ref } }.getOrDefault(emptyMap())
+        } else emptyMap()
         val highlights = if (m.isFinished && !prev.has("hl") && tick % 10 == 0) runCatching { sources.highlights(m.id) }.getOrNull() else null
         return MatchSnapshot(
             match = m, now = now, events = events,
@@ -82,6 +89,7 @@ class AlertRunner(private val context: Context, private val notifier: MatchNotif
             homeLastXi = lastXi[m.home.club.id], awayLastXi = lastXi[m.away.club.id],
             calls = calls, stats = detail?.stats, notes = notes, periods = periods, referee = detail?.referee,
             table = table, next = next, clubMatchNumber = number, fpl = fpl, highlights = highlights,
+            boot = boot, squads = squads,
         )
     }
 

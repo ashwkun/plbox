@@ -173,6 +173,10 @@ data class MatchSnapshot(
     val clubMatchNumber: Map<String, Int> = emptyMap(),
     /** FPL statuses of both squads, by PL player id; null when FPL is down. */
     val fpl: Map<String, FplNote>? = null,
+    /** FPL_BOOT (starts, departures, news) for "Not in squad" ([com.plbox.app.data.MatchCentre.notInSquad]); null when FPL is down. */
+    val boot: com.plbox.app.data.Fpl.Boot? = null,
+    /** PL squad refs of the followed sides, by club id then player id (names for FPL-only regulars). */
+    val squads: Map<String, Map<String, com.plbox.app.model.PlayerRef>> = emptyMap(),
     /** A highlights item for this match: its link. */
     val highlights: String? = null,
 )

@@ -139,7 +139,15 @@ fun MatchPreviewSection(detail: MatchDetail?, contentPadding: PaddingValues) {
             item(key = "news-header") { SectionHeader("Team news", subtitle = "Injuries and suspensions · Fantasy Premier League", top = Space.s) }
             p.news.forEachIndexed { k, (club, news) ->
                 val e = i++
-                item(key = "news-${club.id}") { TeamNewsCard(club, news, Modifier.padding(top = if (k > 0) Space.cardGap else 0.dp).entrance(e)) }
+                item(key = "news-${club.id}") {
+                    TeamNewsCard(
+                        club, news,
+                        boot = fplLoad.value,
+                        squad = extrasLoad.value?.squads?.get(club.id).orEmpty(),
+                        article = extrasLoad.value?.teamNews?.get(club.id),
+                        modifier = Modifier.padding(top = if (k > 0) Space.cardGap else 0.dp).entrance(e),
+                    )
+                }
             }
         }
         val extras = extrasLoad.value
@@ -343,10 +351,20 @@ private class KeyPlayers(
 // ---- 1. Team news -------------------------------------------------------------------------------
 
 @Composable
-private fun TeamNewsCard(club: Club, news: MatchCentre.TeamNews, modifier: Modifier = Modifier) {
+private fun TeamNewsCard(
+    club: Club,
+    news: MatchCentre.TeamNews,
+    boot: com.plbox.app.data.Fpl.Boot?,
+    squad: Map<String, com.plbox.app.model.PlayerRef>,
+    article: com.plbox.app.model.NewsItem?,
+    modifier: Modifier = Modifier,
+) {
     val colors = PlTheme.colors
     val reduced = rememberReducedMotion()
     var more by rememberSaveable(club.id) { mutableStateOf(false) }
+    val open = com.plbox.app.ui.news.rememberNewsOpenerFrom()
+    // One name resolver for Preview and Line-ups "Also unavailable", Today's rule ("Xavi", "van de Ven").
+    val row: @Composable (MatchCentre.NewsRow) -> Unit = { r -> PlayerNewsRow(r, club, name = newsName(r.ref, boot, squad)) }
     DetailCard(modifier, padding = 16.dp) {
         ClubLabel(club, trailing = if (news.full) null else "Current availability")
         Spacer(Modifier.height(4.dp))
@@ -358,17 +376,19 @@ private fun TeamNewsCard(club: Club, news: MatchCentre.TeamNews, modifier: Modif
                 modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
             )
         } else {
-            // One booking from a ban is its own group after the rest, never folded into "+n more".
+            // One booking from a ban is its own group after the rest, never folded into "+n more"; the 6 cap counts
+            // it too ("Max 6 per side, then +n"): 6 − ban rows of Out / Suspended / Doubtful, "+n more", then the ban rows.
             val (flagged, ban) = TeamNewsRules.split(news.rows)
-            flagged.take(6).forEach { PlayerNewsRow(it, club) }
-            val rest = flagged.drop(6)
+            val cap = (6 - ban.size).coerceAtLeast(0)
+            flagged.take(cap).forEach { row(it) }
+            val rest = flagged.drop(cap)
             if (rest.isNotEmpty()) {
                 AnimatedVisibility(
                     visible = more,
                     enter = if (reduced) EnterTransition.None else expandVertically(PlTheme.motion.defaultSpatialSpec()) + fadeIn(PlTheme.motion.defaultEffectsSpec()),
                     exit = if (reduced) ExitTransition.None else shrinkVertically(PlTheme.motion.defaultSpatialSpec()) + fadeOut(PlTheme.motion.fastEffectsSpec()),
                 ) {
-                    Column { rest.forEach { PlayerNewsRow(it, club) } }
+                    Column { rest.forEach { row(it) } }
                 }
                 Row(
                     Modifier
@@ -389,7 +409,31 @@ private fun TeamNewsCard(club: Club, news: MatchCentre.TeamNews, modifier: Modif
             }
             if (ban.isNotEmpty()) {
                 if (flagged.isNotEmpty()) Spacer(Modifier.height(8.dp))
-                ban.forEach { PlayerNewsRow(it, club) }
+                ban.forEach { row(it) }
+            }
+        }
+        // §4.3 block 1: the club's own team-news article, opened in the story sheet.
+        AnimatedVisibility(
+            visible = article != null,
+            enter = if (reduced) EnterTransition.None else expandVertically(PlTheme.motion.defaultSpatialSpec()) + fadeIn(PlTheme.motion.defaultEffectsSpec()),
+            exit = if (reduced) ExitTransition.None else shrinkVertically(PlTheme.motion.defaultSpatialSpec()) + fadeOut(PlTheme.motion.fastEffectsSpec()),
+        ) {
+            val item = article ?: return@AnimatedVisibility
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = Space.touch)
+                    .clip(RoundedCornerShape(Radii.smallTile))
+                    .clickable(role = Role.Button, onClickLabel = "Read ${club.shortName} team news") { open(item, null) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "${club.shortName} team news · Read",
+                    style = PlTheme.typography.labelLarge,
+                    color = colors.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                PlIcon(PlIcons.chevronRight, null, size = 20.dp, tint = colors.primary)
             }
         }
     }

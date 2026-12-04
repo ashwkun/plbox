@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.plbox.app.data.matchcentre.CardMoment
@@ -101,23 +103,29 @@ internal fun LazyListScope.momentItems(
     names: MatchNames,
     focusClubId: String?,
     keyPrefix: String = "moment",
+    stagger: Stagger? = null,
 ) {
     rows.forEachIndexed { idx, r ->
-        item(key = "$keyPrefix:${r.moment.key}", contentType = r.moment::class) {
-            MomentItem(r, match, names, focusClubId, first = idx == 0, last = idx == rows.lastIndex)
+        val key = "$keyPrefix:${r.moment.key}"
+        item(key = key, contentType = r.moment::class) {
+            MomentItem(r, match, names, focusClubId, first = idx == 0, last = idx == rows.lastIndex, stagger = stagger, key = key)
         }
     }
 }
 
 @Composable
-private fun LazyItemScope.MomentItem(r: MomentRow, match: Match, names: MatchNames, focusClubId: String?, first: Boolean, last: Boolean) {
+private fun LazyItemScope.MomentItem(
+    r: MomentRow, match: Match, names: MatchNames, focusClubId: String?, first: Boolean, last: Boolean,
+    stagger: Stagger? = null, key: String = r.moment.key,
+) {
     val colors = PlTheme.colors
     val m = r.moment
     val spine = colors.outlineVariant
     val groupGap = if (r.index < r.count - 1) Space.groupGap else Space.s
     Box(
-        Modifier
-            .animateItem(fadeInSpec = PlTheme.motion.defaultEffectsSpec(), placementSpec = PlTheme.motion.defaultSpatialSpec(), fadeOutSpec = PlTheme.motion.defaultEffectsSpec())
+        motionItem()
+            // Each moment follows its "Key events" header in the first-load cascade (capped at the sixth step).
+            .then(if (stagger != null) Modifier.staggered(stagger, key) else Modifier)
             .fillMaxWidth()
             .padding(horizontal = Space.screen)
             .drawBehind {
@@ -130,7 +138,8 @@ private fun LazyItemScope.MomentItem(r: MomentRow, match: Match, names: MatchNam
             .padding(bottom = if (m is PeriodMoment || m is GoalMoment) Space.s else groupGap),
     ) {
         if (m is PeriodMoment) {
-            PeriodChip(m, Modifier.align(Alignment.Center))
+            // On the rail: centred on its x where the pill fits, never past the row's start.
+            PeriodPill(m.text, ring = colors.surface, modifier = Modifier.centredOn(SPINE_X))
             return@Box
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -169,16 +178,35 @@ private fun MinuteBubble(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** "Kick-off", "Half-time · 0–1", "Full time · 1–1": a 32 dp pill centred across the width. */
+/**
+ * "Kick-off", "Half-time · 0–1", "Full time · 1–1": the one period pill of Key events and Commentary, a 32 dp chip
+ * with a 4 dp [ring] in the colour behind it (the page, or the card), so a rail running through it breaks cleanly.
+ */
 @Composable
-private fun PeriodChip(m: PeriodMoment, modifier: Modifier = Modifier) {
+internal fun PeriodPill(text: String, ring: Color, modifier: Modifier = Modifier) {
     val colors = PlTheme.colors
     Box(
-        modifier.padding(vertical = Space.xs).height(32.dp).clip(RoundedCornerShape(50)).background(colors.chip).padding(horizontal = 16.dp),
+        modifier
+            .padding(vertical = 2.dp)
+            .clip(RoundedCornerShape(50))
+            .background(ring)
+            .padding(4.dp)
+            .height(32.dp)
+            .clip(RoundedCornerShape(50))
+            .background(colors.chip)
+            .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(m.text, style = PlTheme.typography.labelMedium, color = colors.onSurface)
+        Text(text, style = PlTheme.typography.labelMedium, color = colors.onSurface, maxLines = 1)
     }
+}
+
+/** Places the child centred on [x] from the start, moved in only as far as it must to stay inside the row. */
+private fun Modifier.centredOn(x: androidx.compose.ui.unit.Dp): Modifier = layout { measurable, constraints ->
+    val p = measurable.measure(constraints.copy(minWidth = 0))
+    val width = if (constraints.hasBoundedWidth) constraints.maxWidth else p.width
+    val left = (x.roundToPx() - p.width / 2).coerceIn(0, (width - p.width).coerceAtLeast(0))
+    layout(width, p.height) { p.place(left, 0) }
 }
 
 @Composable
@@ -320,11 +348,20 @@ private fun SubRow(s: SubMoment, club: Club, names: MatchNames) {
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 SubGlyph(on = false, size = 16.dp)
+                // "Off A. Iwobi · tactical" / "· injury": the reason in the injury colour only when it is one.
+                val reason = s.reason ?: "injury".takeIf { s.injury }
                 Text(
-                    "Off ${s.off}" + if (s.injury) " · injured" else "",
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        append("Off ${s.off}")
+                        if (reason != null) {
+                            append(" · ")
+                            if (s.injury) withStyle(androidx.compose.ui.text.SpanStyle(color = colors.loss)) { append(reason) } else append(reason)
+                        }
+                    },
                     style = PlTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
         }

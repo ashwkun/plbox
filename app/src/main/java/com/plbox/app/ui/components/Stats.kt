@@ -23,6 +23,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -214,8 +215,12 @@ fun MomentumBars(
     val reduced = rememberReducedMotion()
     var grown by rememberSaveable { mutableStateOf(reduced) }
     val t = remember { Animatable(if (grown) 1f else 0f) }
+    val spec = PlTheme.motion.slowEffectsSpec<Float>()
+    val active = rememberUpdatedState(LocalPageActive.current)
     LaunchedEffect(Unit) {
-        if (t.value < 1f) t.animateTo(1f, tween(PlMotion.MOMENTUM_MAX_MS, easing = LinearEasing))
+        // Grows once its page is in view, on the motion scheme's slowEffects (not a linear tween).
+        awaitActive(active)
+        if (t.value < 1f) t.animateTo(1f, spec)
         grown = true
     }
     val peak = points.maxOfOrNull { abs(it.value) }?.takeIf { it > 0f } ?: 1f

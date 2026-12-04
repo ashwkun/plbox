@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.wrapContentSize
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -309,22 +311,30 @@ private fun PlayerToken(
                     contentAlignment = Alignment.Center,
                 ) { Text("$n", style = BadgeText, color = Color.White) }
             }
-            // Event badges stack on the head's top-right corner, anchored to the avatar (never over the face).
+            // Event badges stack on the avatar box's top-right corner, overlapping the ring by 2 dp (never over the face).
             Column(
-                Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).wrapContentSize(Alignment.TopStart, unbounded = true),
+                Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp).wrapContentSize(Alignment.TopStart, unbounded = true),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 horizontalAlignment = Alignment.Start,
             ) {
                 TopBadges(decor, newHere = !newLeft)
             }
+            // A starter who went off: "↓46'" (loss arrow, the minute), the bench's "↑46'" turned round.
             m?.off?.let { minute ->
-                Row(
+                Box(
                     Modifier.align(Alignment.BottomEnd).offset(x = 18.dp, y = 2.dp).wrapContentSize(unbounded = true).height(16.dp)
-                        .clip(RoundedCornerShape(50)).background(colors.ink).padding(start = 1.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .clip(RoundedCornerShape(50)).background(colors.ink).padding(horizontal = 4.dp)
+                        .clearAndSetSemantics { contentDescription = "Off $minute" },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    SubGlyph(on = false, size = 14.dp)
-                    Text(minute, style = BadgeText.copy(fontSize = 10.sp), color = Color.White)
+                    Text(
+                        androidx.compose.ui.text.buildAnnotatedString {
+                            withStyle(androidx.compose.ui.text.SpanStyle(color = colors.loss)) { append("↓") }
+                            append(minute)
+                        },
+                        style = BadgeText.copy(fontSize = 10.sp),
+                        color = Color.White,
+                    )
                 }
             }
         }
@@ -457,7 +467,6 @@ internal fun BenchColumn(
     marks: Map<String, MatchCentre.Marks>,
     title: String,
     modifier: Modifier = Modifier,
-    onPitch: Set<String> = emptySet(),
 ) {
     val colors = PlTheme.colors
     val ordered = players.sortedBy { if (marks[it.ref.id]?.on != null) 0 else 1 }
@@ -467,16 +476,19 @@ internal fun BenchColumn(
             Spacer(Modifier.width(8.dp))
             Text(title, style = PlTheme.typography.labelMedium, color = colors.onSurfaceVariant)
         }
-        ordered.forEach { p -> PlayerListRow(p, club, marks[p.ref.id], sharedFrom = if (p.ref.id in onPitch) null else Origins.LINEUPS) }
+        ordered.forEach { p -> PlayerListRow(p, club, marks[p.ref.id], sharedFrom = Origins.LINEUPS) }
     }
 }
 
-/** A 52 dp player row for the bench and List mode. */
+/**
+ * A 52 dp player row for the bench and List mode: avatar 32 (no shirt number in it: the number has its own
+ * column), the number, then the name in the pitch's surname form ("Palacios", "Manuel Ángel").
+ */
 @Composable
 internal fun PlayerListRow(p: LineupPlayer, club: Club, m: MatchCentre.Marks?, modifier: Modifier = Modifier, sharedFrom: String? = Origins.LINEUPS) {
     val colors = PlTheme.colors
     Row(modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-        PlayerAvatar(p.ref.id, AvatarSize.M, club.palette, shirt = p.ref.shirt, name = p.ref.name, sharedFrom = sharedFrom, clubId = club.id)
+        BenchAvatar(p, club, sharedFrom)
         Spacer(Modifier.width(8.dp))
         Text(
             p.ref.shirt?.toString() ?: "",
@@ -488,14 +500,14 @@ internal fun PlayerListRow(p: LineupPlayer, club: Club, m: MatchCentre.Marks?, m
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             AutoName(
-                Format.initialled(p.ref.name) + if (p.captain) " (c)" else "",
+                pitchName(p) + if (p.captain) " (c)" else "",
                 style = PlTheme.typography.bodyMedium,
                 min = 12.sp,
                 color = colors.onSurface,
                 maxLines = 2,
             )
             // Second line: the substitution minute, then the match marks (the name keeps the full width).
-            val line = listOfNotNull(m?.on?.let { "↑ $it" }, m?.off?.let { "↓ $it" }).joinToString("  ")
+            val line = listOfNotNull(m?.on?.let { "↑$it" }, m?.off?.let { "↓$it" }).joinToString("  ")
             val marked = m != null && (m.goals + m.ownGoals + m.assists > 0 || m.yellow || m.red || m.secondYellow || m.bonus != null)
             // E1: the rating chip ends the second line, so it never takes width from the name.
             val rated = LocalMatchExtras.current.ratings?.get(p.ref.id) != null
@@ -567,6 +579,41 @@ internal fun LineupColumn(club: Club, lineup: Lineup, marks: Map<String, MatchCe
         if (lineup.bench.isNotEmpty()) {
             Text("Substitutes", style = PlTheme.typography.labelSmall, color = colors.caption, modifier = Modifier.padding(top = 8.dp))
             lineup.bench.sortedBy { if (marks[it.ref.id]?.on != null) 0 else 1 }.forEach { PlayerListRow(it, club, marks[it.ref.id], sharedFrom = Origins.LINEUPS) }
+        }
+    }
+}
+
+/**
+ * The 32 dp avatar of a bench or List-mode row (B17): the head crop; when neither IMG_CUTOUT nor IMG_40 loads, a
+ * person silhouette on the club field, never initials and never the shirt number (the row has its own number column).
+ * Stands in for the components PlayerFace silhouette fallback.
+ */
+@Composable
+private fun BenchAvatar(p: LineupPlayer, club: Club, sharedFrom: String?) {
+    val onField = Color(club.palette.onField)
+    // The same requests as the avatar's own (one memory-cache key per url and size), so nothing loads twice.
+    val main = com.plbox.app.ui.components.rememberImage(
+        com.plbox.app.model.Images.player(p.ref.id),
+        com.plbox.app.ui.components.ImageSpecs.CUTOUT_W_PX,
+        com.plbox.app.ui.components.ImageSpecs.CUTOUT_H_PX,
+        com.plbox.app.ui.components.ImageSpecs.CUTOUT_CROSSFADE_MS,
+    )
+    val mainState = main.state.collectAsState().value
+    Box(contentAlignment = Alignment.Center) {
+        PlayerAvatar(
+            p.ref.id, AvatarSize.M, club.palette, shirt = null, name = null, sharedFrom = sharedFrom, clubId = club.id,
+            contentDescription = com.plbox.app.ui.Format.full(p.ref.name),
+        )
+        if (mainState is coil3.compose.AsyncImagePainter.State.Error) {
+            val thumb = com.plbox.app.ui.components.rememberImage(
+                com.plbox.app.model.Images.playerThumb(p.ref.id),
+                com.plbox.app.ui.components.ImageSpecs.THUMB_PX,
+                com.plbox.app.ui.components.ImageSpecs.THUMB_PX,
+            )
+            val thumbState = thumb.state.collectAsState().value
+            if (thumbState is coil3.compose.AsyncImagePainter.State.Error) {
+                PlIcon(PlIcons.person, null, Modifier.padding(top = 4.dp), size = 26.dp, tint = onField.copy(alpha = 0.6f))
+            }
         }
     }
 }

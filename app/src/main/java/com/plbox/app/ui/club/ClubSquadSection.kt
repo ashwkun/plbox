@@ -39,6 +39,13 @@ import com.plbox.app.model.AppClock
 import com.plbox.app.model.Club
 import com.plbox.app.model.Clubs
 import com.plbox.app.model.Player
+import com.plbox.app.ui.components.rememberImage
+import com.plbox.app.ui.components.loadState
+import com.plbox.app.ui.components.failed
+import com.plbox.app.ui.components.PlIcons
+import com.plbox.app.ui.components.PlIcon
+import com.plbox.app.ui.components.ImageSpecs
+import com.plbox.app.model.Images
 import com.plbox.app.ui.Format
 import com.plbox.app.ui.components.ClubPanel
 import com.plbox.app.ui.components.CutoutSize
@@ -140,13 +147,9 @@ fun SquadCard(p: Player, club: Club, modifier: Modifier = Modifier, badge: Strin
     ) {
         OnColour {
             CompositionLocalProvider(LocalPanelFill provides fill, LocalContentColor provides on) {
-                // No shirt to the cut-out: when IMG_CUTOUT and IMG_40 both fail it falls back to his initials, never a
-                // giant number (the card already shows the number top-left).
-                PlayerCutout(
-                    p.id, CutoutSize.M, name = name, shirt = null, clickable = false, sharedFrom = FROM_SQUAD, clubId = club.id,
-                    contentDescription = null,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp),
-                )
+                // When IMG_CUTOUT and IMG_40 both fail: a silhouette on the halo, never initials and never a second
+                // number (the card already shows the number top-left).
+                SquadCutout(p, club, on, Modifier.align(Alignment.BottomEnd).padding(end = 8.dp))
                 p.ref.shirt?.let {
                     Text(it.toString(), style = PlType.scoreL, color = on.copy(alpha = 0.6f), modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp))
                 }
@@ -177,6 +180,31 @@ fun SquadCard(p: Player, club: Club, modifier: Modifier = Modifier, badge: Strin
                         age?.let { Text("$it yrs", style = PlTheme.typography.bodySmall, color = on.copy(alpha = 0.8f)) }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The squad card's cut-out (B17): the photo on its halo; when neither IMG_CUTOUT nor IMG_40 loads, a person silhouette
+ * on the halo (onField 50 %) instead of initials, and no shirt number (the card shows it). Stands in for the
+ * components PlayerFace silhouette fallback.
+ */
+@Composable
+private fun SquadCutout(p: Player, club: Club, on: Color, modifier: Modifier) {
+    // The same request as the cut-out's own (one memory-cache key per url and size), so nothing loads twice.
+    val main = rememberImage(Images.player(p.id), ImageSpecs.CUTOUT_W_PX, ImageSpecs.CUTOUT_H_PX, ImageSpecs.CUTOUT_CROSSFADE_MS)
+    val mainState by main.loadState()
+    Box(modifier) {
+        PlayerCutout(
+            p.id, CutoutSize.M, name = null, shirt = null, clickable = false, sharedFrom = FROM_SQUAD, clubId = club.id,
+            contentDescription = null,
+        )
+        if (mainState.failed) {
+            val thumb = rememberImage(Images.playerThumb(p.id), ImageSpecs.THUMB_PX, ImageSpecs.THUMB_PX)
+            val thumbState by thumb.loadState()
+            if (thumbState.failed) {
+                PlIcon(PlIcons.person, null, Modifier.align(Alignment.BottomCenter), size = 64.dp, tint = on.copy(alpha = 0.5f))
             }
         }
     }

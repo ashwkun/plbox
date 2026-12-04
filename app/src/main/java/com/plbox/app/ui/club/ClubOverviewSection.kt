@@ -70,7 +70,7 @@ import com.plbox.app.ui.theme.groupShape
  * its own (focus and table, extras, season path, news) with a skeleton at its final size and its own error card.
  */
 @Composable
-fun ClubOverviewSection(vm: ClubPageViewModel, contentPadding: PaddingValues, onSection: (String) -> Unit) {
+fun ClubOverviewSection(vm: ClubPageViewModel, contentPadding: PaddingValues, gdInHeader: Boolean = true, onSection: (String) -> Unit) {
     val coreLoad by vm.core.state.collectAsStateWithLifecycle()
     val extrasLoad by vm.extras.state.collectAsStateWithLifecycle()
     val pathLoad by vm.path.state.collectAsStateWithLifecycle()
@@ -96,8 +96,8 @@ fun ClubOverviewSection(vm: ClubPageViewModel, contentPadding: PaddingValues, on
             }
             if (coreLoad.stale) item("stale") { StaleBanner(coreLoad.updatedAt, Modifier.padding(horizontal = Space.screen, vertical = Space.s)) }
             val highlights = news?.firstOrNull { it.cls == NewsClass.Highlights && it.item.matchIds.contains(core.focus.match?.id) }
-            item("focus") { FocusSwitch(core, highlights, Modifier.animateItem().entrance(0)) }
-            core.focus.offRow?.let { off -> item("off-row") { OffRow(core, off, Modifier.animateItem().padding(top = Space.s)) } }
+            item("focus") { FocusSwitch(core, highlights, motionItem().entrance(0)) }
+            core.focus.offRow?.let { off -> item("off-row") { OffRow(core, off, motionItem().padding(top = Space.s)) } }
 
             val s = core.focus.state
             val blocks: List<Block> = when {
@@ -113,22 +113,22 @@ fun ClubOverviewSection(vm: ClubPageViewModel, contentPadding: PaddingValues, on
                 val order = i + 1
                 when (b) {
                     Block.Next -> core.focus.next?.let { n ->
-                        item("next") { NextMatchCard(core, n, Modifier.animateItem().padding(top = Space.cardGap).entrance(order)) }
+                        item("next") { NextMatchCard(core, n, motionItem().padding(top = Space.cardGap).entrance(order)) }
                     }
                     Block.Form -> if (core.view.form.isNotEmpty()) {
-                        item("form-h") { SectionHeader("Form", Modifier.animateItem(), subtitle = "Last ${core.view.form.size} · newest on the right") }
-                        item("form") { FormStrip(core.view.form, core.club.id, Modifier.animateItem().entrance(order)) }
+                        item("form-h") { SectionHeader("Form", motionItem().entrance(order), subtitle = "Last ${core.view.form.size} · newest on the right") }
+                        item("form") { FormStrip(core.view.form, core.club.id, motionItem().entrance(order)) }
                     }
                     Block.Table -> if (core.view.table.isNotEmpty()) {
-                        item("table-h") { SectionHeader(core.view.tableTitle, Modifier.animateItem(), subtitle = core.view.tableNote, action = "Full table", onAction = { nav.openTable() }) }
-                        item("table") { TableWindow(core.view.table, core.club.id, Modifier.animateItem().entrance(order)) }
+                        item("table-h") { SectionHeader(core.view.tableTitle, motionItem().entrance(order), subtitle = core.view.tableNote, action = "Full table", onAction = { nav.openTable() }) }
+                        item("table") { TableWindow(core.view.table, core.club.id, motionItem().entrance(order)) }
                     }
                     Block.Fixtures -> item("fixtures") {
-                        Box(Modifier.animateItem().padding(top = Space.cardGap).padding(horizontal = Space.screen)) {
+                        Box(motionItem().padding(top = Space.cardGap).padding(horizontal = Space.screen)) {
                             BridgeLine("Fixtures and results") { onSection("matches") }
                         }
                     }
-                    Block.News -> newsBlock(newsLoad.value, newsLoad.loading, order, onSection)
+                    Block.News -> newsBlock(newsLoad.value, newsLoad.loading, order, onSection, core.club)
                     // S2 shows only who is missing ("More squad news"); elsewhere an empty list says the squad is full.
                     Block.Watch -> squadWatchBlock(
                         availLoad.value, core.club,
@@ -136,20 +136,24 @@ fun ClubOverviewSection(vm: ClubPageViewModel, contentPadding: PaddingValues, on
                         order = order,
                         emptyText = if (s == ClubState.MatchDay) null else "Full squad available",
                     )
-                    Block.Numbers -> numbersBlock(extras, extrasLoad.loading, core.view.row?.overall?.played, order)
+                    Block.Numbers -> numbersBlock(
+                        extras, extrasLoad.loading, core.view.row?.overall?.played, order,
+                        // GD moves here when the header's numbers row has no room for it (B9).
+                        gd = if (gdInHeader) null else core.view.liveLine?.goalDifference ?: core.view.row?.overall?.goalDifference,
+                    )
                     Block.Top -> extras?.leaders?.takeIf { it.isNotEmpty() }?.let { leaders ->
-                        item("top-h") { SectionHeader("Top performers", Modifier.animateItem()) }
-                        item("top") { TopPerformers(leaders, core.club, Modifier.animateItem().entrance(order)) }
+                        item("top-h") { SectionHeader("Top performers", motionItem().entrance(order)) }
+                        item("top") { TopPerformers(leaders, core.club, motionItem().entrance(order)) }
                     }
                     Block.HomeAway -> core.view.row?.takeIf { it.overall.played > 0 }?.let { row ->
-                        item("ha-h") { SectionHeader("Home and away", Modifier.animateItem()) }
-                        item("ha") { HomeAway(row.home, row.away, Modifier.animateItem().entrance(order)) }
+                        item("ha-h") { SectionHeader("Home and away", motionItem().entrance(order)) }
+                        item("ha") { HomeAway(row.home, row.away, motionItem().entrance(order)) }
                     }
                     Block.Path -> {
                         val points = pathLoad.value?.points.orEmpty()
                         if (points.size >= 2) {
-                            item("path-h") { SectionHeader("Season path", Modifier.animateItem(), subtitle = "Position after each matchweek") }
-                            item("path") { SeasonPathCard(points, core.club, Modifier.animateItem().entrance(order)) }
+                            item("path-h") { SectionHeader("Season path", motionItem().entrance(order), subtitle = "Position after each matchweek") }
+                            item("path") { SeasonPathCard(points, core.club, motionItem().entrance(order)) }
                         } else if (pathLoad.loading) {
                             item("path-sk") { Skeleton(Modifier.padding(horizontal = Space.screen, vertical = Space.xxxl).fillMaxWidth().height(196.dp), RoundedCornerShape(Radii.card)) }
                         }
@@ -158,8 +162,8 @@ fun ClubOverviewSection(vm: ClubPageViewModel, contentPadding: PaddingValues, on
             }
             // E5: the club's ground, after its season blocks (absent when TheSportsDB fails).
             ground?.let { v ->
-                item("ground-h") { SectionHeader("Ground", Modifier.animateItem()) }
-                item("ground") { com.plbox.app.ui.media.GroundCard(v, Modifier.animateItem().entrance(blocks.size + 1)) }
+                item("ground-h") { SectionHeader("Ground", motionItem().entrance(blocks.size + 1)) }
+                item("ground") { com.plbox.app.ui.media.GroundCard(v, motionItem().entrance(blocks.size + 1)) }
             }
         }
     }
@@ -180,18 +184,18 @@ private fun LazyListScope.overviewSkeleton() {
     item("sk-table") { Skeleton(Modifier.padding(start = Space.screen, end = Space.screen, top = Space.sectionAbove + 48.dp).fillMaxWidth().height(260.dp), RoundedCornerShape(Radii.groupOuter)) }
 }
 
-private fun LazyListScope.newsBlock(news: List<ClassedNews>?, loading: Boolean, order: Int, onSection: (String) -> Unit) {
+private fun LazyListScope.newsBlock(news: List<ClassedNews>?, loading: Boolean, order: Int, onSection: (String) -> Unit, club: com.plbox.app.model.Club) {
     val items = news.orEmpty().filter { it.cls != NewsClass.Highlights }.take(3)
     if (items.isEmpty()) {
         if (loading) item("news-sk") { Skeleton(Modifier.padding(start = Space.screen, end = Space.screen, top = Space.sectionAbove + 48.dp).fillMaxWidth().height(288.dp), RoundedCornerShape(Radii.groupOuter)) }
         return
     }
-    item("news-h") { SectionHeader("News", Modifier.animateItem(), action = "More", onAction = { onSection("news") }) }
+    item("news-h") { SectionHeader("News", motionItem().entrance(order), action = "More", onAction = { onSection("news") }) }
     items.forEachIndexed { i, n ->
         item("news-${n.item.id}") {
-            Column(Modifier.animateItem().entrance(order + i)) {
+            Column(motionItem().entrance(order + i)) {
                 if (i > 0) Spacer(Modifier.height(Space.groupGap))
-                NewsRow(n.item, groupShape(i, items.size), label = newsLabel(n.cls))
+                NewsRow(n.item, groupShape(i, items.size), label = newsLabel(n.cls), ageFrom = n.ageFrom, club = club)
             }
         }
     }
@@ -203,10 +207,11 @@ fun newsLabel(c: NewsClass): String? = when (c) {
     NewsClass.Report -> "Report"
     NewsClass.Reaction -> "Reaction"
     NewsClass.Preview -> "Preview"
+    NewsClass.LineupArticle -> "Team news"
     else -> null
 }
 
-private fun LazyListScope.numbersBlock(extras: ClubExtras?, loading: Boolean, played: Int?, order: Int) {
+private fun LazyListScope.numbersBlock(extras: ClubExtras?, loading: Boolean, played: Int?, order: Int, gd: Int? = null) {
     val n = extras?.numbers
     if (n == null) {
         if (loading) item("num-sk") {
@@ -216,19 +221,20 @@ private fun LazyListScope.numbersBlock(extras: ClubExtras?, loading: Boolean, pl
         }
         return
     }
-    item("num-h") { SectionHeader("Season numbers", Modifier.animateItem(), subtitle = "Rank among the 20 clubs") }
-    item("num") { SeasonNumbers(n, played, Modifier.animateItem().entrance(order)) }
+    item("num-h") { SectionHeader("Season numbers", motionItem().entrance(order), subtitle = "Rank among the 20 clubs") }
+    item("num") { SeasonNumbers(n, played, motionItem().entrance(order), gd) }
 }
 
 @Composable
-private fun SeasonNumbers(n: ClubNumbers, played: Int?, modifier: Modifier) {
-    val v = n.values
+private fun SeasonNumbers(n: ClubNumbers, played: Int?, modifier: Modifier, gd: Int? = null) {
+    val v = if (gd == null) n.values else n.values + ("goalDifference" to gd.toDouble())
     val games = (played ?: n.played).coerceAtLeast(1)
     data class T(val key: String, val label: String, val fmt: (Double) -> String, val sub: String?)
-    val tiles = remember(n, played) {
+    val tiles = remember(n, played, gd) {
         listOf(
             T("goals", "Goals", { it.toInt().toString() }, v["expectedGoals"]?.let { "xG ${Format.xgSeason(it)}" }),
             T("goalsConceded", "Conceded", { it.toInt().toString() }, null),
+            T("goalDifference", "Goal difference", { Format.signed(it.toInt()) }, null),
             T("cleanSheets", "Clean sheets", { it.toInt().toString() }, null),
             T("possessionPercentage", "Possession", { "${Math.round(it)}%" }, null),
             T("passingAccuracy", "Pass accuracy", { "${Math.round(it)}%" }, null),

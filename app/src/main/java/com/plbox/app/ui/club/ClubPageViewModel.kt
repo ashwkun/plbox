@@ -18,6 +18,7 @@ import com.plbox.app.data.clubStats
 import com.plbox.app.data.freshen
 import com.plbox.app.data.headToHead
 import com.plbox.app.data.managerOf
+import com.plbox.app.data.momentumInfo
 import com.plbox.app.data.seasonPath
 import com.plbox.app.data.settledThrough
 import com.plbox.app.data.sheet
@@ -57,11 +58,24 @@ data class ClubCore(
     val view: ClubView,
     /** S3: changes to the XI since the previous match (null before the XI is out or without that match's line-up). */
     val changes: com.plbox.app.data.XiChanges? = null,
+    /**
+     * S4/S6: the live card's Now line, built by Today's A.5 builder ("Fulham lead · 21'", "41' · Marmoush shot
+     * saved"); S5: "Half-time · back about 21:02". Null while there is none.
+     */
+    val nowLine: String? = null,
 )
 
 /** One row of the club-centred table: its line, movement against the shown reference and whether it is playing. */
 @Immutable
-data class TableRowView(val line: TableLine, val move: Int, val live: Boolean)
+data class TableRowView(
+    val line: TableLine,
+    val move: Int,
+    val live: Boolean,
+    /** The club's match in play (its row's live chip "0–1 22'" in place of form, §5.2). */
+    val match: Match? = null,
+    /** The club's last five results, oldest first (the row's form pills). */
+    val form: List<com.plbox.app.model.Result> = emptyList(),
+)
 
 @Immutable
 data class ClubView(
@@ -78,6 +92,11 @@ data class ClubView(
     val stakes: String?,
     /** S4–S6: "As it stands: 9th ▲2", only when it differs from Baseline. */
     val asItStands: String?,
+    /**
+     * S4–S6: the club's As-it-stands line (the same line as its row in the Table ±2), so the header's position,
+     * points and GD agree with the row below while the club's match is live.
+     */
+    val liveLine: TableLine? = null,
 )
 
 /** Season numbers with ranks among the 20 clubs (CLUB_LB). */
@@ -129,7 +148,11 @@ class ClubPageViewModel(private val app: PlboxApp, val clubId: String) : FeedVie
         val season = league.season.all()
         val focus = ClubLogic.focus(season, clubId, league.clock())
         val matchId = focus.match?.id?.takeIf { focus.state != ClubState.Quiet && focus.state != ClubState.Next }
-        NewsLogic.order(league.clubNews(clubId, matchId, force), focus.match, focus.state, league.clock())
+        // The real final whistle (MOMENTUM period 2's end): a highlights clip or report never reads older than it.
+        val fullTime = focus.match?.takeIf { it.isFinished && focus.state.result }?.let { m ->
+            runCatching { league.momentumInfo(m.id).periods.firstOrNull { it.id == 2 }?.end }.getOrNull()
+        }
+        NewsLogic.order(league.clubNews(clubId, matchId, force), focus.match, focus.state, league.clock(), fullTime = fullTime)
     }
 
     /** FPL availability (Squad watch, Squad badges); FPL is optional, so a failure is [ClubAvailability.None]. */
@@ -208,7 +231,9 @@ class ClubPageViewModel(private val app: PlboxApp, val clubId: String) : FeedVie
         } else null
         val t = table.await()
         val club = Clubs.get(clubId)
+        val nowLine = if (fm != null && focus.state.live) runCatching { nowLine(fm, focus.state, sheet, now, force) }.getOrNull() else null
         ClubCore(
+            nowLine = nowLine,
             changes = changes,
             club = club,
             now = now,
@@ -219,6 +244,22 @@ class ClubPageViewModel(private val app: PlboxApp, val clubId: String) : FeedVie
             manager = manager.await() ?: sheet?.managers?.get(clubId)?.let { Manager(null, it, null, null) }
                 ?: sheet?.lineupOf(clubId)?.manager?.let { Manager(null, it, null, null) },
             view = ClubViews.build(clubId, t, season, focus, now),
+        )
+    }
+
+    /**
+     * The live card's Now line, read-only from Today's builders (one template per fact, A.6): S4/S6 the A.5 Now line
+     * from EVENTS, the newest COMMENTARY page and MOMENTUM's periods; S5 "Half-time · back about 21:02".
+     */
+    private suspend fun nowLine(m: Match, state: ClubState, sheet: com.plbox.app.data.MatchSheet?, now: Instant, force: Boolean): String? {
+        val periods = runCatching { app.league.momentumInfo(m.id, force).periods }.getOrDefault(emptyList())
+        if (state == ClubState.HalfTime) {
+            val end = periods.firstOrNull { it.id == 1 }?.end
+            return listOfNotNull("Half-time", end?.let { "back about ${Format.time(it.plus(Duration.ofMinutes(15)))}" }).joinToString(" · ")
+        }
+        val commentary = com.plbox.app.data.TodaySources.of(app.league, app.http).latestCommentary(m.id)
+        return com.plbox.app.ui.today.TodayFacts.nowLine(
+            m, sheet?.events.orEmpty(), commentary, periods, now, com.plbox.app.ui.today.TodayRules.lateAndClose(m),
         )
     }
 
@@ -283,8 +324,15 @@ object ClubViews {
             }
         }
         val basePos = base.associate { it.club.id to it.position }
-        val liveIds = season.filter { it.isLive }.flatMap { listOf(it.home.club.id, it.away.club.id) }.toSet()
-        val rows = ClubLogic.around(current, clubId).map { TableRowView(it, (basePos[it.club.id] ?: it.position) - it.position, it.club.id in liveIds) }
+        val playing = season.filter { it.isLive }
+        val rows = ClubLogic.around(current, clubId).map { line ->
+            val id = line.club.id
+            val live = playing.firstOrNull { it.involves(id) }
+            TableRowView(
+                line, (basePos[id] ?: line.position) - line.position, live != null, match = live,
+                form = ClubLogic.form(season, id).mapNotNull { it.resultFor(id) },
+            )
+        }
 
         val impact = if (focus.state.result && fm != null) {
             ClubLogic.impact(table, season, fm, clubId, now, zone)?.let { ClubLogic.impactText(it, Format::shortDate) }
@@ -297,7 +345,8 @@ object ClubViews {
             val b = ClubLogic.baseline(table, season, date, zone).firstOrNull { it.club.id == clubId }?.position
             if (mine != null && b != null) ClubLogic.asItStandsText(mine, b) else null
         } else null
-        return ClubView(row, form, rows, title, note, impact, stakes, asIt)
+        val liveLine = if (focus.state.live) current.firstOrNull { it.club.id == clubId } else null
+        return ClubView(row, form, rows, title, note, impact, stakes, asIt, liveLine)
     }
 }
 

@@ -83,7 +83,7 @@ internal fun LazyListScope.squadWatchBlock(
 ) {
     if (avail == null || !avail.reached) return
     if (avail.rows.isEmpty() && emptyText == null) return
-    item("watch-h") { SectionHeader(title, Modifier.animateItem(), subtitle = if (avail.rows.isEmpty()) null else "From Fantasy Premier League") }
+    item("watch-h") { SectionHeader(title, motionItem().entrance(order), subtitle = if (avail.rows.isEmpty()) null else "From Fantasy Premier League") }
     item("watch") {
         DetailCard(Modifier.animateItem().entrance(order), padding = 16.dp) {
             if (avail.rows.isEmpty()) {

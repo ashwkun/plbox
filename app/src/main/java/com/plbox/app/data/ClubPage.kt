@@ -383,7 +383,8 @@ data class Manager(val id: String?, val name: PersonName, val since: LocalDate?,
 
 // ---- News (A.3) ------------------------------------------------------------------------------------
 
-enum class NewsClass { Highlights, TeamNews, Preview, Report, Reaction, Other }
+/** A.3 classes. [LineupArticle]: match-specific, published within 10 min of the line-ups (ranks and reads as Team news). */
+enum class NewsClass { Highlights, TeamNews, Preview, Report, Reaction, Other, LineupArticle }
 
 /** A CONTENT item with what classification needs. */
 data class TaggedNews(
@@ -395,7 +396,15 @@ data class TaggedNews(
     val hasLeadMedia: Boolean,
 )
 
-data class ClassedNews(val item: NewsItem, val cls: NewsClass)
+data class ClassedNews(
+    val item: NewsItem,
+    val cls: NewsClass,
+    /**
+     * Where the row's age counts from: a Highlights or Report item never reads older than the final whistle
+     * (max of its date and the match's full time), so a clip dated 21:26 doesn't sit before a 21:52 FT.
+     */
+    val ageFrom: Instant = item.published,
+)
 
 object NewsLogic {
     private val dropTags = setOf(
@@ -443,7 +452,13 @@ object NewsLogic {
         m.id in n.item.matchIds && n.item.matchIds.size <= 2 &&
             !n.item.published.isBefore(m.kickoff.minus(Duration.ofDays(7))) && !n.item.published.isAfter(m.kickoff.plus(Duration.ofDays(2)))
 
-    fun classOf(n: TaggedNews, match: Match?): NewsClass {
+    /**
+     * When the line-ups first appear, for the Line-up article rule: [lineupsAt] when the caller holds it (COMMENTARY's
+     * "lineup" entry), else when the app says they are due (KO − 65 min, the line-ups banner and Today's line).
+     */
+    fun lineupsAt(match: Match, held: Instant? = null): Instant = held ?: match.kickoff.minus(Duration.ofMinutes(65))
+
+    fun classOf(n: TaggedNews, match: Match?, lineupsAt: Instant? = null): NewsClass {
         val title = n.item.title.lowercase()
         val teamNews = "ClubTeamNews" in n.tags || "franchise:injury-news" in n.tags || "team news" in title
         if (match == null) return if (teamNews) NewsClass.TeamNews else NewsClass.Other
@@ -453,11 +468,14 @@ object NewsLogic {
         // copy can land before the estimated FT (21:39 for a 20:00 kick-off), so the window opens at KO + 90.
         val reportLink = n.hotlink?.contains("match-report", ignoreCase = true) == true &&
             !n.item.published.isBefore(match.kickoff.plus(Duration.ofMinutes(90))) && n.item.published.isBefore(ft.plus(Duration.ofHours(6)))
+        val xiAt = lineupsAt(match, lineupsAt)
         return when {
             ("Highlights" in n.tags || "label:Match highlights" in n.tags) && match.id in n.item.matchIds -> NewsClass.Highlights
             teamNews -> NewsClass.TeamNews
             match.isFinished && reportLink -> NewsClass.Report
             !specific -> NewsClass.Other
+            // A.3 Line-up article ("De Zerbi makes FIVE changes … See Spurs' line-up", 18:54 for line-ups at 18:55).
+            Duration.between(xiAt, n.item.published).abs() <= Duration.ofMinutes(10) -> NewsClass.LineupArticle
             n.item.published.isBefore(match.kickoff) -> NewsClass.Preview
             match.isFinished && !n.item.published.isBefore(ft) && n.item.published.isBefore(ft.plus(Duration.ofHours(6))) &&
                 ("Match Report" in n.tags || "report" in title) -> NewsClass.Report
@@ -471,19 +489,77 @@ object NewsLogic {
      * previews first; otherwise newest first. Duplicate titles keep the newest. Highlights stay classed so the result
      * card can lead with them.
      */
-    fun order(items: List<TaggedNews>, focus: Match?, state: ClubState, now: Instant? = null): List<ClassedNews> {
+    fun order(
+        items: List<TaggedNews>,
+        focus: Match?,
+        state: ClubState,
+        now: Instant? = null,
+        /** The focus match's real full time (MOMENTUM period 2's end), else [ClubLogic.ftAt]. */
+        fullTime: Instant? = null,
+        /** When the focus match's line-ups first appeared, when the caller holds it. */
+        lineupsAt: Instant? = null,
+    ): List<ClassedNews> {
         // Items dated after the clock (a replay scene, or a feed's scheduled post) are held back until then.
-        val kept = items.filterNot(::dropped).filter { now == null || !it.item.published.isAfter(now) }
+        val titled = items.filterNot(::dropped).filter { now == null || !it.item.published.isAfter(now) }
             .sortedByDescending { it.item.published }
             .distinctBy { it.item.id }
             .distinctBy { it.item.title.lowercase().replace(Regex("[^a-z0-9]"), "") }
-            .map { ClassedNews(it.item, classOf(it, focus)) }
+            .map { ClassedNews(it.item, classOf(it, focus, lineupsAt)) }
+        val ft = focus?.takeIf { it.isFinished }?.let { fullTime ?: ClubLogic.ftAt(it) }
+        val kept = sameStory(titled).map { c ->
+            if (ft != null && (c.cls == NewsClass.Highlights || c.cls == NewsClass.Report) && c.item.published.isBefore(ft)) c.copy(ageFrom = ft) else c
+        }
         val lead: (ClassedNews) -> Int = when {
             state.result -> { c -> when (c.cls) { NewsClass.Highlights -> 0; NewsClass.Report -> 1; NewsClass.Reaction -> 2; else -> 9 } }
-            state.matchDay -> { c -> when (c.cls) { NewsClass.TeamNews -> 0; NewsClass.Preview -> 1; else -> 9 } }
+            state.matchDay -> { c -> when (c.cls) { NewsClass.TeamNews, NewsClass.LineupArticle -> 0; NewsClass.Preview -> 1; else -> 9 } }
             else -> { _ -> 9 }
         }
         return kept.sortedWith(compareBy<ClassedNews>(lead).thenByDescending { it.item.published })
+    }
+
+    /** Capitalised words that are never a story's subject (the competition, awards, all-caps shouting). */
+    private val generic = setOf(
+        "Premier", "League", "League's", "Matchweek", "Player", "Month", "Goal", "Season", "Cup", "Highlights", "Report", "The", "A",
+    )
+
+    /** Club names and their words ("Spurs", "Tottenham", "Hotspur", "Fulham"), never a name token. */
+    private val clubWords: Set<String> by lazy {
+        Clubs.current.flatMap { c -> (c.name.split(' ') + c.shortName.split(' ')) }.map { it.trim().lowercase() }.filter { it.length > 2 }.toSet() +
+            setOf("spurs", "cottagers", "gunners", "toffees", "hammers", "villans", "magpies", "reds", "blues", "wolves", "saints", "hornets")
+    }
+
+    /** The capitalised name tokens after a title's first word ("De Zerbi on James Maddison absence" → Zerbi, James, Maddison). */
+    internal fun nameTokens(title: String): Set<String> =
+        title.split(Regex("[^\\p{L}'’]+")).drop(1)
+            .map { it.trim('\'', '’').removeSuffix("'s").removeSuffix("’s") }
+            .filter { t ->
+                t.length > 1 && t.first().isUpperCase() && t.drop(1).any { it.isLowerCase() } &&
+                    t !in generic && t.lowercase() !in clubWords
+            }
+            .toSet()
+
+    /**
+     * One story told twice by two feeds ("De Zerbi on why Maddison missed out" 19:49 and "De Zerbi on James Maddison
+     * absence" 19:22): items within 60 min of each other sharing at least 2 name tokens beyond the first word collapse
+     * into one, keeping the one with a class, else with an image, else the newer. [items] are newest first.
+     */
+    internal fun sameStory(items: List<ClassedNews>): List<ClassedNews> {
+        val out = ArrayList<ClassedNews>()
+        val tokens = HashMap<Long, Set<String>>()
+        fun names(c: ClassedNews) = tokens.getOrPut(c.item.id) { nameTokens(c.item.title) }
+        fun rank(c: ClassedNews) = (if (c.cls != NewsClass.Other) 2 else 0) + (if (c.item.image != null) 1 else 0)
+        items.forEach { c ->
+            val twin = out.indexOfFirst { o ->
+                Duration.between(o.item.published, c.item.published).abs() <= Duration.ofMinutes(60) &&
+                    (names(o) intersect names(c)).size >= 2
+            }
+            when {
+                twin < 0 -> out += c
+                // Newest first, so the one already kept is the newer: it stays unless the later one ranks higher.
+                rank(c) > rank(out[twin]) -> out[twin] = c
+            }
+        }
+        return out
     }
 }
 

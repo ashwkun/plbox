@@ -52,7 +52,7 @@ private const val FROM_MATCHES = "club-matches"
 
 /**
  * Club Matches (3.6): a ButtonGroup Fixtures | Results (Results by default once the season is over), the club's
- * season grouped by month. Live matches sit at the top of Fixtures; the next match carries a "Next" tag; result rows
+ * season grouped by month. Live matches sit at the top of Fixtures; the next match reads "Sun 6 Dec · Next" under its bug; result rows
  * carry a 4 dp W/D/L bar on the club's side. Switching animates the rows in place.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -157,9 +157,10 @@ private fun MatchRow(m: Match, clubId: String, shape: androidx.compose.ui.graphi
         shape = shape,
         container = colors.card,
         sharedFrom = FROM_MATCHES,
-        tag = if (next) "Next" else null,
-        // Every row carries its date ("Sun 6 Dec"); live rows keep their clock and S9 rows their status.
-        subLine = com.plbox.app.ui.components.BugText.subLine(m) ?: if (m.isLive) null else Format.shortDate(m.kickoff),
+        // Every row carries its date ("Sun 6 Dec"), the next match "Sun 6 Dec · Next" (no tag under the name, which
+        // would uncentre the row); live rows keep their clock and S9 rows their status.
+        subLine = com.plbox.app.ui.components.BugText.subLine(m)
+            ?: if (m.isLive) null else Format.shortDate(m.kickoff) + if (next) " · Next" else "",
         onClick = onClick,
     )
 }

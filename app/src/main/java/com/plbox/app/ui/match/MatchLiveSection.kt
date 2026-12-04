@@ -44,6 +44,8 @@ import com.plbox.app.ui.components.PlIcons
 import com.plbox.app.ui.components.ScoreLineRow
 import com.plbox.app.ui.components.SectionHeader
 import com.plbox.app.ui.components.Skeleton
+import com.plbox.app.ui.components.rememberEntrance
+import com.plbox.app.ui.components.revealed
 import com.plbox.app.ui.theme.PlTheme
 import com.plbox.app.ui.theme.Space
 import com.plbox.app.ui.theme.groupShape
@@ -69,6 +71,12 @@ internal fun MatchLiveSection(
     // E1: Summary block 4 leads with Top rated once ratings are final (content.md "Fourth update").
     val rated = LocalMatchExtras.current.ratings?.takeIf { it.final && it.hasTopRated() }
     val media = com.plbox.app.ui.media.LocalMatchMedia.current
+    // After the whistle with the screen open, highlights animate in only when the reader is at the top (within
+    // 24 dp of it), read the moment they arrive, before the list inserts them; otherwise they slot in silently.
+    val topSlop = with(androidx.compose.ui.platform.LocalDensity.current) { 24.dp.toPx() }
+    val highlightsAtTop = remember(model?.summary?.highlights != null) {
+        state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < topSlop
+    }
     CentreList(contentPadding, state) {
         if (model == null) {
             sectionSkeleton(listOf(152, 228, 160))
@@ -78,7 +86,7 @@ internal fun MatchLiveSection(
         val summary = model.summary
         when {
             live != null -> liveBlocks(model, live, stagger, allMoments, { allMoments = true }, onSection)
-            summary != null && keptLive -> afterWhistleBlocks(model, summary, state, stagger, onSection, rated, media)
+            summary != null && keptLive -> afterWhistleBlocks(model, summary, state, stagger, onSection, rated, media, highlightsAtTop)
             summary != null -> summaryBlocks(model, summary, stagger, allMoments, { allMoments = true }, onSection, rated, media)
             else -> item(key = "none") {
                 EmptyState(R.drawable.ic_bolt, "Goals, cards and changes will appear here as they happen.")
@@ -142,7 +150,7 @@ private fun LazyListScope.liveBlocks(
         block("momentsHead", stagger) {
             SectionHeader("Key events", action = if (more > 0) "All" else null, onAction = onAll)
         }
-        momentItems(momentRows(shown), m, model.names, model.focusClubId)
+        momentItems(momentRows(shown), m, model.names, model.focusClubId, stagger = stagger)
         if (more > 0) moreRow("momentsAll", "All key events (${live.moments.size})", onAll)
     }
     if (live.keyStats != null || LiveSlot.KeyStats in pending) {
@@ -239,12 +247,24 @@ private fun LazyListScope.afterWhistleBlocks(
     onSection: (String) -> Unit,
     rated: com.plbox.app.data.ext.Ratings? = null,
     media: com.plbox.app.ui.media.MatchMedia? = null,
+    highlightsAtTop: Boolean = false,
 ) {
     val m = model.match
     s.highlights?.let { h ->
         item(key = "highlights") {
-            val atTop = remember { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 }
-            if (atTop) HighlightsTile(h, m)
+            if (highlightsAtTop) {
+                // At the top: the tile grows in above Momentum and the list keeps showing it.
+                val shown = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
+                androidx.compose.animation.AnimatedVisibility(
+                    shown,
+                    enter = androidx.compose.animation.expandVertically(PlTheme.motion.defaultSpatialSpec()) +
+                        androidx.compose.animation.fadeIn(PlTheme.motion.defaultEffectsSpec()),
+                ) { HighlightsTile(h, m) }
+                androidx.compose.runtime.LaunchedEffect(Unit) { state.requestScrollToItem(0) }
+            } else {
+                // Scrolled away: inserted above the reader without a movement (the list holds its anchor).
+                HighlightsTile(h, m)
+            }
         }
     }
     s.momentum?.let { mb ->
@@ -255,7 +275,7 @@ private fun LazyListScope.afterWhistleBlocks(
     s.whatItMeans?.let { w -> whatItMeans(model, w, stagger) }
     if (s.moments.isNotEmpty()) {
         block("momentsHead", stagger) { SectionHeader("Key events") }
-        momentItems(momentRows(s.moments.asReversed()), m, model.names, model.focusClubId)
+        momentItems(momentRows(s.moments.asReversed()), m, model.names, model.focusClubId, stagger = stagger)
     }
     photosBlock(media, stagger)
     s.keyStats?.let { ks ->
@@ -296,7 +316,7 @@ private fun LazyListScope.moments(model: CentreModel, all: List<Moment>, stagger
     val folded = all.count(KeyMoments::folded)
     val shown = if (expanded || folded == 0) all else all.filterNot(KeyMoments::folded)
     block("momentsHead", stagger) { SectionHeader("Key events") }
-    momentItems(momentRows(shown), model.match, model.names, model.focusClubId)
+    momentItems(momentRows(shown), model.match, model.names, model.focusClubId, stagger = stagger)
     if (shown.size < all.size) moreRow("momentsAll", "Show all (${all.size})", onAll)
 }
 
@@ -323,13 +343,12 @@ private fun LazyListScope.topPerformers(model: CentreModel, t: com.plbox.app.dat
 
 private fun LazyListScope.elsewhere(rows: List<ElsewhereRow>) {
     if (rows.isEmpty()) return
-    item(key = "elsewhereHead") { SectionHeader("Elsewhere", modifier = Modifier.animateItem()) }
+    item(key = "elsewhereHead") { SectionHeader("Elsewhere", modifier = motionItem()) }
     rows.forEachIndexed { i, r ->
         item(key = "elsewhere:${r.match.id}") {
             ScoreLineRow(
                 r.match,
-                Modifier
-                    .animateItem()
+                motionItem()
                     .padding(horizontal = Space.screen)
                     .padding(top = if (i == 0) 0.dp else Space.groupGap),
                 shape = groupShape(i, rows.size),
@@ -343,7 +362,11 @@ private fun LazyListScope.elsewhere(rows: List<ElsewhereRow>) {
 /** A list block keyed [key], with the first-load stagger and `animateItem`. */
 private fun LazyListScope.block(key: String, stagger: Stagger, content: @Composable LazyItemScope.() -> Unit) {
     item(key = key, contentType = key) {
-        androidx.compose.foundation.layout.Column(Modifier.animateItem().staggered(stagger, key)) { content() }
+        val order = remember(key) { stagger.orderFor(key) }
+        val entrance = if (order != null) Modifier.revealed(rememberEntrance(order, key = key)) else Modifier
+        androidx.compose.foundation.layout.Column(motionItem().then(entrance)) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalEntranceOrder provides order) { content() }
+        }
     }
 }
 
@@ -352,8 +375,7 @@ private fun LazyListScope.moreRow(key: String, label: String, onClick: () -> Uni
     item(key = key) {
         val colors = PlTheme.colors
         Box(
-            Modifier
-                .animateItem()
+            motionItem()
                 .padding(horizontal = Space.screen)
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
