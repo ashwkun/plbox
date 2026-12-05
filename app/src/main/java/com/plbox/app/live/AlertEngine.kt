@@ -96,9 +96,19 @@ data class MatchAlertState(
     val progress: Int = 0,
     /** The last first-half clock seen, the fallback for the first half's real length. */
     val firstHalfClock: Int = 0,
-    val liveDismissed: Boolean = false,
+    /**
+     * The Live Update was swiped away when [liveMark] was this: it stays away until something new happens (kick-off,
+     * a goal, a red card, half-time). Unpin sets [Int.MAX_VALUE]: away until the match is opened in the app, which
+     * clears it.
+     */
+    val liveHiddenUntil: Int? = null,
 ) {
     fun has(flag: String) = flag in flags
+
+    /** What has happened that brings a swiped-away Live Update back: kick-off, goals, red cards, half-time. */
+    val liveMark: Int get() = goals.size + reds.size + (if (has("ko")) 1 else 0) + (if (has("ht")) 1 else 0)
+
+    val liveHidden: Boolean get() = liveHiddenUntil != null && liveMark <= liveHiddenUntil
 }
 
 /**

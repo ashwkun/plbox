@@ -75,6 +75,14 @@ fun MatchScreen(matchId: String, section: String?, from: String? = null) {
     val model by centre.model.collectAsStateWithLifecycle()
     val loadingMore by centre.loadingMore.collectAsStateWithLifecycle()
     val shellWeek = LocalShellData.current.value?.week
+    // Opening a match brings back its Live Update if it was swiped away or unpinned (the watcher re-pins it on a
+    // nudge rather than at its next poll).
+    LaunchedEffect(matchId) {
+        val revealed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.plbox.app.live.AlertStore(app).reveal(matchId)
+        }
+        if (revealed) com.plbox.app.live.LiveMatchService.start(app, poke = true)
+    }
     val detail = load.value
     val base = detail?.match ?: model?.match ?: vm.cached ?: shellWeek?.firstOrNull { it.id == matchId }
     // The model's clock is moved on to the newest minute the page shows (CentreClock): the pill and bar follow it.

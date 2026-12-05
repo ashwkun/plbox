@@ -19,9 +19,24 @@ class AlertStore(context: Context) {
 
     fun update(matchId: String, f: (MatchAlertState) -> MatchAlertState) = put(matchId, f(get(matchId)))
 
-    /** A notification of this match left the shade (swiped away or cancelled by the user). */
+    /**
+     * A notification of this match left the shade (swiped away or cleared by the user). A swiped Live Update stays
+     * away until the next kick-off, goal, red card or half-time (never shortening an Unpin).
+     */
     fun dismissed(matchId: String, tag: String) = update(matchId) { s ->
-        if (tag.startsWith("live:")) s.copy(liveDismissed = true) else s.copy(posted = s.posted - tag)
+        if (tag.startsWith("live:")) s.copy(liveHiddenUntil = maxOf(s.liveHiddenUntil ?: Int.MIN_VALUE, s.liveMark))
+        else s.copy(posted = s.posted - tag)
+    }
+
+    /** Unpin from the Live Update: away for the rest of the match, unless the match is opened in the app. */
+    fun unpinned(matchId: String) = update(matchId) { it.copy(liveHiddenUntil = Int.MAX_VALUE) }
+
+    /** The match was opened in the app: its Live Update may show again. True when it was hidden. */
+    fun reveal(matchId: String): Boolean {
+        val s = get(matchId)
+        if (s.liveHiddenUntil == null) return false
+        put(matchId, s.copy(liveHiddenUntil = null))
+        return true
     }
 
     /** Forget matches outside [keep], so the store doesn't grow. */

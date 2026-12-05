@@ -118,10 +118,11 @@ class LiveMatchService : Service() {
 
     /**
      * At most two Live Updates (content.md 6.4): the main club's match first, then another followed club's, then
-     * belled (earliest kick-off). Further live matches go into a subText; a dismissed or unpinned one stays away.
+     * belled (earliest kick-off). Further live matches go into a subText. A swiped-away one stays away until the next
+     * kick-off, goal, red card or half-time ([MatchAlertState.liveHidden]); an unpinned one until the match is opened.
      */
     private suspend fun pin(polled: List<AlertRunner.Polled>, enabled: Boolean, zone: java.time.ZoneId, active: List<Match>) {
-        val candidates = polled.filter { enabled && !it.state.liveDismissed && LiveUpdates.phase(it.match, it.snap.now) != null }
+        val candidates = polled.filter { enabled && !it.state.liveHidden && LiveUpdates.phase(it.match, it.snap.now) != null }
             .sortedWith(
                 compareByDescending<AlertRunner.Polled> { it.scope.main != null && it.match.involves(it.scope.main) }
                     .thenByDescending { AlertEngine.focusClub(it.match, it.scope) != null }

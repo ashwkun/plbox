@@ -48,8 +48,11 @@ class AlertRunner(private val context: Context, private val notifier: MatchNotif
         val scope = scope(m, settings)
         val result = AlertEngine.step(prev, snap, scope, zone)
         notifier.apply(result.ops)
-        store.put(m.id, result.state)
-        return Polled(m, snap, result.state, scope)
+        // Swipes, Unpin and opening the match write liveHiddenUntil from other places while this poll runs: keep
+        // the stored value rather than the one read before the poll.
+        val state = result.state.copy(liveHiddenUntil = store.get(m.id).liveHiddenUntil)
+        store.put(m.id, state)
+        return Polled(m, snap, state, scope)
     }
 
     /** Everything one poll knows about [m]. Null when EVENTS failed for a started match. */

@@ -21,7 +21,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 LiveMatchService.start(context, poke = true)
             }
             ACTION_UNPIN -> {
-                AlertStore(context).dismissed(id ?: return, "live:$id")
+                AlertStore(context).unpinned(id ?: return)
                 LiveMatchService.start(context, poke = true)
             }
             ACTION_DISMISSED -> {
