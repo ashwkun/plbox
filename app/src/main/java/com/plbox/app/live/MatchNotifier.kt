@@ -188,7 +188,8 @@ class MatchNotifier(private val context: Context, private val icons: Boolean = t
         } else {
             b.setShowWhen(false)
         }
-        model.chip?.let { b.setShortCriticalText(it) }
+        // The HyperOS island fits both clubs; a stock chip drops text that doesn't fit, so it gets one club's.
+        (if (com.plbox.app.ui.alerts.Reliability.xiaomi) model.chipBoth else model.chip)?.let { b.setShortCriticalText(it) }
         if (!model.muted) b.addAction(0, AlertCopy.MUTE, AlarmReceiver.mute(context, model.matchId))
         b.addAction(0, AlertCopy.UNPIN, AlarmReceiver.unpin(context, model.matchId))
         return b.build()

@@ -178,16 +178,19 @@ class NotificationsTest {
             assertEquals("Spurs v Fulham", it.title)
             assertTrue(it.text, it.text.startsWith("Kick-off 20:00 · 4-3-1-2"))
             assertNull(it.chip)
+            assertNull(it.chipBoth)
         }
         live.getValue("live1")!!.let {
             assertEquals("Spurs 0–1 Fulham", it.title)
             assertEquals("22' · Muniz 21'", it.text)
             assertEquals("TOT\u20090–1", it.chip)
+            assertEquals("TOT\u20090–1\u2009FUL", it.chipBoth)
             assertEquals(22, it.progress)
         }
         live.getValue("ht")!!.let {
             assertEquals("Half-time · back about 21:02", it.text)
             assertEquals("TOT\u20090–1", it.chip)
+            assertEquals("TOT\u20090–1\u2009FUL", it.chipBoth)
             assertEquals(47, it.segments[0])
             assertEquals(47, it.progress)
         }

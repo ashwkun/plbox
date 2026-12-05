@@ -24,6 +24,8 @@ data class LiveUpdateModel(
     val text: String,
     /** The status chip ("CRY 3–0", 7 characters), or null (Pre: the countdown instead). */
     val chip: String?,
+    /** The chip with both clubs ("CRY 3–0 AVL"), for status bars with room for it (the HyperOS island). */
+    val chipBoth: String?,
     /** Pre: count down to this instant (`setWhen`, chronometer). */
     val countdownTo: Instant?,
     /** Segment lengths: the first half, then the second, in match minutes. */
@@ -119,19 +121,22 @@ object LiveUpdates {
             else -> AlertCopy.scoreLine(m)
         }
         // The chip names whose score it is: the focus club's code with the score from its side ("CRY 3–0"), else
-        // the home club's ("AVL 0–3"). Seven characters, the most a status-bar chip shows whole; the card below
-        // carries both crests, half-time and the minute.
+        // the home club's ("AVL 0–3"). Android shows a chip's text only when all of it fits in 74 dp, about seven
+        // characters, so both codes ("AVL 0–3 CRY", about 92 dp) leave a stock chip with no text at all. The HyperOS
+        // island has the room, so it gets [chipBoth], home first like the title.
         val homeSide = focusClub == null || m.sideOf(focusClub) != m.away
         // A thin space keeps "CRY 3–0" narrow enough for the chip to show whole.
         val sideScore = if (homeSide) "${m.home.club.abbr}\u2009$score"
         else "${m.away.club.abbr}\u2009${AlertCopy.score(m.away.score ?: 0, m.home.score ?: 0)}"
+        val bothScore = "${m.home.club.abbr}\u2009$score\u2009${m.away.club.abbr}"
         val chip = when (phase) {
             LivePhase.Pre, LivePhase.KickoffDue -> null
             LivePhase.Delayed -> "Delay"
             else -> sideScore
         }
+        val chipBoth = if (chip == sideScore) bothScore else chip
         return LiveUpdateModel(
-            matchId = m.id, phase = phase, title = title, text = text, chip = chip,
+            matchId = m.id, phase = phase, title = title, text = text, chip = chip, chipBoth = chipBoth,
             countdownTo = if (phase == LivePhase.Pre) ko else null,
             segments = listOf(first.coerceAtLeast(45), second.coerceAtLeast(45)), progress = progress, points = points,
             tracker = m.started, homeClub = m.home.club.id, awayClub = m.away.club.id,
@@ -267,7 +272,7 @@ object LiveUpdates {
         val time = Format.time(m.kickoff, zone)
         return LiveUpdateModel(
             matchId = m.id, phase = LivePhase.Pre, title = AlertCopy.fixture(m), text = preText(snap, focusClub, time),
-            chip = if (m.tbc) null else time, countdownTo = m.kickoff, segments = listOf(45, 45), progress = 0, points = emptyList(),
+            chip = if (m.tbc) null else time, chipBoth = if (m.tbc) null else time, countdownTo = m.kickoff, segments = listOf(45, 45), progress = 0, points = emptyList(),
             tracker = false, homeClub = m.home.club.id, awayClub = m.away.club.id, subText = "Matchweek ${m.matchweek}", muted = false,
         )
     }
