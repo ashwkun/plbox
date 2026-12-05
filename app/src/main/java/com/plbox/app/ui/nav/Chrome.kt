@@ -76,6 +76,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.unit.Velocity
@@ -542,20 +543,18 @@ fun SectionToolbar(
         fabContainerColor = colors.ink,
         fabContentColor = colors.onInk,
     )
-    val labelSpatial = PlTheme.motion.fastSpatialSpec<IntSize>()
-    val labelFade = PlTheme.motion.fastEffectsSpec<Float>()
-    val labelFadeOut = PlTheme.motion.fastEffectsSpec<Float>()
     // The selected item names its section only when the whole bar (its longest label, the FAB and a 16 dp margin
     // each side) fits the window; on a narrow phone every item is an icon, the selected one still in volt.
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val labelStyle = PlTheme.typography.labelMedium
     val density = androidx.compose.ui.platform.LocalDensity.current
     val windowWidth = with(density) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
-    val longestLabel = remember(sections, labelStyle) {
-        with(density) { (sections.maxOfOrNull { measurer.measure(it.label, labelStyle, maxLines = 1).size.width } ?: 0).toDp() }
+    val labelWidths = remember(sections, labelStyle) {
+        with(density) { sections.map { measurer.measure(it.label, labelStyle, maxLines = 1).size.width.toDp() } }
     }
+    val longestLabel = labelWidths.maxOrNull() ?: 0.dp
     val n = sections.size
-    val barWidth = ItemWidth * (n - 1) + (SelectedPad * 2 + IconSize + LabelGap + longestLabel) +
+    val barWidth = ItemWidth * (n - 1) + (ItemPad * 2 + IconSize + LabelGap + longestLabel) +
         ButtonGroupDefaults.ConnectedSpaceBetween * (n - 1) + ToolbarPadding * 2 + (if (fab != null) FabWidth else 0.dp)
     val showLabels = barWidth + Space.screen * 2 <= windowWidth
     val buttons: @Composable RowScope.() -> Unit = {
@@ -563,7 +562,14 @@ fun SectionToolbar(
             Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
                 sections.forEachIndexed { i, s ->
                     val on = i == selected
-                    val pad by animateDpAsState(if (on) SelectedPad else 14.dp, PlTheme.motion.fastSpatialSpec(), label = "sectionPad")
+                    // The bar never changes width (it is centred, so a change would slide it): the selected pill
+                    // is always as wide as the longest label needs, its icon and label centred in it, and the pill
+                    // that grows and the one that shrinks share one unbouncy spring, so their widths always sum
+                    // to the same total.
+                    val shown by androidx.compose.animation.core.animateFloatAsState(
+                        if (on && showLabels) 1f else 0f, PillSpring, label = "sectionLabel",
+                    )
+                    val spare = (longestLabel - labelWidths[i]) / 2
                     // Unselected items are icon-only: a long press shows the section's name (A16 f).
                     androidx.compose.material3.TooltipBox(
                         positionProvider = androidx.compose.material3.TooltipDefaults.rememberTooltipPositionProvider(
@@ -591,8 +597,9 @@ fun SectionToolbar(
                             checkedContainerColor = colors.volt,
                             checkedContentColor = colors.onVolt,
                         ),
-                        contentPadding = PaddingValues(horizontal = pad),
+                        contentPadding = PaddingValues(horizontal = ItemPad),
                     ) {
+                        Spacer(Modifier.width(spare * shown))
                         Box {
                             PlIcon(if (on) s.iconSelected else s.icon, null, size = 20.dp, tint = LocalContentColor.current)
                             // A tab that appeared on an open screen (Principle 8, content.md 4.2): a 6 dp volt dot
@@ -625,16 +632,18 @@ fun SectionToolbar(
                                 )
                             }
                         }
-                        // Always composed: the label grows in from the icon (never a clipped first frame).
-                        AnimatedVisibility(
-                            visible = on && showLabels,
-                            enter = expandHorizontally(labelSpatial, expandFrom = Alignment.Start) + fadeIn(labelFade),
-                            exit = shrinkHorizontally(labelSpatial, shrinkTowards = Alignment.Start) + fadeOut(labelFadeOut),
-                        ) {
-                            Row {
-                                Spacer(Modifier.width(8.dp))
-                                Text(s.label, style = PlTheme.typography.labelMedium, maxLines = 1, softWrap = false)
-                            }
+                        // The label is revealed from the icon as the pill widens, and faded with it.
+                        Box(Modifier.width((LabelGap + labelWidths[i] + spare) * shown).clipToBounds()) {
+                            Text(
+                                s.label,
+                                style = PlTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .wrapContentWidth(Alignment.Start, unbounded = true)
+                                    .padding(start = LabelGap)
+                                    .graphicsLayer { alpha = shown },
+                            )
                         }
                     }
                     }
@@ -675,7 +684,9 @@ private val ToolbarShadow = 6.dp
 
 /** The toolbar's measures, for deciding whether the selected item can show its label. */
 private val ItemWidth = 48.dp
-private val SelectedPad = 16.dp
+private val ItemPad = 14.dp
+/** No bounce: an overshoot would make the bar's width wobble. */
+private val PillSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 1f, stiffness = 500f)
 private val IconSize = 20.dp
 private val LabelGap = 8.dp
 private val ToolbarPadding = 8.dp

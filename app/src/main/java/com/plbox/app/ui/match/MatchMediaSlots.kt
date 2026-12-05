@@ -72,12 +72,12 @@ internal fun LazyListScope.venueInfo(model: CentreModel, media: MatchMedia?, sta
     val venue = media?.venue
     val info = model.matchInfo?.takeUnless { it.isEmpty }
     if (venue == null && media?.venueLoading != true && media != null && info == null) return
-    item(key = "info-head") { SectionHeader("Match info", modifier = Modifier.animateItem()) }
+    item(key = "match-info-head") { SectionHeader("Match info", modifier = Modifier.animateItem()) }
     when {
-        venue != null -> item(key = "venue", contentType = "venue") {
+        venue != null -> item(key = "match-info-venue", contentType = "venue") {
             VenueHero(venue, model.matchInfo?.ground, model.matchInfo?.attendance, Modifier.animateItem().staggered(stagger, "venue"))
         }
-        media == null || media.venueLoading -> item(key = "venue-skeleton") {
+        media == null || media.venueLoading -> item(key = "match-info-venue-skeleton") {
             Skeleton(
                 Modifier.animateItem().padding(horizontal = Space.screen).fillMaxWidth().height(VENUE_SKELETON_DP.dp),
                 RoundedCornerShape(Radii.hero),
@@ -85,12 +85,12 @@ internal fun LazyListScope.venueInfo(model: CentreModel, media: MatchMedia?, sta
         }
     }
     media?.forecast?.let { f ->
-        item(key = "weather", contentType = "weather") {
+        item(key = "match-info-weather", contentType = "weather") {
             WeatherLine(f, Modifier.animateItem().staggered(stagger, "weather").padding(top = Space.cardGap))
         }
     }
     info ?: return
-    item(key = "info", contentType = "info") {
+    item(key = "match-info", contentType = "info") {
         Column(Modifier.animateItem().staggered(stagger, "info").padding(top = Space.cardGap)) { MatchInfoCard(info, model.match, venueShown = media?.venue != null) }
     }
 }
@@ -101,11 +101,11 @@ internal fun LazyListScope.venueInfo(model: CentreModel, media: MatchMedia?, sta
 internal fun LazyListScope.groundBlock(media: MatchMedia?, stagger: Stagger) {
     val venue = media?.venue ?: return
     item(key = "ground-head") { SectionHeader("Ground", modifier = Modifier.animateItem()) }
-    item(key = "venue", contentType = "venue") {
+    item(key = "ground-venue", contentType = "venue") {
         VenueHero(venue, null, null, Modifier.animateItem().staggered(stagger, "venue"))
     }
     media.forecast?.let { f ->
-        item(key = "weather", contentType = "weather") {
+        item(key = "ground-weather", contentType = "weather") {
             WeatherLine(f, Modifier.animateItem().staggered(stagger, "weather").padding(top = Space.cardGap))
         }
     }
