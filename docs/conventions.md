@@ -101,6 +101,7 @@ Debug builds only:
 | `plbox://debug/testgoal` | Posts a test goal alert |
 | `plbox://debug/replay/<scene>` | Plays a recorded match state |
 | `plbox://debug/replay/off` | Returns to live data |
+| `plbox://debug/live-sample` | Posts a sample Live Update (Man Utd 3–1 Coventry) to check the status chip |
 | `plbox://gallery` | The component gallery (ignored by release builds) |
 
 ## Replay scenes (recorded Spurs v Fulham, PL match 2645324, 3 Dec 2026)

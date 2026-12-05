@@ -56,7 +56,7 @@ Requires Android 12 or later.
 | **Clubs and players** | Club pages with form, squad, availability and season numbers; player pages with season stats and recent matches. |
 | **News** | Premier League news and video, your clubs first, with in-app video playback. |
 | **Alerts** | Line-ups, kick-off, goals, red cards, half-time and full time: one notification per match, in its club colours. |
-| **Live Update** | On Android 16 the score pins to the status bar and lock screen, with a progress bar that marks every goal and red card. |
+| **Live Update** | On Android 16 the score pins to the status bar and lock screen (with both clubs' crests on Xiaomi phones) and a progress bar that marks every goal and red card. |
 
 ## How alerts work
 

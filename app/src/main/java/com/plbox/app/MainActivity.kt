@@ -60,6 +60,18 @@ class MainActivity : ComponentActivity() {
             "testgoal" -> lifecycleScope.launch { com.plbox.app.live.TestAlert.send(this@MainActivity, app.prefs.current(), hold = 60_000) }
             // plbox://debug/replay/<scene> plays a recorded match state; /replay/off goes live again.
             "replay" -> app.replay(link.arg?.takeUnless { it == "off" })
+            // plbox://debug/live-sample posts a sample Live Update (Man Utd 3–1 Coventry) to check the chip.
+            "live-sample" -> lifecycleScope.launch {
+                val n = com.plbox.app.live.MatchNotifier(this@MainActivity)
+                val model = com.plbox.app.live.LiveUpdateModel(
+                    matchId = "2645331", phase = com.plbox.app.live.LivePhase.Live, title = "Man Utd 3–1 Coventry",
+                    text = "88' · Matheus Cunha 10' · Bruno Fernandes 30' · Rudoni 53'", chip = "MUN\u20093–1",
+                    scoreChip = com.plbox.app.live.ScoreChip("MUN", "COV", "3–1"), countdownTo = null,
+                    segments = listOf(45, 45), progress = 88, points = emptyList(), tracker = true,
+                    homeClub = "1", awayClub = "9", subText = "Matchweek 14", muted = true,
+                )
+                n.postLive(1, n.live(model, promote = true))
+            }
         }
         return null
     }

@@ -188,8 +188,7 @@ class MatchNotifier(private val context: Context, private val icons: Boolean = t
         } else {
             b.setShowWhen(false)
         }
-        // The HyperOS island fits both clubs; a stock chip drops text that doesn't fit, so it gets one club's.
-        (if (com.plbox.app.ui.alerts.Reliability.xiaomi) model.chipBoth else model.chip)?.let { b.setShortCriticalText(it) }
+        chip(b, model)
         if (!model.muted) b.addAction(0, AlertCopy.MUTE, AlarmReceiver.mute(context, model.matchId))
         b.addAction(0, AlertCopy.UNPIN, AlarmReceiver.unpin(context, model.matchId))
         return b.build()
@@ -407,4 +406,46 @@ class MatchNotifier(private val context: Context, private val icons: Boolean = t
         fun colour(clubId: String?): Int =
             clubId?.let { ClubColors.dataColor(Clubs.get(it).palette, Color.White, dark = false).toArgb() } ?: BRAND
     }
+
+    /**
+     * The status chip: its icon and words (design.md 5.3). HyperOS (Xiaomi, Redmi, POCO) draws the chip icon in
+     * colour and as wide as it is, so once there is a score it gets both crests side by side and "3–1" ("MUN 3–1 COV"
+     * if a crest isn't loaded). A stock chip paints its one icon in a single colour and shows the words only if all
+     * of them fit in 74 dp, so it keeps the scoreboard and "MUN 3–1".
+     */
+    private suspend fun chip(b: NotificationCompat.Builder, model: LiveUpdateModel) {
+        val sc = model.scoreChip
+        val text = if (sc != null && com.plbox.app.ui.alerts.Reliability.xiaomi) {
+            crestPair(model.homeClub, model.awayClub)?.let { b.setSmallIcon(IconCompat.createWithBitmap(it)); sc.betweenCrests } ?: sc.both
+        } else {
+            model.chip
+        }
+        text?.let { b.setShortCriticalText(it) }
+    }
+
+    /** Both clubs' crests side by side in colour, home first, on a transparent strip. */
+    private suspend fun crestPair(home: String, away: String): Bitmap? {
+        val key = "pair$home-$away"
+        cache[key]?.let { return it }
+        val h = load(Images.badge(home), ICON) ?: return null
+        val a = load(Images.badge(away), ICON) ?: return null
+        val side = 96
+        val gap = 16
+        val out = createBitmap(side * 2 + gap, side)
+        val c = Canvas(out)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        c.drawBitmap(h, Rect(0, 0, h.width, h.height), fit(h, 0, side), p)
+        c.drawBitmap(a, Rect(0, 0, a.width, a.height), fit(a, side + gap, side), p)
+        cache[key] = out
+        return out
+    }
+
+    /** [b] fitted into the [side] square at [x], keeping its proportions. */
+    private fun fit(b: Bitmap, x: Int, side: Int): Rect {
+        val scale = side.toFloat() / maxOf(b.width, b.height)
+        val w = (b.width * scale).toInt()
+        val h = (b.height * scale).toInt()
+        return Rect(x + (side - w) / 2, (side - h) / 2, x + (side - w) / 2 + w, (side - h) / 2 + h)
+    }
+
 }
