@@ -308,7 +308,7 @@ private fun MediaTiles(videos: List<PlVideo>) {
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         val press = remember(videos) { videos.firstOrNull() }
-        SectionHeader("Reading")
+        SectionHeader("News")
         press?.let { PressConferenceRow(it) }
         Spacer(Modifier.height(Space.cardGap))
         SectionHeader("Report and reaction")

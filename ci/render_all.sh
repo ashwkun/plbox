@@ -1,6 +1,6 @@
 #!/bin/bash
 # Renders every screen with the Robolectric harness (ShotsTest) in batches, then crops the tall
-# canvases into ~2400 px chunks a reviewer can read, skipping blank ones, and writes an index.
+# canvases into ~2400 px chunks that are easy to read, skipping blank ones, and writes an index.
 #   ci/render_all.sh <out dir> [batches file]   (default batches: ci/render-batches.txt)
 # Batch line: name | screens | scenes | themes | follow [| height in dp, default 2400]
 set -u

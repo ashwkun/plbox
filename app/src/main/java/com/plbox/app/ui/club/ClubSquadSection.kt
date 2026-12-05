@@ -127,8 +127,8 @@ fun ClubSquadSection(vm: ClubPageViewModel, contentPadding: PaddingValues) {
 @Composable
 fun SquadCard(p: Player, club: Club, modifier: Modifier = Modifier, badge: String? = null, badgeColor: Color? = null) {
     val nav = LocalNavigator.current
-    val fill = Color(club.palette.field)
-    val on = ClubColors.onPanel(club.palette, fill)
+    val fill = com.plbox.app.ui.components.liftedFill(club.palette, Color(club.palette.field))
+    val on = ClubColors.onPanel(club.palette, com.plbox.app.ui.components.liftedFill(club.palette, fill))
     val age = remember(p.birth) { p.age(AppClock.today()) }
     val name = p.ref.name
     ClubPanel(

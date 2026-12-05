@@ -148,9 +148,17 @@ fun AlertsScreen() {
 
     var notificationsOn by remember { mutableStateOf(notificationsAllowed(context)) }
     var promotedOn by remember { mutableStateOf(promotedAllowed(context)) }
+    var exactOn by remember { mutableStateOf(Reliability.exactAlarms(context)) }
+    var batteryOn by remember { mutableStateOf(Reliability.unrestricted(context)) }
+    var autostartOn by remember { mutableStateOf(Reliability.autostartConfirmed(context)) }
     LifecycleResumeEffect(Unit) {
         notificationsOn = notificationsAllowed(context)
         promotedOn = promotedAllowed(context)
+        exactOn = Reliability.exactAlarms(context)
+        batteryOn = Reliability.unrestricted(context)
+        autostartOn = Reliability.autostartConfirmed(context)
+        // Coming back from a fix: plan the alarms again with whatever is now allowed.
+        runCatching { ScheduleWorker.runNow(context) }
         onPauseOrDispose { }
     }
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -187,8 +195,7 @@ fun AlertsScreen() {
         contentWindowInsets = WindowInsets(0),
         topBar = {
             MediumFlexibleTopAppBar(
-                title = { Text("Alerts") },
-                subtitle = { Text("Matches you follow buzz your phone", style = PlTheme.typography.labelLarge) },
+                title = { Text("Settings") },
                 navigationIcon = {
                     IconButton(onClick = nav::back, modifier = Modifier.testTag("back")) { PlIcon(PlIcons.back, "Back") }
                 },
@@ -208,25 +215,36 @@ fun AlertsScreen() {
             Modifier.fillMaxSize().testTag("alerts-list"),
             contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = bottom),
         ) {
-            if (!notificationsOn) {
+            // "Will alerts arrive?": everything that lets alerts reach a closed app.
+            run {
                 val i = section++
-                item(key = "permission") {
-                    PermissionCard(
-                        onTurnOn = {
+                item(key = "reliability") {
+                    val open: (android.content.Intent) -> Unit = { intent ->
+                        runCatching { context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            .onFailure { runCatching { context.startActivity(Reliability.appDetails(context).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                    }
+                    val checks = buildList {
+                        add(Check("notifications", "Notifications", "Off: nothing can reach you", notificationsOn, "Turn on") {
                             if (Build.VERSION.SDK_INT >= 33) askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                             else context.startActivity(appNotificationSettings(context))
-                        },
-                        modifier = Modifier.animateItem().entrance(i, entering).padding(top = Space.s),
-                    )
-                }
-            }
-            if (notificationsOn && settings.liveUpdates && MatchNotifier.promotionSupported && !promotedOn) {
-                val i = section++
-                item(key = "promotion") {
-                    PromotionCard(
-                        onOpen = { context.startActivity(promotionSettings(context)) },
-                        modifier = Modifier.animateItem().entrance(i, entering).padding(top = Space.s),
-                    )
+                        })
+                        add(Check("alarms", "On-time start", "Lets the match watcher start right before kick-off", exactOn, "Allow") {
+                            open(Reliability.exactAlarmsIntent(context))
+                        })
+                        add(Check("battery", "Battery: no restrictions", "Stops the phone pausing ninety during a match", batteryOn, "Fix") {
+                            open(Reliability.batteryIntent(context))
+                        })
+                        if (Reliability.xiaomi) add(Check("autostart", "Autostart (Xiaomi)", "Switch ninety on, then come back", autostartOn, "Open") {
+                            Reliability.confirmAutostart(context, true)
+                            open(Reliability.autostartIntent(context))
+                        })
+                        if (settings.liveUpdates && MatchNotifier.promotionSupported) {
+                            add(Check("pin", "Live score pin", "Lets the score sit in your status bar", !notificationsOn || promotedOn, "Allow") {
+                                context.startActivity(promotionSettings(context))
+                            })
+                        }
+                    }
+                    ReliabilityCard(checks, Modifier.animateItem().entrance(i, entering).padding(top = Space.s))
                 }
             }
 
@@ -268,7 +286,7 @@ fun AlertsScreen() {
             val sendAt = section++
             item(key = "send-header") {
                 SectionHeader(
-                    "What to send",
+                    "Alerts",
                     Modifier.entrance(sendAt, entering),
                     subtitle = "For your clubs' matches. A belled match gets goals, red cards, fixture changes and the result.",
                 )
@@ -388,7 +406,7 @@ fun AlertsScreen() {
                         (load.updatedAt?.let { " Updated ${Format.time(it)}." } ?: ""),
                     style = PlTheme.typography.bodySmall,
                     color = colors.caption,
-                    modifier = Modifier.animateItem().fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.xxl),
+                    modifier = Modifier.animateItem().fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.sectionAbove),
                 )
             }
         }
@@ -442,60 +460,7 @@ private fun AlertIcon(a: Alert) {
     else PlIcon(res, null, size = 20.dp, tint = PlTheme.colors.onSurfaceVariant)
 }
 
-/** Ink, radius 28, padding 20: "Notifications are off" with the volt "Turn on notifications" button. */
-@Composable
-private fun PermissionCard(onTurnOn: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = PlTheme.colors
-    Column(
-        modifier
-            .padding(horizontal = Space.screen)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Radii.card))
-            .background(colors.ink)
-            .padding(Space.heroPadding)
-            .testTag("permission-card"),
-        verticalArrangement = Arrangement.spacedBy(Space.m),
-    ) {
-        Text("Notifications are off", style = PlTheme.typography.titleLarge, color = colors.onInk)
-        Text(
-            "Turn them on to get goals, red cards and results for your clubs.",
-            style = PlTheme.typography.bodyMedium,
-            color = colors.onInkVariant,
-        )
-        Button(
-            onClick = onTurnOn,
-            colors = ButtonDefaults.buttonColors(containerColor = colors.volt, contentColor = colors.onVolt),
-            shapes = ButtonDefaults.shapes(),
-            modifier = Modifier.heightIn(min = 48.dp),
-        ) { Text("Turn on notifications", style = PlTheme.typography.labelLarge) }
-    }
-}
 
-/** The tonal "Allow Live Updates" card: Android has promoted notifications off for plbox. */
-@Composable
-private fun PromotionCard(onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = PlTheme.colors
-    Column(
-        modifier
-            .padding(horizontal = Space.screen)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Radii.card))
-            .background(colors.primaryContainer)
-            .padding(start = Space.heroPadding, end = Space.s, top = Space.heroPadding, bottom = Space.s),
-    ) {
-        Text("Allow Live Updates", style = PlTheme.typography.titleMedium, color = colors.onPrimaryContainer)
-        Spacer(Modifier.height(Space.xs))
-        Text(
-            "Android needs your OK to pin the live score to your status bar and lock screen.",
-            style = PlTheme.typography.bodyMedium,
-            color = colors.onPrimaryContainer,
-            modifier = Modifier.padding(end = Space.m),
-        )
-        TextButton(onClick = onOpen, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
-            Text("Open settings", style = PlTheme.typography.labelLarge, color = colors.onPrimaryContainer)
-        }
-    }
-}
 
 /**
  * The preview under the Live Update switch, in the switch's group: the NotificationPreview for the main club's

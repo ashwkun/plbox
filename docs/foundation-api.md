@@ -1,8 +1,8 @@
-# Foundation API for screen builders
+# Foundation API
 
-Written by the foundation builder after review fixes. Use these instead of re-inventing components; see docs/conventions.md for rules and render commands.
+The shared navigation, components and helpers every screen is built from. Use these instead of re-inventing components; see docs/conventions.md for rules and render commands.
 
-## Public APIs for screen builders
+## Public APIs
 
 ### Navigation (`ui/nav/Navigator.kt`)
 **`LocalNavigator: AppNavigator`**
@@ -122,7 +122,7 @@ How the stack behaves:
 - Root screens:
   - `TodayScreen()`: has `internal todaySubtitle(matchweek, live)`.
   - `MatchesScreen(matchweek: Int?)`, `TableScreen(after: Int?)`, `StatsScreen(board: String?)`, `NewsScreen()`.
-- Section files under `ui/match/` and `ui/club/` are the builders' to fill.
+- Each section of the Match centre and the Club page has its own file under `ui/match/` and `ui/club/`.
 
 ## Render commands
 These are documented under "Rendering" in docs/conventions.md.

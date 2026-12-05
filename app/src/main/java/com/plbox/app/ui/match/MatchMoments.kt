@@ -234,7 +234,7 @@ private fun GoalBanner(g: GoalMoment, match: Match, club: Club, names: MatchName
     val colors = PlTheme.colors
     val (homeFill, awayFill) = ClubColors.panels(match.home.club, match.away.club)
     val fill = if (club.id == match.home.club.id) homeFill else awayFill
-    val on = ClubColors.onPanel(club.palette, fill)
+    val on = ClubColors.onPanel(club.palette, com.plbox.app.ui.components.liftedFill(club.palette, fill))
     val person = names.person(g.scorerId)
     val sub = when {
         g.ruledOut -> if (g.viaVar) "Ruled out (VAR)" else "Ruled out"

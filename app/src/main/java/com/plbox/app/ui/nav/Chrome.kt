@@ -260,7 +260,8 @@ private fun RootTopBar(
     val colors = PlTheme.colors
     val type = PlTheme.typography
     val state = behavior.state
-    val expanded = if (subtitle != null) RootBarExpanded else RootBarExpandedNoSubtitle
+    // One bar height on every root page: no line over the title.
+    val expanded = RootBarExpandedNoSubtitle
     val limit = with(LocalDensity.current) { (RootBarCollapsed - expanded).toPx() }
     SideEffect { if (state.heightOffsetLimit != limit) state.heightOffsetLimit = limit }
     val fraction = state.collapsedFraction
@@ -278,7 +279,7 @@ private fun RootTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                if (subtitle != null && fraction < 1f) {
+                if (subtitle != null && fraction < 0f) {
                     // Folds away with the bar: fades out over the first half and gives its height back as it goes.
                     val fade = (1f - fraction * 2f).coerceIn(0f, 1f)
                     Text(
@@ -314,19 +315,24 @@ private val RootBarCollapsed = 64.dp
  */
 val LocalRootBarScroll = staticCompositionLocalOf<NestedScrollConnection?> { null }
 
-/** `notifications` → Alerts, with a 6 dp live-red badge while notification permission is off. */
+/**
+ * `settings` → Settings (alerts, clubs, live score and appearance live there), with a 6 dp
+ * dot while something stops alerts arriving: notifications off, exact alarms off or the battery restricted.
+ */
 @Composable
 fun AlertsAction() {
     val context = LocalContext.current
     val nav = LocalNavigator.current
-    var allowed by remember { mutableStateOf(true) }
+    var ok by remember { mutableStateOf(true) }
     LifecycleResumeEffect(Unit) {
-        allowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        ok = NotificationManagerCompat.from(context).areNotificationsEnabled() &&
+            (android.os.Build.VERSION.SDK_INT < 31 || context.getSystemService(android.app.AlarmManager::class.java).canScheduleExactAlarms()) &&
+            context.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
         onPauseOrDispose { }
     }
     IconButton(onClick = { nav.openAlerts() }, modifier = Modifier.testTag("alerts")) {
-        BadgedBox(badge = { if (!allowed) Badge(containerColor = PlTheme.colors.live, modifier = Modifier.size(6.dp)) }) {
-            PlIcon(PlIcons.notifications, if (allowed) "Alerts" else "Alerts, notifications are off")
+        BadgedBox(badge = { if (!ok) Badge(containerColor = PlTheme.colors.live, modifier = Modifier.size(6.dp)) }) {
+            PlIcon(com.plbox.app.R.drawable.ic_settings, if (ok) "Settings" else "Settings, alerts may not arrive")
         }
     }
 }
@@ -387,7 +393,7 @@ object Sections {
  * On colour: ink 24 % with a white arrow; on neutral: well with an onSurface arrow.
  */
 @Composable
-fun FloatingBackButton(onColour: Boolean, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+fun FloatingBackButton(onColour: Boolean, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, lightIcons: Boolean = true) {
     val colors = PlTheme.colors
     val nav = LocalNavigator.current
     Box(
@@ -399,10 +405,17 @@ fun FloatingBackButton(onColour: Boolean, modifier: Modifier = Modifier, onClick
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(40.dp).clip(CircleShape).background(if (onColour) colors.ink.copy(alpha = 0.24f) else colors.well),
+            Modifier.size(40.dp).clip(CircleShape).background(
+                when {
+                    !onColour -> colors.well
+                    lightIcons -> colors.ink.copy(alpha = 0.24f)
+                    // A light header (Fulham's off-white): a faint ink disc with an ink arrow.
+                    else -> colors.ink.copy(alpha = 0.10f)
+                },
+            ),
             contentAlignment = Alignment.Center,
         ) {
-            PlIcon(PlIcons.back, null, tint = if (onColour) Color.White else colors.onSurface)
+            PlIcon(PlIcons.back, null, tint = if (!onColour) colors.onSurface else if (lightIcons) Color.White else colors.ink)
         }
     }
 }
@@ -519,6 +532,8 @@ fun SectionToolbar(
     expanded: Boolean = true,
     fab: (@Composable () -> Unit)? = null,
     newKeys: Set<String> = emptySet(),
+    liveKeys: Set<String> = emptySet(),
+    tagPrefix: String = "section",
 ) {
     val colors = PlTheme.colors
     val toolbarColors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(
@@ -550,7 +565,7 @@ fun SectionToolbar(
                         modifier = Modifier
                             .height(48.dp)
                             .widthIn(min = 48.dp)
-                            .testTag("section-${s.key}")
+                            .testTag("$tagPrefix-${s.key}")
                             .semantics { contentDescription = s.label },
                         shapes = when (i) {
                             0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
@@ -569,7 +584,20 @@ fun SectionToolbar(
                             PlIcon(if (on) s.iconSelected else s.icon, null, size = 20.dp, tint = LocalContentColor.current)
                             // A tab that appeared on an open screen (Principle 8, content.md 4.2): a 6 dp volt dot
                             // with a 1.5 dp ring in the toolbar's ink at the icon's top-end, until it is visited.
-                            if (!on && s.key in newKeys) {
+                            // Live: a 6 dp live-red dot with the same ink ring (the root nav's Today and Matches).
+                            if (s.key in liveKeys) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 3.dp, y = (-3).dp)
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(if (on) colors.volt else colors.ink)
+                                        .padding(1.5.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.live),
+                                )
+                            } else if (!on && s.key in newKeys) {
                                 Box(
                                     Modifier
                                         .align(Alignment.TopEnd)
@@ -812,6 +840,7 @@ fun DetailScaffold(
         FloatingBackButton(
             onColour = headerOnColour || collapsed,
             modifier = Modifier.padding(top = statusTop + 8.dp, start = 8.dp),
+            lightIcons = if (collapsed) ClubColors.lightStatusIcons(compactBarFill) else headerLuminanceLight,
         )
 
         // The toolbar belongs to its page (A16 d): it enters with the destination's own enter transition and is drawn
@@ -899,7 +928,7 @@ fun RowScope.MatchCompactBar(match: Match) {
 fun RowScope.ClubCompactBar(club: Club, fill: Color = Color(club.palette.field)) {
     ClubCrest(club, 22.dp, plate = CrestPlate.Club, reservePlate = true, clickable = false, contentDescription = null)
     Spacer(Modifier.width(12.dp))
-    Text(club.shortName, style = PlTheme.typography.titleMedium, color = ClubColors.onPanel(club.palette, fill), maxLines = 1)
+    Text(club.shortName, style = PlTheme.typography.titleMedium, color = ClubColors.onPanel(club.palette, com.plbox.app.ui.components.liftedFill(club.palette, fill)), maxLines = 1)
 }
 
 /** The Player page's compact bar (on the club field): a 32 dp avatar and the full name in titleMedium onPanel. */
@@ -914,5 +943,5 @@ fun RowScope.PlayerCompactBar(
 ) {
     PlayerAvatar(playerId, 32.dp, palette, shirt = shirt, name = personName, clickable = false, sharedKey = null)
     Spacer(Modifier.width(12.dp))
-    Text(name.orEmpty(), style = PlTheme.typography.titleMedium, color = ClubColors.onPanel(palette, fill), maxLines = 1)
+    Text(name.orEmpty(), style = PlTheme.typography.titleMedium, color = ClubColors.onPanel(palette, com.plbox.app.ui.components.liftedFill(palette, fill)), maxLines = 1)
 }

@@ -350,12 +350,12 @@ object ClubViews {
     }
 }
 
-/** "As it stands · 1 live", "As it stands · 3 to play", "Final for today" ("Final for Thu 3 Dec" after midnight). */
+/** "As it stands · 1 game live", "As it stands · 3 more games today", "Final for today" ("Final for Thu 3 Dec" after midnight). */
 internal fun windowTitle(w: com.plbox.app.data.DayWindow, season: List<Match>, now: Instant): String {
     val st = com.plbox.app.data.TableModes.status(w, season)
     return when {
-        st.live > 0 -> "As it stands · ${st.live} live"
-        st.toPlay > 0 -> "As it stands · ${st.toPlay} to play"
+        st.live > 0 || st.toPlay > 0 ->
+            com.plbox.app.data.asItStandsTitle(st.live, st.toPlay, com.plbox.app.data.Rounds.londonDate(now) == w.date)
         com.plbox.app.data.Rounds.londonDate(now) == w.date -> "Final for today"
         else -> "Final for ${Format.shortDate(w.date)}"
     }

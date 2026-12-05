@@ -108,7 +108,7 @@ fun ClubScreen(teamId: String, section: String?, from: String? = null) {
     val core by vm.core.state.collectAsStateWithLifecycle()
     val extras by vm.extras.state.collectAsStateWithLifecycle()
     val club = core.value?.club ?: Clubs.get(teamId)
-    val fill = Color(club.palette.field)
+    val fill = com.plbox.app.ui.components.liftedFill(club.palette, Color(club.palette.field))
     // In-page links ("More" news, Fixtures) move the pager through the route the scaffold already follows.
     var route by rememberSaveable { mutableStateOf(section) }
     // B9: GD rides the header's numbers row when it fits there, else it moves to Season numbers.
@@ -150,7 +150,7 @@ private fun ClubHeader(club: Club, core: ClubCore?, extras: ClubExtras?, from: S
     val ground = core?.matches?.firstOrNull { it.isHome(club.id) }?.venue
     val scorer = extras?.leaders?.firstOrNull { it.label == "Top scorer" }?.leader
     val fill = Color(club.palette.field)
-    val on = ClubColors.onPanel(club.palette, fill)
+    val on = ClubColors.onPanel(club.palette, com.plbox.app.ui.components.liftedFill(club.palette, fill))
     // Collapse from the header's own position (as the match header does): the watermark fades out, never removed.
     var collapsed by remember { mutableStateOf(false) }
     val mark = animateFloatAsState(if (collapsed) 0f else 1f, PlTheme.motion.defaultEffectsSpec(), label = "club-watermark")
@@ -446,6 +446,8 @@ private fun day(m: com.plbox.app.model.Match): String {
  */
 @Composable
 private fun FollowToggle(club: Club) {
+    // White on a dark club header, dark on a light one (Fulham's lifted off-white).
+    val onHeader = com.plbox.app.ui.theme.ClubColors.onPanel(club.palette, com.plbox.app.ui.components.liftedFill(club.palette, Color(club.palette.field)))
     val colors = PlTheme.colors
     val settings = LocalSettings.current
     val actions = LocalAppActions.current
@@ -454,9 +456,9 @@ private fun FollowToggle(club: Club) {
     // The toggle flips the moment it is tapped, then the setting is written; a change from elsewhere resets it.
     val saved = club.id in settings.followed
     var on by remember(saved) { mutableStateOf(saved) }
-    val bg by animateColorAsState(if (on) colors.volt else Color.White.copy(alpha = 0.2f), PlTheme.motion.fastEffectsSpec(), label = "follow")
+    val bg by animateColorAsState(if (on) colors.volt else onHeader.copy(alpha = 0.2f), PlTheme.motion.fastEffectsSpec(), label = "follow")
     val morph by animateFloatAsState(if (on) 1f else 0f, if (reduced) androidx.compose.animation.core.snap() else PlTheme.motion.fastSpatialSpec(), label = "follow-morph")
-    val fg = if (on) colors.onVolt else Color.White
+    val fg = if (on) colors.onVolt else onHeader
     Row(
         Modifier
             .minimumInteractiveComponentSize()
@@ -482,13 +484,13 @@ private fun FollowToggle(club: Club) {
                     shape = com.plbox.app.ui.theme.MorphShape(followMorph, morph)
                     clip = true
                 }
-                .background(if (on) colors.onVolt.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.16f)),
+                .background(if (on) colors.onVolt.copy(alpha = 0.12f) else onHeader.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center,
         ) {
             val enter = PlTheme.motion.defaultEffectsSpec<Float>()
             val exit = PlTheme.motion.fastEffectsSpec<Float>()
             AnimatedContent(on, transitionSpec = { fadeIn(enter) togetherWith fadeOut(exit) }, label = "follow-icon") { o ->
-                PlIcon(if (o) R.drawable.ic_check else R.drawable.ic_notifications, null, size = 18.dp, tint = if (o) colors.onVolt else Color.White)
+                PlIcon(if (o) R.drawable.ic_check else R.drawable.ic_notifications, null, size = 18.dp, tint = if (o) colors.onVolt else onHeader)
             }
         }
         val enter = PlTheme.motion.defaultEffectsSpec<Float>()
@@ -498,7 +500,7 @@ private fun FollowToggle(club: Club) {
             transitionSpec = { fadeIn(enter) togetherWith fadeOut(exit) using androidx.compose.animation.SizeTransform(clip = false) },
             label = "follow-label",
         ) { o ->
-            Text(if (o) "Following" else "Follow", style = PlTheme.typography.labelLarge, color = if (o) colors.onVolt else Color.White)
+            Text(if (o) "Following" else "Follow", style = PlTheme.typography.labelLarge, color = if (o) colors.onVolt else onHeader)
         }
     }
 }

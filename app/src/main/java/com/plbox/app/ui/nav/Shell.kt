@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -92,7 +93,6 @@ import com.plbox.app.ui.news.StorySheetHost
 import com.plbox.app.ui.news.rememberStorySheetState
 import com.plbox.app.ui.player.PlayerScreen
 import com.plbox.app.ui.search.SearchScreen
-import com.plbox.app.ui.stats.StatsScreen
 import com.plbox.app.ui.table.TableScreen
 import com.plbox.app.ui.theme.PlMotion
 import com.plbox.app.ui.theme.PlTheme
@@ -177,7 +177,8 @@ fun AppShell(
     LaunchedEffect(start) { start?.let { navigator.open(it, synthetic = true) } }
     LaunchedEffect(links) { links.collect { navigator.open(it, synthetic = true) } }
 
-    val barPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 64.dp
+    // Lists clear the floating nav: 64 dp toolbar + 16 dp above the gesture inset.
+    val barPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 80.dp
     val motion = MaterialTheme.motionScheme
     // Demand-driven loops (A12): they post frames only while a skeleton or a live dot is composed.
     val skeleton = remember { com.plbox.app.ui.components.skeletonLoop() }
@@ -223,8 +224,7 @@ fun AppShell(
                     ) {
                         root<TodayRoute>(barPadding) { TodayScreen() }
                         root<MatchesRoute>(barPadding) { MatchesScreen(matchweek = it.toRoute<MatchesRoute>().mw) }
-                        root<TableRoute>(barPadding) { TableScreen(after = it.toRoute<TableRoute>().after) }
-                        root<StatsRoute>(barPadding) { StatsScreen(board = it.toRoute<StatsRoute>().board) }
+                        root<TableRoute>(barPadding) { it.toRoute<TableRoute>().let { r -> TableScreen(after = r.after, board = r.board) } }
                         root<NewsRoute>(barPadding) { NewsScreen() }
                         detail<AlertsRoute> { AlertsScreen() }
                         detail<SearchRoute> { SearchScreen() }
@@ -244,7 +244,20 @@ fun AppShell(
                         }
                         detail<GalleryRoute> { Gallery() }
                     }
-                    // The bottom bar is drawn by each root destination (A11), so it rides the nav transition.
+                    // One floating nav for the whole app: drawn once over the NavHost, so a tab switch never
+                    // redraws, fades or scales it; it slides away while a detail page (with its own toolbar) is on top.
+                    val entry by nav.currentBackStackEntryAsState()
+                    val currentTab = entry?.destination.tab()
+                    ShellNav(
+                        current = currentTab,
+                        visible = currentTab != null && !media.isOpen,
+                        settings = settings,
+                        shell = shell.value,
+                        onSelect = navigator::openTab,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp),
+                    )
                     // One native story reader for every screen (Today, Club, Match centre); News keeps its own.
                     StorySheetHost(stories)
                     // The full-screen player and photo pager (content.md E4, E6), above the story sheet.
@@ -270,7 +283,6 @@ private inline fun <reified T : Any> NavGraphBuilder.root(
             LocalBottomBarPadding provides barPadding,
             LocalStatusBarRequest provides statusBar,
         ) { content(e) }
-        RootBottomBar(e.destination.tab(), this@composable, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -318,46 +330,34 @@ private fun Modifier.underScrim(alpha: androidx.compose.runtime.State<Float>): M
     if (a > 0.001f) drawRect(androidx.compose.ui.graphics.Color.Black.copy(alpha = a))
 }
 
-/**
- * The bottom bar, drawn by each root destination (A11). Across a tab fade-through it is a shared element matched
- * between the two roots, drawn in the SharedTransitionLayout's overlay, so it neither moves nor fades. When a
- * detail is pushed it slides out with its root's own exit (so a predictive back scrub follows it frame by frame);
- * on a pop it is already in place on the page underneath the shrinking card. Hidden while the media overlay is open.
- */
-@OptIn(ExperimentalSharedTransitionApi::class)
-@Composable
-private fun RootBottomBar(tab: Tab?, scope: androidx.compose.animation.AnimatedVisibilityScope, modifier: Modifier) {
-    val sts = LocalSharedTransitionScope.current
-    val nav = LocalNavMotion.current
-    val navigator = LocalNavigator.current
-    val settings = LocalSettings.current
-    val shell = LocalShellData.current
-    val media = com.plbox.app.ui.media.LocalMediaOverlay.current
-    val spatial = PlTheme.motion.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
-    val slide = !nav.tab
-    val shared = if (sts != null) with(sts) {
-        Modifier.sharedElement(
-            rememberSharedContentState(BOTTOM_BAR_KEY), scope,
-            renderInOverlayDuringTransition = true, zIndexInOverlay = 1f,
-        )
-    } else Modifier
-    val enterExit = with(scope) {
-        Modifier.animateEnterExit(
-            enter = EnterTransition.None,
-            exit = if (slide) slideOutVertically(spatial) { it } else ExitTransition.None,
-        )
-    }
-    AnimatedVisibility(
-        visible = media?.isOpen != true,
-        modifier = modifier.then(enterExit).then(shared),
-        enter = slideInVertically(spatial) { it },
-        exit = slideOutVertically(spatial) { it },
-    ) {
-        BottomBar(tab, settings, shell.value, onSelect = navigator::openTab)
-    }
-}
+/** The tabs as toolbar sections, so the nav and every detail page's switcher are one component. */
+private val TAB_SECTIONS = Tab.entries.map { DetailSection(it.key, it.label, it.icon, it.iconSelected) }
 
-private const val BOTTOM_BAR_KEY = "bottom-bar"
+/**
+ * The floating nav (design.md 2.1): the same ink [SectionToolbar] the detail pages use, 16 dp above the
+ * gesture inset — selected tab volt with icon and label, the others icon only; a live-red dot on Today while a
+ * followed club plays and on Matches while any match is live. It keeps its selection while hidden, so it slides
+ * back exactly as it left.
+ */
+@Composable
+private fun ShellNav(current: Tab?, visible: Boolean, settings: Settings, shell: ShellData?, onSelect: (Tab) -> Unit, modifier: Modifier) {
+    var last by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(Tab.Today) }
+    if (current != null && current != last) last = current
+    // The live dot marks a tab you are not on: on the tab itself its rows already say it.
+    val live = buildSet {
+        if (shell?.liveFor(settings.followed) == true) add(Tab.Today.key)
+        if ((shell?.liveCount ?: 0) > 0) add(Tab.Matches.key)
+    } - last.key
+    SectionToolbar(
+        sections = TAB_SECTIONS,
+        selected = last.ordinal,
+        onSelect = { onSelect(Tab.entries[it]) },
+        modifier = modifier,
+        expanded = visible,
+        liveKeys = live,
+        tagPrefix = "nav",
+    )
+}
 
 @OptIn(androidx.compose.animation.ExperimentalAnimationApi::class)
 private inline fun <reified T : Any> NavGraphBuilder.detail(noinline content: @Composable (NavBackStackEntry) -> Unit) =
@@ -393,90 +393,42 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabSwitch(): Boole
     initialState.destination.tab() != null && targetState.destination.tab() != null
 
 /**
- * Tab ↔ tab is a true fade-through: the old root is gone ([PlMotion.FADE_THROUGH_OUT]) before the new one fades
- * in and scales up ([PlMotion.FADE_THROUGH_IN]). Compose's frame clock already stretches these by the animator
- * duration scale ([scale]); at 0 (Remove animations) the switch is a cut.
+ * Navigation motion: short and direct, so a page is never held back. Tab ↔ tab is a quick cross-fade
+ * (no delay, no scale). A push slides the new page in from 1/8 of the width on emphasized-decelerate while it
+ * fades in; the covered page fades under the scrim. A pop (and a predictive-back scrub) shrinks the leaving page
+ * to 90 % as a rounded card and fades it; the page underneath fades back in. At animator scale 0 every switch cuts.
  */
-private fun fadeThroughIn(scale: Float): EnterTransition =
-    if (scale == 0f) EnterTransition.None
-    else fadeIn(tween(PlMotion.FADE_THROUGH_IN, delayMillis = PlMotion.FADE_THROUGH_OUT, easing = LinearOutSlowInEasing)) +
-        scaleIn(tween(PlMotion.FADE_THROUGH_IN, delayMillis = PlMotion.FADE_THROUGH_OUT, easing = LinearOutSlowInEasing), initialScale = 0.92f)
+private val EmphasizedDecelerate = androidx.compose.animation.core.CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+private val EmphasizedAccelerate = androidx.compose.animation.core.CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 
-private fun fadeThroughOut(scale: Float): ExitTransition =
-    if (scale == 0f) ExitTransition.None else fadeOut(tween(PlMotion.FADE_THROUGH_OUT, easing = FastOutLinearInEasing))
-
-/**
- * Push (A6, A3): the new page fades in and grows from 94 %; the covered page recedes to 96 % under a darkening
- * scrim and fades on the motion scheme a beat later, so no frame shows both at partial alpha without scale. Shared
- * elements fly on top in the SharedTransitionLayout.
- */
+@Suppress("UNUSED_PARAMETER")
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.enter(m: MotionScheme, scale: Float): EnterTransition = when {
     scale == 0f -> EnterTransition.None
-    tabSwitch() -> fadeThroughIn(scale)
-    else -> fadeIn(m.defaultEffectsSpec()) + scaleIn(m.defaultSpatialSpec(), initialScale = 0.94f)
+    tabSwitch() -> fadeIn(tween(150, easing = LinearOutSlowInEasing))
+    else -> fadeIn(tween(180, easing = LinearOutSlowInEasing)) +
+        androidx.compose.animation.slideInHorizontally(tween(300, easing = EmphasizedDecelerate)) { it / 8 }
 }
 
+@Suppress("UNUSED_PARAMETER")
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.exit(m: MotionScheme, scale: Float): ExitTransition = when {
     scale == 0f -> ExitTransition.None
-    tabSwitch() -> fadeThroughOut(scale)
-    else -> scaleOut(m.defaultSpatialSpec(), targetScale = 0.96f) + fadeOut(m.defaultEffectsSpec<Float>().delayed(PlMotion.PUSH_EXIT_FADE_DELAY_MS))
+    tabSwitch() -> fadeOut(tween(90, easing = FastOutLinearInEasing))
+    else -> fadeOut(tween(150, delayMillis = 60, easing = FastOutLinearInEasing))
 }
 
-/**
- * Pop and predictive back (A6, A3): the page underneath comes forward from 96 % as its 32 % scrim clears; the
- * leaving page shrinks to 90 % as a rounded card ([detail]) and holds alpha 1 for about the first 75 % of the
- * spatial spring before it fades, so a back gesture scrubs a visible card (and shared crests fly from a page that
- * is still there) over the previous screen.
- */
+@Suppress("UNUSED_PARAMETER")
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.popEnter(m: MotionScheme, scale: Float): EnterTransition = when {
     scale == 0f -> EnterTransition.None
-    tabSwitch() -> fadeThroughIn(scale)
-    else -> scaleIn(m.defaultSpatialSpec(), initialScale = 0.96f) + fadeIn(m.defaultEffectsSpec())
+    tabSwitch() -> fadeIn(tween(150, easing = LinearOutSlowInEasing))
+    else -> fadeIn(tween(200, easing = LinearOutSlowInEasing))
 }
 
+@Suppress("UNUSED_PARAMETER")
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.popExit(m: MotionScheme, scale: Float): ExitTransition = when {
     scale == 0f -> ExitTransition.None
-    tabSwitch() -> fadeThroughOut(scale)
-    else -> scaleOut(m.defaultSpatialSpec(), targetScale = 0.9f) +
-        fadeOut(tween(PlMotion.POP_FADE_MS, delayMillis = PlMotion.POP_FADE_DELAY_MS))
-}
-
-@Composable
-private fun BottomBar(current: Tab?, settings: Settings, shell: ShellData?, onSelect: (Tab) -> Unit) {
-    val colors = PlTheme.colors
-    ShortNavigationBar(containerColor = colors.navBar) {
-        Tab.entries.forEach { tab ->
-            val selected = tab == current
-            ShortNavigationBarItem(
-                selected = selected,
-                onClick = { onSelect(tab) },
-                modifier = Modifier.testTag("nav-${tab.key}"),
-                icon = {
-                    val live = shell?.liveCount ?: 0
-                    BadgedBox(
-                        badge = {
-                            when {
-                                tab == Tab.Today && shell?.liveFor(settings.followed) == true ->
-                                    Badge(containerColor = colors.live, modifier = Modifier.size(6.dp))
-                                tab == Tab.Matches && live > 0 ->
-                                    Badge(containerColor = colors.liveContainer, contentColor = colors.onLiveContainer) { Text("$live") }
-                            }
-                        },
-                    ) {
-                        com.plbox.app.ui.components.PlIcon(if (selected) tab.iconSelected else tab.icon, null)
-                    }
-                },
-                label = { Text(tab.label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium) },
-                colors = ShortNavigationBarItemDefaults.colors(
-                    selectedIndicatorColor = colors.volt,
-                    selectedIconColor = colors.onVolt,
-                    selectedTextColorTopIconPosition = colors.onSurface,
-                    unselectedIconColor = colors.onSurfaceVariant,
-                    unselectedTextColor = colors.onSurfaceVariant,
-                ),
-            )
-        }
-    }
+    tabSwitch() -> fadeOut(tween(90, easing = FastOutLinearInEasing))
+    else -> scaleOut(tween(250, easing = EmphasizedAccelerate), targetScale = 0.9f) +
+        fadeOut(tween(160, delayMillis = 90, easing = FastOutLinearInEasing))
 }
 
 /**
@@ -512,7 +464,9 @@ class ShellNavigator(
 
     override fun openMatches(mw: Int?) = switchTo(Tab.Matches, MatchesRoute(mw), plain = mw == null)
 
-    override fun openStats(board: String?) = switchTo(Tab.Stats, StatsRoute(board), plain = board == null)
+    override fun openStats(board: String?) = switchTo(Tab.Table, TableRoute(board = board ?: "goals"), plain = false)
+
+    override fun openNews() = openTab(Tab.News)
 
     override fun openTab(tab: Tab) {
         if (nav.currentBackStackEntry?.destination.tab() == tab) {
@@ -543,6 +497,7 @@ class ShellNavigator(
             is DeepLink.OpenPlayer -> if (synthetic) fresh(PlayerRoute(link.id)) else openPlayer(link.id)
             DeepLink.OpenAlerts -> openAlerts()
             DeepLink.OpenSearch -> openSearch()
+            DeepLink.OpenNews -> openNews()
             DeepLink.OpenGallery -> fresh(GalleryRoute)
             is DeepLink.Debug -> Unit
         }

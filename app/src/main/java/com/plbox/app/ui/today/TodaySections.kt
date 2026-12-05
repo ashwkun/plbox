@@ -30,19 +30,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -55,6 +49,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.border
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import com.plbox.app.R
 import com.plbox.app.model.Clubs
 import com.plbox.app.model.Leader
@@ -83,7 +85,6 @@ import com.plbox.app.ui.components.PlayerCutout
 import com.plbox.app.ui.components.RedCardMark
 import com.plbox.app.ui.components.ScoreLineRow
 import com.plbox.app.ui.components.SectionHeader
-import com.plbox.app.ui.components.rememberReveal
 import com.plbox.app.ui.nav.LocalAppActions
 import com.plbox.app.ui.nav.LocalNavigator
 import com.plbox.app.ui.nav.LocalSettings
@@ -91,7 +92,6 @@ import com.plbox.app.ui.nav.SharedKeys
 import com.plbox.app.ui.nav.sharedScoreBug
 import com.plbox.app.ui.nav.Tab
 import com.plbox.app.ui.theme.ClubColors
-import com.plbox.app.ui.theme.PlMotion
 import com.plbox.app.ui.theme.PlTheme
 import com.plbox.app.ui.theme.PlType
 import com.plbox.app.ui.theme.Radii
@@ -136,8 +136,27 @@ internal fun LazyListScope.todayItems(sections: List<TodaySection>, cb: TodayLis
     val c = Counter()
     sections.forEach { s ->
         when (s) {
+            is RailSection -> {
+                val i = c.next()
+                // 8 dp under the top bar; 4 dp below plus the first card's 8 dp top make the 12 dp card gap.
+                item(key = "R", contentType = "rail") { GamesRow(s, itemMotion(i, cb.entrance).padding(top = Space.s, bottom = Space.xs)) }
+            }
             is FocusSection -> focusItems(s, cb, c)
             is OtherClubsSection -> otherItems(s, cb, c)
+            is TodayMatchesSection -> todayMatchItems(s, cb, c)
+            is BigGamesSection -> {
+                val i = c.next()
+                // Must watch: one card size for all, side by side, a lone card full width.
+                item(key = "B", contentType = "big") {
+                    Column(itemMotion(i, cb.entrance)) {
+                        SectionHeader("Must watch")
+                        com.plbox.app.ui.components.BigGameRow(s.items.size) { k, mod ->
+                            val b = s.items[k]
+                            com.plbox.app.ui.components.BigGameCard(b.match, b.label, b.homeCaption, b.awayCaption, mod, sharedFrom = FROM_BIG)
+                        }
+                    }
+                }
+            }
             is LiveSection -> liveItems(s, cb, c)
             is TableSection -> tableItems(s, cb, c)
             is ResultsSection -> resultItems(s, cb, c)
@@ -158,7 +177,7 @@ internal fun LazyListScope.todayItems(sections: List<TodaySection>, cb: TodayLis
                 item(key = "G", contentType = "boot") {
                     Column(itemMotion(i, cb.entrance)) {
                         val nav = LocalNavigator.current
-                        SectionHeader("Golden Boot", action = "Stats", onAction = { nav.openStats("goals") })
+                        SectionHeader("Top scorers", onAction = { nav.openStats("goals") })
                         Podium(s.top)
                         s.ours?.let { OursRow(it) }
                     }
@@ -182,7 +201,12 @@ private fun LazyListScope.focusItems(s: FocusSection, cb: TodayListCallbacks, c:
     s.cards.forEachIndexed { n, card ->
         val i = c.next()
         item(key = "F:${card.match.id}", contentType = "focus-${card.form}") {
-            FocusCard(card, itemMotion(i, cb.entrance).padding(top = if (n == 0) Space.s else Space.cardGap))
+            // Each card under its own header ("Next for Man City · Matchweek 14 ›"), which also sets it apart from
+            // the games row above (design.md 3.1).
+            Column(itemMotion(i, cb.entrance)) {
+                FocusHeader(card, top = if (n == 0) Space.m else Space.sectionAbove)
+                FocusCard(card)
+            }
         }
     }
     if (s.offRows.isNotEmpty()) {
@@ -212,29 +236,49 @@ private fun LazyListScope.focusItems(s: FocusSection, cb: TodayListCallbacks, c:
 
 // ---- O ----------------------------------------------------------------------------------------------------
 
+/** Y: "Today's matches ›" (→ Matches), then every match on today's date as one connected block of colour rows. */
+private fun LazyListScope.todayMatchItems(s: TodayMatchesSection, cb: TodayListCallbacks, c: Counter) {
+    val h = c.next()
+    item(key = "Y:head", contentType = "head") {
+        val nav = LocalNavigator.current
+        SectionHeader("Today's matches", itemMotion(h, cb.entrance), onAction = { nav.openMatches() })
+    }
+    s.matches.forEachIndexed { i, m ->
+        item(key = "Y:${m.id}", contentType = "match") {
+            ScoreLineRow(
+                m,
+                itemMotion(h, cb.entrance).padding(horizontal = Space.screen).padding(top = if (i == 0) 0.dp else Space.groupGap),
+                shape = groupShape(i, s.matches.size),
+                sharedFrom = FROM_COMING,
+            )
+        }
+    }
+}
+
 private fun LazyListScope.otherItems(s: OtherClubsSection, cb: TodayListCallbacks, c: Counter) {
-    s.rows.forEachIndexed { n, row ->
+    // Each other followed club under its own header, in the hero's words ("Next for Fulham", "Latest for Fulham"),
+    // its match as the shared colour row; a club with no match left reads "season over".
+    s.rows.forEach { row ->
         val i = c.next()
         item(key = "O:${row.club.id}", contentType = "other") {
             val nav = LocalNavigator.current
-            val colors = PlTheme.colors
-            Row(
-                itemMotion(i, cb.entrance)
-                    .padding(horizontal = Space.screen)
-                    .padding(top = if (n == 0) Space.cardGap else Space.groupGap)
-                    .fillMaxWidth()
-                    .clip(groupShape(n, s.rows.size))
-                    .background(colors.card)
-                    .clickable(role = Role.Button) { if (row.matchId != null) nav.openMatch(row.matchId, from = FROM_OTHER) else nav.openClub(row.club.id, from = FROM_OTHER) }
-                    .testTag(if (row.matchId != null) "match-row" else "club-row")
-                    .heightIn(min = 56.dp)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ClubCrest(row.club, 28.dp, clickable = false, sharedKey = SharedKeys.clubCrest(row.club.id, FROM_OTHER).takeIf { row.matchId == null })
-                Spacer(Modifier.width(12.dp))
-                Text(row.text, style = PlTheme.typography.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                PlIcon(R.drawable.ic_chevron_right, null, size = 20.dp, tint = colors.onSurfaceVariant)
+            val m = row.match
+            Column(itemMotion(i, cb.entrance)) {
+                val head = when {
+                    m == null -> row.club.shortName
+                    m.isFinished -> "Latest for ${row.club.shortName}"
+                    m.isLive -> "${row.club.shortName} live"
+                    else -> "Next for ${row.club.shortName}"
+                }
+                SectionHeader(head, onAction = { nav.openClub(row.club.id, from = FROM_OTHER) })
+                if (m != null) {
+                    ScoreLineRow(m, Modifier.padding(horizontal = Space.screen), shape = RoundedCornerShape(Radii.card), sharedFrom = FROM_OTHER)
+                } else {
+                    Text(
+                        "Season over", style = PlTheme.typography.bodyMedium, color = PlTheme.colors.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = Space.screen),
+                    )
+                }
             }
         }
     }
@@ -310,49 +354,59 @@ private fun LiveHeader(live: Int, more: Int, modifier: Modifier) {
 
 private fun LazyListScope.tableItems(s: TableSection, cb: TodayListCallbacks, c: Counter) {
     val h = c.next()
-    item(key = "${s.key}:head", contentType = "table-head") {
+    item(key = "${s.key}:head", contentType = "head") {
         val nav = LocalNavigator.current
-        Column(itemMotion(h, cb.entrance)) {
-            SectionHeader(s.title, subtitle = s.caption, action = "Table", onAction = { nav.openTable() })
-            s.leader?.let { LeaderRow(it) }
-            TableColumns(Modifier.padding(top = if (s.leader != null) Space.s else 0.dp))
-        }
+        SectionHeader("Table", itemMotion(h, cb.entrance), onAction = { nav.openTable() })
     }
-    s.rows.forEachIndexed { n, row ->
+    // One connected block (design.md 3.1): the leader is the first row, not a separate panel.
+    val all = listOfNotNull(s.leader) + s.rows
+    val race = s.leader != null
+    val top = all.firstOrNull()?.points ?: 0
+    val floor = (all.minOfOrNull { it.points } ?: 0) - 3
+    all.forEachIndexed { n, row ->
         val i = c.next()
         item(key = "${s.key}:${row.club.id}", contentType = "table-row") {
-            TableLine(row, groupShape(n, s.rows.size), itemMotion(i, cb.entrance).padding(top = if (n == 0) 0.dp else Space.groupGap))
+            RaceRow(row, race, top, floor, groupShape(n, all.size), itemMotion(i, cb.entrance).padding(top = if (n == 0) 0.dp else Space.groupGap))
         }
     }
 }
 
+/**
+ * One row of A / T in the stat-tile style (design.md 3.1): position, crest, short name with "Leader" / "4 behind"
+ * (the title race) or "13 played · GD +3", the ▲▼ move, a live chip while its club plays, then the points large. In
+ * the title race a 5 dp bar under the name shows the points (from 3 below the lowest to the leader's): primary for
+ * the leader, the club's data colour for a followed club, onSurfaceVariant otherwise. A followed club's row is
+ * tinted. Tap opens the club.
+ */
 @Composable
-private fun TableColumns(modifier: Modifier) {
-    com.plbox.app.ui.components.TableHeaderRow(modifier.padding(horizontal = Space.screen).padding(bottom = 4.dp))
-}
-
-/** One row of A / T: the shared compact table row (52 dp) — tap opens the club. */
-@Composable
-private fun TableLine(row: TableRowUi, shape: androidx.compose.ui.graphics.Shape, modifier: Modifier) {
+private fun RaceRow(row: TableRowUi, race: Boolean, top: Int, floor: Int, shape: androidx.compose.ui.graphics.Shape, modifier: Modifier) {
     val colors = PlTheme.colors
     val nav = LocalNavigator.current
-    com.plbox.app.ui.components.TableRowCompact(
-        position = "${row.position}",
-        club = row.club,
-        movement = com.plbox.app.ui.components.movementOf(row.arrow) ?: 0,
-        played = row.played,
-        goalDifference = row.gd,
-        points = row.points,
-        form = row.form.takeLast(5),
-        followed = row.followed,
-        crestKey = SharedKeys.clubCrest(row.club.id, FROM_TABLE),
-        modifier = modifier
+    val bg = if (row.followed) colors.followTint else colors.card
+    Row(
+        modifier
             .padding(horizontal = Space.screen)
+            .fillMaxWidth()
             .clip(shape)
+            .background(bg)
             .clickable(role = Role.Button, onClickLabel = "Open club") { nav.openClub(row.club.id, from = FROM_TABLE) }
-            .testTag("club-row"),
-        under = row.live?.let { live ->
-            {
+            .testTag("club-row")
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("${row.position}", style = PlType.scoreS, color = colors.onSurface, textAlign = TextAlign.Center, modifier = Modifier.width(24.dp))
+        Spacer(Modifier.width(8.dp))
+        ClubCrest(row.club, 24.dp, clickable = false, sharedKey = SharedKeys.clubCrest(row.club.id, FROM_TABLE))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AutoName(row.club.shortName, Modifier.weight(1f, fill = false), style = PlTheme.typography.titleSmall, min = 13.sp, color = colors.onSurface)
+                val sub = if (race) (if (row.points >= top) "Leader" else "${top - row.points} behind") else "${row.played} played · GD ${Format.signed(row.gd)}"
+                Text(sub, style = PlTheme.typography.labelMedium, color = colors.caption, maxLines = 1)
+                if (row.arrow.isNotEmpty()) Arrow(row.arrow, Modifier)
+            }
+            row.live?.let { live ->
+                Spacer(Modifier.height(4.dp))
                 Row(
                     Modifier.clip(CircleShape).background(colors.liveContainer).padding(horizontal = 8.dp, vertical = 1.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -362,11 +416,23 @@ private fun TableLine(row: TableRowUi, shape: androidx.compose.ui.graphics.Shape
                     Text(live, style = PlType.score2XS, color = colors.onLiveContainer, maxLines = 1)
                 }
             }
-        },
-    )
+            if (race && top > floor) {
+                Spacer(Modifier.height(7.dp))
+                val fraction = ((row.points - floor).toFloat() / (top - floor)).coerceIn(0.04f, 1f)
+                val bar = when {
+                    row.points >= top -> colors.primary
+                    row.followed -> ClubColors.dataColor(row.club.palette, bg, colors.isDark)
+                    else -> colors.onSurfaceVariant.copy(alpha = 0.55f)
+                }
+                Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(colors.outlineVariant)) {
+                    Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().clip(CircleShape).background(bar))
+                }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        com.plbox.app.ui.components.RollingNumber(row.points, PlType.scoreM, color = colors.onSurface)
+    }
 }
-
-private val ArrowW = 26.dp
 
 @Composable
 private fun Arrow(arrow: String, modifier: Modifier) {
@@ -376,40 +442,6 @@ private fun Arrow(arrow: String, modifier: Modifier) {
             val up = arrow.startsWith("▲")
             Text(arrow, style = PlType.score2XS, color = if (up) colors.win else colors.loss)
         }
-    }
-}
-
-/** LeaderFeatureRow (design.md 3.1 §5): 72 dp primary panel, Sunny "1", crest plate, name, record, points. */
-@Composable
-private fun LeaderRow(row: TableRowUi) {
-    val colors = PlTheme.colors
-    val nav = LocalNavigator.current
-    val fill = if (colors.isDark) colors.primaryContainer else colors.primary
-    val on = if (colors.isDark) colors.onPrimaryContainer else colors.onPrimary
-    Row(
-        Modifier
-            .padding(horizontal = Space.screen)
-            .fillMaxWidth()
-            .height(72.dp)
-            .clip(RoundedCornerShape(Radii.groupOuter))
-            .background(fill)
-            .clickable(role = Role.Button) { nav.openClub(row.club.id, from = FROM_TABLE) }
-            .testTag("club-row")
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(40.dp).clip(PlTheme.shapes.numberOne).background(colors.volt), contentAlignment = Alignment.Center) {
-            Text("1", style = PlType.scoreS, color = colors.onVolt)
-        }
-        Spacer(Modifier.width(12.dp))
-        ClubCrest(row.club, 40.dp, plate = CrestPlate.Club, clickable = false, sharedKey = SharedKeys.clubCrest(row.club.id, FROM_TABLE))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            AutoName(row.club.shortName, style = PlTheme.typography.titleMedium, min = 14.sp, color = on)
-            Text("${row.played} played · GD ${Format.signed(row.gd)}", style = PlTheme.typography.bodySmall, color = on.copy(alpha = 0.8f))
-        }
-        Arrow(row.arrow, Modifier.width(ArrowW))
-        com.plbox.app.ui.components.RollingNumber(row.points, PlType.scoreL, color = on)
     }
 }
 
@@ -428,7 +460,7 @@ private fun LazyListScope.resultItems(s: ResultsSection, cb: TodayListCallbacks,
         group.rows.forEachIndexed { n, row ->
             val i = c.next()
             item(key = "D:${row.match.id}", contentType = "result") {
-                ResultRow(row, groupShape(n, group.rows.size), itemMotion(i, cb.entrance).padding(top = if (n == 0) 0.dp else Space.groupGap))
+                MirrorRow(row, FROM_RESULTS, scorers = true, groupShape(n, group.rows.size), itemMotion(i, cb.entrance).padding(top = if (n == 0) 0.dp else Space.groupGap))
             }
         }
     }
@@ -443,127 +475,124 @@ private fun DayHeader(label: String, modifier: Modifier, first: Boolean) {
 }
 
 /**
- * A result row (content.md §3.2 D, A4, A10): per side a 22 dp row (crest 22, short name in bodyLarge) and directly
- * under it one scorer line (bodySmall, 16 sp, comma-joined, overflowing as "+n", never a cut name); 4 dp between
- * the sides, 8 dp vertical padding (two-scorer rows 84 dp, 0-0 rows 60 dp). The two scores sit in one 28 dp column,
- * which is the shared score bug ([SharedKeys.scoreBug] FROM_RESULTS, A29), so crests and score fly together. No
- * per-row "FT" (the section is results); "Abandoned" under the sides when it applies. Every row reserves a 32 dp
- * trailing slot so scores line up; it holds a 32 dp well circle with a 20 dp play arrow when highlights exist. A
- * followed club's row is tinted with a 3 dp edge bar.
+ * One row for fixtures and results (design.md 3.1): the home club's short name and crest on the
+ * left, the away club's crest and name on the right, and in a 64 dp middle column the score (scoreS, the shared
+ * score bug) or the kick-off time on a well chip ("18:00", "TBC", "P–P"). With [scorers] (results) a second line
+ * carries each side's scorers under its name (bodySmall, wrapping) and, under the score, the 28 dp play button when
+ * highlights exist; while live the minute sits there in live red, "Abandoned" when it applies. After FT the loser's
+ * name drops to Normal onSurfaceVariant. On card, a followed club's row on followTint with a 3 dp edge bar in its
+ * data colour; the rows of a day join into one connected block. Tap → Match centre.
  */
 @Composable
-private fun ResultRow(row: MatchRowUi, shape: androidx.compose.ui.graphics.Shape, modifier: Modifier) {
+private fun MirrorRow(row: MatchRowUi, from: String, scorers: Boolean, shape: androidx.compose.ui.graphics.Shape, modifier: Modifier) {
     val colors = PlTheme.colors
     val nav = LocalNavigator.current
-    val settings = LocalSettings.current
     val uri = LocalUriHandler.current
+    val settings = LocalSettings.current
     val m = row.match
-    val hs = m.home.score ?: 0
-    val aws = m.away.score ?: 0
     val homeFollowed = m.home.club.id in settings.followed
     val awayFollowed = m.away.club.id in settings.followed
-    val followed = when {
-        homeFollowed -> m.home.club
-        awayFollowed -> m.away.club
-        else -> null
-    }
+    val followed = if (homeFollowed) m.home.club else if (awayFollowed) m.away.club else null
     val bg = if (followed != null) colors.followTint else colors.card
     val edge = followed?.let { ClubColors.dataColor(it.palette, bg, colors.isDark) }
+    val score = m.abandonedScore ?: if (m.hasScore) (m.home.score ?: 0) to (m.away.score ?: 0) else null
+    val homeLost = m.isFinished && score != null && score.first < score.second
+    val awayLost = m.isFinished && score != null && score.second < score.first
+    val minute = if (m.isLive) m.clockLabel else null
+    val second = (scorers && (row.homeScorers.isNotEmpty() || row.awayScorers.isNotEmpty())) || row.highlights != null || minute != null || m.abandoned
     val interaction = remember { MutableInteractionSource() }
-    Row(
+    Column(
         modifier
             .padding(horizontal = Space.screen)
             .pressScale(interaction)
             .fillMaxWidth()
             .clip(shape)
             .background(bg)
-            .drawBehind { edge?.let { drawRect(it, Offset.Zero, Size(3.dp.toPx(), size.height)) } }
-            .clickable(interaction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClickLabel = "Open match") { nav.openMatch(m.id, from = FROM_RESULTS) }
-            .testTag("match-row")
-            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val scorerH = with(androidx.compose.ui.platform.LocalDensity.current) { SCORER_LINE.toDp() }
-        // Tagged for TodayRenderTest's row-height check (A10); the row itself stays match-row.
-        Column(Modifier.weight(1f).testTag("result-sides")) {
-            ResultSide(m.id, true, m.home.club, row.homeScorers, m.home.redCards, lost = hs < aws, followed = homeFollowed, scorerH)
-            Spacer(Modifier.height(RESULT_SIDE_GAP))
-            ResultSide(m.id, false, m.away.club, row.awayScorers, m.away.redCards, lost = aws < hs, followed = awayFollowed, scorerH)
-            if (m.abandoned) Text("Abandoned", style = PlTheme.typography.labelSmall, color = colors.caption)
-        }
-        // Both scores in one column, each centred on its side's name row: the one shared score bug (A29).
-        Column(Modifier.align(Alignment.Top).width(28.dp).sharedScoreBug(SharedKeys.scoreBug(m.id, FROM_RESULTS))) {
-            ResultScore(hs, lost = hs < aws)
-            Spacer(Modifier.height(RESULT_SIDE_GAP + if (row.homeScorers.isNotEmpty()) scorerH else 0.dp))
-            ResultScore(aws, lost = aws < hs)
-        }
-        Spacer(Modifier.width(8.dp))
-        // The trailing slot is always reserved, so every row's scores sit in the same column.
-        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-            if (row.highlights != null) {
-                val playInteraction = remember { MutableInteractionSource() }
-                Box(
-                    Modifier
-                        .size(32.dp)
-                        .pressScale(playInteraction)
-                        .clip(CircleShape)
-                        .background(colors.well)
-                        .clickable(playInteraction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClickLabel = "Watch highlights") {
-                            runCatching { uri.openUri(row.highlights) }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) { PlIcon(R.drawable.ic_play_arrow, "Highlights", size = 20.dp, tint = colors.onSurfaceVariant) }
-            } else if (row.belled) {
-                PlIcon(R.drawable.ic_notifications_active_fill, "Alerts on", size = 14.dp, tint = colors.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-private val RESULT_ROW = 22.dp
-private val RESULT_SIDE_GAP = 4.dp
-private val SCORER_LINE = 16.sp
-
-@Composable
-private fun ResultScore(score: Int, lost: Boolean) {
-    val colors = PlTheme.colors
-    Box(Modifier.fillMaxWidth().height(RESULT_ROW), contentAlignment = Alignment.CenterEnd) {
-        Text("$score", style = PlType.scoreS, color = if (lost) colors.onSurfaceVariant else colors.onSurface, textAlign = TextAlign.End, maxLines = 1)
-    }
-}
-
-@Composable
-private fun ResultSide(
-    matchId: String, home: Boolean, club: com.plbox.app.model.Club, scorers: List<String>, reds: Int, lost: Boolean, followed: Boolean,
-    scorerH: Dp,
-) {
-    val colors = PlTheme.colors
-    Column {
-        Row(Modifier.height(RESULT_ROW), verticalAlignment = Alignment.CenterVertically) {
-            ClubCrest(club, RESULT_ROW, clickable = false, sharedKey = SharedKeys.matchCrest(matchId, home, FROM_RESULTS))
-            Spacer(Modifier.width(10.dp))
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AutoName(
-                    club.shortName, Modifier.weight(1f, fill = false),
-                    style = PlTheme.typography.bodyLarge.copy(lineHeight = 20.sp, fontWeight = if (lost) FontWeight.Normal else FontWeight.Medium),
-                    min = 13.sp, color = if (lost && !followed) colors.onSurfaceVariant else colors.onSurface,
-                )
-                RedCardMark(reds)
-            }
-        }
-        if (scorers.isNotEmpty()) {
-            val style = PlTheme.typography.bodySmall.copy(lineHeight = SCORER_LINE)
-            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.padding(start = RESULT_ROW + 10.dp).height(scorerH).fillMaxWidth().testTag("result-scorers")) {
-                val width = constraints.maxWidth
-                val line = remember(scorers, width, style) {
-                    TodayFacts.fitEntries(scorers) { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width <= width }
+            .drawBehind {
+                edge?.let {
+                    val inset = 10.dp.toPx()
+                    drawRoundRect(it, Offset(0f, inset), Size(3.dp.toPx(), size.height - 2 * inset), androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx()))
                 }
-                Text(line, style = style, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            .clickable(interaction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClickLabel = "Open match") { nav.openMatch(m.id, from = from) }
+            .testTag("match-row")
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                RedCardMark(m.home.redCards)
+                if (m.home.redCards > 0) Spacer(Modifier.width(6.dp))
+                AutoName(
+                    m.home.club.shortName, Modifier.weight(1f, fill = false), style = sideStyle(homeLost), min = 12.sp,
+                    color = if (homeLost && !homeFollowed) colors.onSurfaceVariant else colors.onSurface, textAlign = TextAlign.End,
+                )
+                Spacer(Modifier.width(8.dp))
+                ClubCrest(m.home.club, 24.dp, clickable = false, sharedKey = SharedKeys.matchCrest(m.id, true, from))
+            }
+            Box(Modifier.width(MIDDLE).sharedScoreBug(SharedKeys.scoreBug(m.id, from)), contentAlignment = Alignment.Center) {
+                if (score != null) {
+                    Text("${score.first}${Format.DASH}${score.second}", style = PlType.scoreS, color = colors.onSurface, maxLines = 1, softWrap = false)
+                } else {
+                    val t = if (m.state == com.plbox.app.model.MatchState.Postponed) "P${Format.DASH}P" else fixtureStatus(m)
+                    Text(
+                        t, style = PlType.scoreXS, color = colors.onSurface, maxLines = 1, softWrap = false,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(colors.well).padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                ClubCrest(m.away.club, 24.dp, clickable = false, sharedKey = SharedKeys.matchCrest(m.id, false, from))
+                Spacer(Modifier.width(8.dp))
+                AutoName(
+                    m.away.club.shortName, Modifier.weight(1f, fill = false), style = sideStyle(awayLost), min = 12.sp,
+                    color = if (awayLost && !awayFollowed) colors.onSurfaceVariant else colors.onSurface, textAlign = TextAlign.Start,
+                )
+                if (m.away.redCards > 0) Spacer(Modifier.width(6.dp))
+                RedCardMark(m.away.redCards)
+            }
+        }
+        if (second) {
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.Top) {
+                // Under each name: the crest and its gap (24 + 8) are left out, so the scorers line up with the name.
+                Text(
+                    if (scorers) row.homeScorers.joinToString(", ") else "", style = PlTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.End, modifier = Modifier.weight(1f).padding(end = 32.dp).testTag("result-scorers"),
+                )
+                Box(Modifier.width(MIDDLE), contentAlignment = Alignment.TopCenter) {
+                    when {
+                        row.highlights != null -> {
+                            val playInteraction = remember { MutableInteractionSource() }
+                            Box(
+                                Modifier
+                                    .size(28.dp)
+                                    .pressScale(playInteraction)
+                                    .clip(CircleShape)
+                                    .background(colors.well)
+                                    .clickable(playInteraction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClickLabel = "Watch highlights") {
+                                        runCatching { uri.openUri(row.highlights) }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) { PlIcon(R.drawable.ic_play_arrow, "Highlights", size = 18.dp, tint = colors.onSurfaceVariant) }
+                        }
+                        minute != null -> Text(minute, style = PlTheme.typography.labelMedium, color = colors.live, maxLines = 1)
+                        m.abandoned -> Text("Abandoned", style = PlTheme.typography.labelSmall, color = colors.caption, maxLines = 1)
+                    }
+                }
+                Text(
+                    if (scorers) row.awayScorers.joinToString(", ") else "", style = PlTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Start, modifier = Modifier.weight(1f).padding(start = 32.dp).testTag("result-scorers"),
+                )
             }
         }
     }
 }
+
+/** A side's name: bodyLarge Medium, Normal once it has lost. */
+@Composable
+private fun sideStyle(lost: Boolean) = PlTheme.typography.bodyLarge.copy(fontWeight = if (lost) FontWeight.Normal else FontWeight.Medium)
+
+private val MIDDLE = 64.dp
 
 // ---- C ----------------------------------------------------------------------------------------------------
 
@@ -577,33 +606,31 @@ private fun LazyListScope.comingItems(s: ComingSection, cb: TodayListCallbacks, 
         val i = c.next()
         item(key = "C:big:${big.match.id}", contentType = "big") { BigGameCard(big, itemMotion(i, cb.entrance)) }
     }
-    rowGroups(s.groups, "C", cb, c, first = s.big == null)
+    gridGroups(s.groups, "C", cb, c, first = s.big == null)
     if (s.collapsedLabel != null && s.collapsed.isNotEmpty()) {
         val i = c.next()
         item(key = "C:more", contentType = "expander") {
             Expander(s.collapsedLabel, cb.comingOpen, cb.onComingToggle, itemMotion(i, cb.entrance).padding(top = if (s.groups.isEmpty() && s.big == null) 0.dp else Space.l))
         }
-        if (cb.comingOpen) rowGroups(s.collapsed, "C+", cb, c, first = true)
+        if (cb.comingOpen) gridGroups(s.collapsed, "C+", cb, c, first = true)
     }
 }
 
-private fun LazyListScope.rowGroups(groups: List<DayGroup>, prefix: String, cb: TodayListCallbacks, c: Counter, first: Boolean) {
+/**
+ * Each day of the Matchweek section: its header, then its matches as [MirrorRow]s in kick-off order,
+ * one connected block per day.
+ */
+private fun LazyListScope.gridGroups(groups: List<DayGroup>, prefix: String, cb: TodayListCallbacks, c: Counter, first: Boolean) {
     groups.forEachIndexed { g, group ->
         val i = c.next()
         item(key = "$prefix:day:${group.date}", contentType = "day") {
             DayHeader(group.label, itemMotion(i, cb.entrance), first = first && g == 0)
         }
-        group.rows.forEachIndexed { n, row ->
+        val rows = group.rows.sortedWith(compareBy({ it.match.kickoff }, { it.match.home.club.shortName }))
+        rows.forEachIndexed { n, row ->
             val j = c.next()
             item(key = "$prefix:${row.match.id}", contentType = "row") {
-                ScoreLineRow(
-                    row.match,
-                    itemMotion(j, cb.entrance).padding(horizontal = Space.screen).padding(top = if (n == 0) 0.dp else Space.groupGap),
-                    shape = groupShape(n, group.rows.size),
-                    sharedFrom = FROM_COMING,
-                    tag = row.tag,
-                    subLine = row.subLine ?: com.plbox.app.ui.components.BugText.subLine(row.match),
-                )
+                MirrorRow(row, FROM_COMING, scorers = false, groupShape(n, rows.size), itemMotion(j, cb.entrance).padding(top = if (n == 0) 0.dp else Space.groupGap))
             }
         }
     }
@@ -633,103 +660,72 @@ private fun Expander(label: String, open: Boolean, onToggle: () -> Unit, modifie
     }
 }
 
-/** BigGameCard (design.md 3.1 §4): volt, Burst bleeding off the top-right (rotates with scroll), H2H well. */
+/**
+ * BigGameCard (design.md 3.1) in the pre-match card's form: an ink strip (32/32/8/8) with "Must watch · 8th v 1st"
+ * in volt over "Sun 7 Dec · 22:00" and the bell; under it the two clubs' panels (ClubColors.panels), 4 dp apart, each
+ * with the crest, the short name, "8th · 19 pts" and the last five. Tap → Match centre.
+ */
 @Composable
 private fun BigGameCard(big: BigGameUi, modifier: Modifier) {
     val colors = PlTheme.colors
     val nav = LocalNavigator.current
     val settings = LocalSettings.current
     val actions = LocalAppActions.current
-    val reduced = rememberReducedMotion()
     val m = big.match
-    var y by remember { mutableFloatStateOf(0f) }
     val interaction = remember { MutableInteractionSource() }
-    val on = colors.onVolt
-    Box(
+    val (hFill, aFill) = remember(m.home.club.id, m.away.club.id) { ClubColors.panels(m.home.club, m.away.club) }
+    Column(
         modifier
             .padding(horizontal = Space.screen)
             .pressScale(interaction)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Radii.card))
-            .background(colors.volt)
-            .onGloballyPositioned { if (!reduced) y = it.positionInRoot().y }
-            .clickable(interaction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClickLabel = "Open match") { nav.openMatch(m.id, from = FROM_BIG) }
+            .clickable(interaction, indication = null, role = Role.Button, onClickLabel = "Open match") { nav.openMatch(m.id, from = FROM_BIG) }
             .testTag("match-row"),
     ) {
-        val burst = PlTheme.shapes.bigGame
-        Box(
-            Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = 72.dp, y = (-84).dp)
-                .size(200.dp)
-                .graphicsLayer { rotationZ = y * PlMotion.BURST_DEG_PER_PX }
-                .background(colors.voltDeep, burst),
-        )
-        Column(Modifier.padding(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "${Format.dayHeader(Format.date(m.kickoff))} · Big game", style = PlTheme.typography.labelMedium, color = on.copy(alpha = 0.7f),
-                    modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Text(com.plbox.app.ui.components.BugText.time(m), style = PlType.scoreL, color = on)
-                Spacer(Modifier.width(8.dp))
-                BellToggle(settings.alertsOn(m), onToggle = { actions.setMatchAlerts(m, it) }, size = 40.dp)
+        com.plbox.app.ui.components.InkPanel(Modifier.fillMaxWidth(), shape = RoundedCornerShape(32.dp, 32.dp, 8.dp, 8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "Must watch · ${Format.ordinal(big.homePosition)} v ${Format.ordinal(big.awayPosition)}",
+                        style = PlTheme.typography.labelMedium, color = colors.volt, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "${Format.shortDate(m.kickoff)} · ${com.plbox.app.ui.components.BugText.time(m)}",
+                        style = PlTheme.typography.titleMedium, color = colors.onInk, maxLines = 1,
+                    )
+                }
+                BellToggle(settings.alertsOn(m), onToggle = { actions.setMatchAlerts(m, it) }, size = 48.dp)
             }
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.Top) {
-                BigSide(m.id, true, m.home.club, big.homePosition, Modifier.weight(1f))
-                Text("v", style = PlTheme.typography.bodyMedium, color = on, modifier = Modifier.width(48.dp).padding(top = 22.dp), textAlign = TextAlign.Center)
-                BigSide(m.id, false, m.away.club, big.awayPosition, Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.tile)).background(colors.voltDeep).heightIn(min = 56.dp).padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { if (big.homeForm.isNotEmpty()) FormPills(big.homeForm.takeLast(5), size = 14.dp) }
-                H2HBar(big.h2h, on)
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { if (big.awayForm.isNotEmpty()) FormPills(big.awayForm.takeLast(5), size = 14.dp) }
-            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            BigPanel(m.id, true, m.home.club, hFill, big.homePosition, big.homePoints, big.homeForm, Modifier.weight(1f).fillMaxHeight())
+            BigPanel(m.id, false, m.away.club, aFill, big.awayPosition, big.awayPoints, big.awayForm, Modifier.weight(1f).fillMaxHeight())
         }
     }
 }
 
 @Composable
-private fun BigSide(matchId: String, home: Boolean, club: com.plbox.app.model.Club, position: Int, modifier: Modifier) {
-    val on = PlTheme.colors.onVolt
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        ClubCrest(club, 48.dp, plate = CrestPlate.Club, clickable = false, sharedKey = SharedKeys.matchCrest(matchId, home, FROM_BIG))
-        Spacer(Modifier.height(8.dp))
-        AutoName(club.shortName, style = PlTheme.typography.titleMedium, min = 14.sp, color = on, textAlign = TextAlign.Center, maxLines = 2)
-        Text(Format.ordinal(position), style = PlTheme.typography.labelMedium, color = on.copy(alpha = 0.7f))
-    }
-}
-
-/** Compact H2H bar: 72 × 6 dp, home wins / draws / away wins, counts above, "All-time" below. */
-@Composable
-private fun H2HBar(h2h: com.plbox.app.model.AllTimeH2H?, on: Color) {
-    Column(Modifier.width(88.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (h2h == null || h2h.meetings == 0) {
-            Text(if (h2h == null) "v" else "First PL meeting", style = PlTheme.typography.labelSmall, color = on, textAlign = TextAlign.Center)
-            return@Column
+private fun BigPanel(
+    matchId: String, home: Boolean, club: com.plbox.app.model.Club, fill: Color, position: Int, points: Int,
+    form: List<com.plbox.app.model.Result>, modifier: Modifier,
+) {
+    val shape = RoundedCornerShape(8.dp, 8.dp, if (home) 32.dp else 8.dp, if (home) 8.dp else 32.dp)
+    com.plbox.app.ui.components.ClubPanel(club.palette, modifier, shape = shape, fill = fill, stripes = false) {
+        val ink = androidx.compose.material3.LocalContentColor.current
+        Column(
+            Modifier.fillMaxWidth().padding(14.dp),
+            horizontalAlignment = if (home) Alignment.Start else Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            ClubCrest(club, 32.dp, clickable = false, sharedKey = SharedKeys.matchCrest(matchId, home, FROM_BIG))
+            AutoName(club.shortName, style = PlTheme.typography.titleMedium, min = 14.sp, color = ink, textAlign = if (home) TextAlign.Start else TextAlign.End)
+            Text("${Format.ordinal(position)} · $points pts", style = PlTheme.typography.labelMedium, color = ink.copy(alpha = 0.92f))
+            if (form.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                FormPills(form.takeLast(5), size = 16.dp)
+            }
         }
-        val parts = listOf(h2h.homeWins to 1f, h2h.draws to 0.35f, h2h.awayWins to 0.7f)
-        // Counts at the bar's ends and centre (home wins · draws · away wins): proportional placement crowds
-        // them when one side dominates (2 · 1 · 8).
-        Row(Modifier.width(72.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${h2h.homeWins}", style = PlType.score2XS, color = on)
-            Spacer(Modifier.weight(1f))
-            Text("${h2h.draws}", style = PlType.score2XS, color = on.copy(alpha = 0.7f))
-            Spacer(Modifier.weight(1f))
-            Text("${h2h.awayWins}", style = PlType.score2XS, color = on)
-        }
-        Spacer(Modifier.height(2.dp))
-        val reveal by rememberReveal(key = "h2h")
-        Row(Modifier.width(72.dp).height(6.dp).clip(CircleShape).graphicsLayer { scaleX = reveal; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f) }) {
-            parts.forEach { (n, a) -> if (n > 0) Box(Modifier.weight(n.toFloat()).height(6.dp).background(on.copy(alpha = a))) }
-        }
-        Spacer(Modifier.height(2.dp))
-        Text("All-time", style = PlTheme.typography.labelSmall, color = on.copy(alpha = 0.7f))
     }
 }
 
@@ -739,7 +735,7 @@ private fun LazyListScope.newsItems(s: NewsSection, cb: TodayListCallbacks, c: C
     val h = c.next()
     item(key = "${s.key}:head", contentType = "head") {
         val nav = LocalNavigator.current
-        SectionHeader(s.title, itemMotion(h, cb.entrance), action = if (s.more) "More" else null, onAction = { nav.openTab(Tab.News) })
+        SectionHeader("News", itemMotion(h, cb.entrance), onAction = { nav.openNews() })
     }
     val hero = s.key == "N" && s.items.firstOrNull()?.image != null
     s.items.forEachIndexed { n, news ->

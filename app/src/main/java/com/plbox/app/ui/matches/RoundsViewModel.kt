@@ -75,7 +75,10 @@ class RoundsViewModel(private val app: PlboxApp) : FeedViewModel() {
         Highlights.shared(app.http, AppClock::now).matchIds(force)
     }
 
-    override val feeds = listOf(season, page, highlights)
+    /** The table, for big games' positions ("Top-four clash · 2nd v 3rd") and the top-four rule. */
+    val table = Feed(viewModelScope, every = { _: com.plbox.app.model.Table -> Duration.ofMinutes(10) }) { force -> app.league.table(force) }
+
+    override val feeds = listOf(season, page, highlights, table)
 
     /** Keep round [n] fresh (the pager settled on it). */
     fun focus(n: Int) {

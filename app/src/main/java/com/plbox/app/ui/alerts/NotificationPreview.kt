@@ -95,7 +95,7 @@ fun NotificationPreview(model: LiveUpdateModel, modifier: Modifier = Modifier) {
             }
             Spacer(Modifier.width(8.dp))
             Text(
-                "plbox · ${model.subText}",
+                "ninety · ${model.subText}",
                 style = PlTheme.typography.labelSmall,
                 color = colors.onSurfaceVariant,
                 maxLines = 1,

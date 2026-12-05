@@ -1,6 +1,5 @@
 package com.plbox.app.ui.today
 
-import com.plbox.app.data.ext.MatchExtras
 import com.plbox.app.data.ext.PlayerRating
 import com.plbox.app.data.ext.TvListing
 import com.plbox.app.live.AlertFixtures
@@ -13,13 +12,6 @@ import org.junit.Test
 class TodayEnrichTest {
     private val sky = TvListing("Sky Sports Main Event", "Sky Sports Premier League", "Sky Sports")
     private val bergvall = PlayerRating(true, 15, "570526", "Bergvall", 7.5, false, 46, true, "1 goal · 1 tackle won")
-
-    @Test fun `S1-S3 status gets the primary channel on its own line, or stays as it was`() {
-        assertEquals("in 10 h 29 min\nSky Sports Main Event", TodayEnrich.withTv("in 10 h 29 min", MatchExtras(null, sky, null)))
-        assertEquals("Sky Sports Main Event", TodayEnrich.withTv(null, MatchExtras(null, sky, null)))
-        assertEquals("in 5 min", TodayEnrich.withTv("in 5 min", MatchExtras.None))
-        assertEquals("in 5 min", TodayEnrich.withTv("in 5 min", null))
-    }
 
     @Test fun `S7 top rated line and plate caption name the source, never player of the match`() {
         assertEquals("Top rated: Bergvall 7.5 · 365Scores", TodayEnrich.topRatedLine(bergvall))

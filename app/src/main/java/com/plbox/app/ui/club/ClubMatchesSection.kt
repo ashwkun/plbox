@@ -121,7 +121,7 @@ fun ClubMatchesSection(vm: ClubPageViewModel, contentPadding: PaddingValues) {
                     Format.month(month),
                     style = PlTheme.typography.titleSmall,
                     color = colors.onSurface,
-                    modifier = Modifier.animateItem().padding(start = Space.screen + 4.dp, end = Space.screen, top = Space.xxl, bottom = Space.s).semantics { heading() },
+                    modifier = Modifier.animateItem().padding(start = Space.screen + 4.dp, end = Space.screen, top = Space.sectionAbove, bottom = Space.s).semantics { heading() },
                 )
             }
             ms.forEachIndexed { i, m ->

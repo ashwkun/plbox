@@ -17,7 +17,7 @@ import java.time.LocalTime
  */
 data class DayWindow(val date: LocalDate, val firstKickoff: Instant, val end: Instant)
 
-/** Where the matches of a day window stand: drives "As it stands · 1 live", "… · 3 to play", "Final for today". */
+/** Where the matches of a day window stand: drives "As it stands · 1 game live", "… · 3 more games today", "Final for today". */
 data class WindowStatus(val live: Int, val toPlay: Int) {
     val final get() = live == 0 && toPlay == 0
 }
@@ -196,7 +196,7 @@ fun StandingRow.record(split: Split): Record = when (split) {
 data class TableFrame(
     /** The day window, when [now] is inside one: AsItStands with arrows vs Baseline. */
     val window: DayWindow?,
-    /** "As it stands · 1 live", "As it stands · 3 to play", "Final for today", "Final for Thu 3 Dec", "Since Thu 3 Dec", "Since Tue 1 Dec". */
+    /** "As it stands · 1 game live", "As it stands · 3 more games today", "Final for today", "Final for Thu 3 Dec", "Since Thu 3 Dec", "Since Tue 1 Dec". */
     val header: String?,
     /** The arrow legend: "vs start of today", "since Thu 3 Dec", "since Tue 1 Dec"; null without arrows. */
     val arrowsLabel: String?,
@@ -206,6 +206,16 @@ data class TableFrame(
     val sinceResult: Boolean = false,
 ) {
     val asItStands get() = window != null
+}
+
+/**
+ * The caption over a table that can still change today, saying what is left: "As it stands · 2 games live", "As it stands · 6 more games today" ("· 1 more game" when the
+ * window isn't today's date).
+ */
+fun asItStandsTitle(live: Int, toPlay: Int, today: Boolean): String {
+    fun games(n: Int) = if (n == 1) "game" else "games"
+    return if (live > 0) "As it stands · $live ${games(live)} live"
+    else "As it stands · $toPlay more ${games(toPlay)}${if (today) " today" else ""}"
 }
 
 private val FRAME_DAY = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.UK)
@@ -221,8 +231,7 @@ fun TableModes.frame(now: Instant, all: List<Match>, rounds: List<Round> = Round
         val s = status(w, all)
         val today = Rounds.londonDate(now) == w.date
         val header = when {
-            s.live > 0 -> "As it stands · ${s.live} live"
-            s.toPlay > 0 -> "As it stands · ${s.toPlay} to play"
+            s.live > 0 || s.toPlay > 0 -> asItStandsTitle(s.live, s.toPlay, today)
             today -> "Final for today"
             else -> "Final for ${FRAME_DAY.format(w.date)}"
         }
@@ -242,7 +251,7 @@ fun TableModes.frame(now: Instant, all: List<Match>, rounds: List<Round> = Round
 
 /**
  * The latest started round at [now] and how many of its matches (postponed and abandoned ones aside) are still to
- * finish: 0 reads "After matchweek 13", 1 reads "Matchweek 13 · 1 to play" (content.md 5.2, A.2 Round).
+ * finish: 0 reads "After matchweek 13", 1 reads "Matchweek 13 · 1 game left" (content.md 5.2, A.2 Round).
  */
 fun TableModes.roundToPlay(now: Instant, all: List<Match>, rounds: List<Round> = Rounds.build(all)): Pair<Int, Int>? {
     val r = Rounds.latestStarted(rounds, now) ?: return null

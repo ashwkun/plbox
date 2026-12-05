@@ -26,8 +26,11 @@ class SettingsTest {
         assertFalse(Settings(belled = setOf("m5"), muted = setOf("m5")).watches("m5", "1", "3"))
     }
 
-    @Test fun `main club falls back to the lowest followed id`() {
+    @Test fun `main club is the one picked, else the club followed first`() {
         assertNull(Settings().main)
+        // Following order decides, never the id: City (43) followed before Spurs (6) stays main.
+        assertEquals("43", Settings(followed = setOf("43", "6"), followOrder = listOf("43", "6")).main)
+        // Follows made before the order was kept fall back to the lowest id.
         assertEquals("6", Settings(followed = setOf("54", "6", "14")).main)
         assertEquals("54", Settings(followed = setOf("54", "6"), mainClub = "54").main)
         // A main club no longer followed is ignored.

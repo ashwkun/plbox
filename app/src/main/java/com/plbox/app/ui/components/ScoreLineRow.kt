@@ -1,6 +1,11 @@
 package com.plbox.app.ui.components
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.LocalContentColor
+import com.plbox.app.ui.Format
+import com.plbox.app.ui.theme.PlType
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -58,30 +63,19 @@ import com.plbox.app.ui.theme.PlTheme
 import com.plbox.app.ui.theme.Radii
 
 /**
- * ScoreLineRow (design.md 4.2, D13; content.md 5.1): a 64 dp match row with the [ScoreBugRow] centred —
- * `name | 8 | crest 24 | 8 | bug 72 | 8 | crest 24 | 8 | name` inside 12 dp padding (356 of 380 dp).
+ * The one match row (design.md 4.2): the games-row card stretched to a 64 dp row, so every list of
+ * matches (Matches, club fixtures, meetings, alerts, a player's games) reads like the Today hero — each club on its
+ * own colour half (ClubColors.panels: the away side takes its clash colour), crest on its plate beside the short
+ * name, both leaning to the middle, and an 80 dp ink column between them with the time or the score over one small
+ * label (the live minute with a dot, "HT", "FT", "P–P", "TBC", a tag such as "MW 29", or [subLine] when short).
  *
- * - Names in titleSmall autosize 15 → 13 (home right-aligned, away left-aligned), Medium; after FT the loser
- *   drops to Normal in onSurfaceVariant.
- * - A red-card glyph (8 × 11) hangs under a name when that side has red cards.
- * - Under the bug hangs its label ("67'", "HT", "Stopped 67'"), or a 12 dp bell when the match is belled on its
- *   own (pre-match), or [subLine] (labelSmall; defaults to "Abandoned 67'" / "New date TBC" in S9; pass "in 2 h",
- *   "Kick-off due", "Goal · Saka 71'" for 3 min after a goal…). A live row joins the minute and the sub-line:
- *   "71' · Goal · Saka 71'". [subLineColor] defaults to live red while live, else onSurfaceVariant.
- * - [tag]: a labelSmall pill hanging under the away name, after any red-card mark ("XI", "MW 29", "Rearranged",
- *   "Affects you"), so it never squeezes the name.
- * - A followed club tints the row followTint with a 3 dp data-colour bar on that side's outer edge; otherwise a
- *   live or HT row sits on liveContainer at 50 %. [dimmed] (default: S9) draws the row at 60 %.
- * - Tap → Match centre (tagged `match-row`); long-press → "Alert me for this match" / "Stop alerts for this
- *   match" (writes `setMatchAlerts`, so a followed club's match mutes), "Open match".
- * - [sharedFrom]: the origin (see `SharedKeys`), passed to `openMatch`; crests and bug then fly to the match
- *   header. Null (the default) means no shared elements; give each list its own origin.
- * - [bell] (Matches, content.md 5.1 S0–S6, A22): an unfollowed, unplayed or live row carries a 16 dp outlined bell in
- *   a 48 dp target in the trailing slot (filled when belled); one tap toggles the match alert, optimistically, as
- *   BellToggle does. Followed rows get none; long-press keeps the menu.
- * - Motion (A28): the live / neutral background cross-fades (defaultEffects), and what hangs under the bug — its
- *   minute or HT label, the sub-line, the bell — swaps with a fast cross-fade (a minute ticking over just updates).
+ * - After full time the losing side's name drops to Normal at 70 %. Red cards hang after the name.
+ * - [dimmed] (default: postponed) draws the row at 60 %. Highlights add a play glyph to the "FT" label.
+ * - Tap → Match centre (tagged `match-row`); long-press → "Alert me for this match" / "Stop alerts", "Open match".
+ * - [sharedFrom]: the origin passed to `openMatch`; crests fly to the match header. [container], [bell] and the
+ *   long sub-lines are no longer drawn (kept for call sites): the row stays one height everywhere.
  */
+@Suppress("UNUSED_PARAMETER")
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ScoreLineRow(
@@ -103,43 +97,23 @@ fun ScoreLineRow(
     val actions = LocalAppActions.current
     val settings = LocalSettings.current
     val haptics = LocalHapticFeedback.current
-    val homeFollowed = match.home.club.id in settings.followed
-    val awayFollowed = match.away.club.id in settings.followed
+    val followed = match.home.club.id in settings.followed || match.away.club.id in settings.followed
     val alertsOn = settings.alertsOn(match)
     val belled = alertsOn && match.id in settings.belled
-    val followed = homeFollowed || awayFollowed
-    val bgTarget = when {
-        followed -> colors.followTint
-        match.isLive -> colors.liveContainer.copy(alpha = 0.5f).compositeOver(container)
-        else -> container
-    }
-    // KO and FT tints fade instead of snapping (A28).
-    val bg by androidx.compose.animation.animateColorAsState(bgTarget, PlTheme.motion.defaultEffectsSpec(), label = "rowTint")
-    val unplayed = !match.abandoned && (match.state == MatchState.Scheduled || match.state == MatchState.Live || match.state == MatchState.HalfTime)
-    val trailingBell = bell && !followed && unplayed && !highlights
-    val edge = 3.dp
-    val homeEdge = if (homeFollowed) ClubColors.dataColor(match.home.club.palette, bgTarget, colors.isDark) else null
-    val awayEdge = if (awayFollowed) ClubColors.dataColor(match.away.club.palette, bgTarget, colors.isDark) else null
     var menu by remember { mutableStateOf(false) }
     val open = onClick ?: { nav.openMatch(match.id, from = sharedFrom) }
     val bellLabel = if (alertsOn) "Stop alerts for this match" else "Alert me for this match"
     val moment = rememberGoalMoment(match, armed = match.isLive && (followed || belled))
-    val bugLabel = BugText.label(match)
-    val hanging = when {
-        subLine != null && bugLabel != null -> "$bugLabel · $subLine"
-        else -> subLine
-    }
+    val (homeFill, awayFill) = remember(match.home.club.id, match.away.club.id) { ClubColors.panels(match.home.club, match.away.club) }
+    val edge = ClubColors.needsStroke(homeFill, colors.surface) || ClubColors.needsStroke(awayFill, colors.surface)
 
     Box(
         modifier
             .fillMaxWidth()
             .height(64.dp)
+            .graphicsLayer { alpha = if (dimmed) 0.6f else 1f }
             .clip(shape)
-            .background(bg)
-            .drawBehind {
-                homeEdge?.let { drawRect(it, Offset.Zero, Size(edge.toPx(), size.height)) }
-                awayEdge?.let { drawRect(it, Offset(size.width - edge.toPx(), 0f), Size(edge.toPx(), size.height)) }
-            }
+            .then(if (edge) Modifier.border(1.dp, colors.outlineVariant, shape) else Modifier)
             .combinedClickable(
                 onClick = open,
                 onLongClick = {
@@ -160,101 +134,12 @@ fun ScoreLineRow(
                 customActions = listOf(CustomAccessibilityAction(bellLabel) { actions.setMatchAlerts(match, !alertsOn); true })
             },
     ) {
-        // The bug's minute / HT label, the bell, the sub-line and red-card marks hang below the line without
-        // taking height, so names, crests and bug share one centre. Lift the line by what hangs, so line + label
-        // sit centred in the 64 dp row together instead of the label falling off the bottom.
-        val bellUnder = belled && match.state == MatchState.Scheduled && !trailingBell
-        val hangTarget = when {
-            hanging != null || tag != null -> HANG_SUB
-            bugLabel != null -> HANG_LABEL
-            bellUnder -> HANG_BELL
-            match.home.redCards > 0 || match.away.redCards > 0 -> HANG_CARD
-            else -> 0.dp
-        }
-        // The line lifts and settles smoothly when a sub-line comes or goes (a goal, kick-off).
-        val hang by androidx.compose.animation.core.animateDpAsState(hangTarget, PlTheme.motion.defaultSpatialSpec(), label = "hang")
-        // What hangs under the bug, by kind: the sub-line, the bug's own label ("67'", "HT") or the bell.
-        val under: Pair<Char, String>? = when {
-            hanging != null -> 's' to hanging
-            bugLabel != null -> 'l' to bugLabel
-            bellUnder -> 'b' to ""
-            else -> null
-        }
-        // A highlights row keeps a trailing play glyph, a bell row its bell; both ends give up the same room so the
-        // bug stays centred.
-        val ends = when {
-            highlights -> 12.dp + PLAY_ROOM
-            trailingBell -> 12.dp + BELL_ROOM
-            else -> 12.dp
-        }
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .graphicsLayer { alpha = if (dimmed) 0.6f else 1f }
-                .padding(start = ends, end = ends, bottom = hang),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SideName(match, match.home, home = true, Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            RowCrest(match, home = true, sharedFrom, moment.homeGoals)
-            Spacer(Modifier.width(8.dp))
-            Hanging(
-                main = {
-                    ScoreBugRow(match, belled = false, sharedFrom = sharedFrom, moment = moment, label = null, backdrop = bg)
-                },
-                below = {
-                    val fast = PlTheme.motion.fastEffectsSpec<Float>()
-                    androidx.compose.animation.AnimatedContent(
-                        targetState = under,
-                        contentKey = { it?.first },
-                        contentAlignment = Alignment.TopCenter,
-                        transitionSpec = {
-                            androidx.compose.animation.fadeIn(fast) togetherWith androidx.compose.animation.fadeOut(fast) using
-                                androidx.compose.animation.SizeTransform(clip = false)
-                        },
-                        label = "hanging",
-                    ) { u ->
-                        when (u?.first) {
-                            's' -> Text(u.second, style = PlTheme.typography.labelSmall, color = subLineColor, maxLines = 1, softWrap = false)
-                            'l' -> Text(
-                                u.second, style = com.plbox.app.ui.theme.PlType.scoreXS,
-                                color = if (match.state == MatchState.Live) colors.live else colors.onSurfaceVariant, maxLines = 1, softWrap = false,
-                            )
-                            'b' -> PlIcon(PlIcons.notificationsActive, null, size = 12.dp, tint = colors.onSurfaceVariant)
-                            else -> Box(Modifier.size(1.dp))
-                        }
-                    }
-                },
-                centre = true,
-            )
-            Spacer(Modifier.width(8.dp))
-            RowCrest(match, home = false, sharedFrom, moment.awayGoals)
-            Spacer(Modifier.width(8.dp))
-            SideName(match, match.away, home = false, Modifier.weight(1f), tag = tag)
-        }
-        if (highlights) {
-            PlIcon(
-                PlIcons.play, null, size = 18.dp, tint = colors.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp),
-            )
-        }
-        if (trailingBell) {
-            // Optimistic: the tap shows at once; the settings flow's value wins again when it lands.
-            var on by remember(alertsOn) { mutableStateOf(alertsOn) }
-            androidx.compose.material3.IconButton(
-                onClick = {
-                    haptics.performHapticFeedback(if (on) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
-                    on = !on
-                    actions.setMatchAlerts(match, on)
-                },
-                modifier = Modifier.align(Alignment.CenterEnd).offset(x = 4.dp).size(48.dp),
-            ) {
-                PlIcon(
-                    if (on) com.plbox.app.R.drawable.ic_notifications_active_fill else com.plbox.app.R.drawable.ic_notifications,
-                    bellLabel, size = 16.dp, tint = colors.onSurfaceVariant,
-                )
+        Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            RowHalf(match, home = true, fill = homeFill, sharedFrom = sharedFrom, celebrate = moment.homeGoals, modifier = Modifier.weight(1f))
+            InkPanel(Modifier.width(80.dp).height(64.dp)) {
+                RowCentre(match, tag, subLine, highlights, Modifier.align(Alignment.Center))
             }
+            RowHalf(match, home = false, fill = awayFill, sharedFrom = sharedFrom, celebrate = moment.awayGoals, modifier = Modifier.weight(1f))
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(
@@ -271,19 +156,90 @@ fun ScoreLineRow(
     }
 }
 
-/** A row crest in its 24 dp slot: 24 dp bare in light; in dark a 19 dp crest on its Circle plate fills the slot. */
+/** One club's half of the row: its colour, the crest on its plate at the inner edge, the short name beside it. */
+@Composable
+private fun RowHalf(match: Match, home: Boolean, fill: Color, sharedFrom: String?, celebrate: Int, modifier: Modifier) {
+    val side = if (home) match.home else match.away
+    val other = if (home) match.away else match.home
+    val lost = match.state == MatchState.FullTime && side.score != null && other.score != null && side.score < other.score
+    ClubPanel(side.club.palette, modifier.height(64.dp), fill = fill, stripes = false, stroke = false) {
+        Row(
+            Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (home) Arrangement.End else Arrangement.Start,
+        ) {
+            val name: @Composable () -> Unit = {
+                Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
+                    if (home && side.redCards > 0) { RedCardMark(side.redCards); Spacer(Modifier.width(6.dp)) }
+                    AutoName(
+                        side.club.shortName,
+                        style = PlTheme.typography.titleSmall,
+                        min = NameFloor.row,
+                        color = LocalContentColor.current.copy(alpha = if (lost) 0.7f else 1f),
+                        fontWeight = if (lost) FontWeight.Normal else FontWeight.SemiBold,
+                        textAlign = if (home) TextAlign.End else TextAlign.Start,
+                    )
+                    if (!home && side.redCards > 0) { Spacer(Modifier.width(6.dp)); RedCardMark(side.redCards) }
+                }
+            }
+            if (home) {
+                name()
+                Spacer(Modifier.width(10.dp))
+                RowCrest(match, home = true, sharedFrom, celebrate)
+            } else {
+                RowCrest(match, home = false, sharedFrom, celebrate)
+                Spacer(Modifier.width(10.dp))
+                name()
+            }
+        }
+    }
+}
+
+/** The ink column: the time or the score, and one small label under it. */
+@Composable
+private fun RowCentre(match: Match, tag: String?, subLine: String?, highlights: Boolean, modifier: Modifier) {
+    val colors = PlTheme.colors
+    val score = match.abandonedScore ?: if (match.hasScore) (match.home.score ?: 0) to (match.away.score ?: 0) else null
+    val postponed = match.state == MatchState.Postponed
+    val top = when {
+        postponed -> "P${Format.DASH}P"
+        score != null -> "${score.first}${Format.DASH}${score.second}"
+        else -> BugText.time(match)
+    }
+    val label: String? = when {
+        match.abandoned -> "Abandoned"
+        postponed -> null
+        match.isLive || match.state == MatchState.HalfTime -> BugText.label(match)
+        match.state == MatchState.FullTime -> "FT"
+        tag != null -> tag
+        subLine != null && subLine.length <= 12 -> subLine
+        else -> null
+    }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(top, style = if (score != null) PlType.scoreS else PlType.scoreXS, color = colors.onInk, maxLines = 1, softWrap = false)
+        if (label != null) {
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (highlights && match.state == MatchState.FullTime) { PlIcon(PlIcons.play, null, size = 12.dp, tint = colors.volt); Spacer(Modifier.width(2.dp)) }
+                Text(
+                    label, style = PlTheme.typography.labelSmall, maxLines = 1, softWrap = false,
+                    color = if (match.isLive) colors.volt else colors.onInkVariant,
+                )
+            }
+        }
+    }
+}
+
+/** A row crest on its white plate (22 dp), so it reads on any club colour. */
 @Composable
 private fun RowCrest(match: Match, home: Boolean, sharedFrom: String?, celebrate: Int) {
-    val dark = PlTheme.colors.isDark
     val club = if (home) match.home.club else match.away.club
-    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-        ClubCrest(
-            club, if (dark) 24.dp / CrestDefaults.CIRCLE_PLATE_SCALE else 24.dp,
-            reservePlate = dark, clickable = false, contentDescription = null,
-            sharedKey = SharedKeys.matchCrest(match.id, home, sharedFrom),
-            celebrate = celebrate,
-        )
-    }
+    ClubCrest(
+        club, 22.dp,
+        plate = CrestPlate.Circle, clickable = false, contentDescription = null,
+        sharedKey = SharedKeys.matchCrest(match.id, home, sharedFrom),
+        celebrate = celebrate,
+    )
 }
 
 /** Gap (3) + scoreXS line (15), gap + labelSmall line (16), gap + 12 dp bell, gap + 11 dp card. */

@@ -106,7 +106,7 @@ fun ClubTile(
     val press = animateFloatAsState(if (pressed) 0.94f else 1f, PlTheme.motion.fastSpatialSpec(), label = "tilePress")
     var menu by remember { mutableStateOf(false) }
     val field = Color(club.palette.field)
-    val onField = ClubColors.onPanel(club.palette, field)
+    val onField = ClubColors.onPanel(club.palette, com.plbox.app.ui.components.liftedFill(club.palette, field))
     val cookie = PlTheme.shapes.club
     val check = PlTheme.shapes.on
     val name = club.shortName

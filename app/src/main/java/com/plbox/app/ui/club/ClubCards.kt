@@ -68,6 +68,7 @@ import com.plbox.app.ui.theme.Radii
 import com.plbox.app.ui.theme.Space
 import java.time.Duration
 import java.time.Instant
+import com.plbox.app.app
 import java.time.temporal.ChronoUnit
 
 /*
@@ -78,18 +79,43 @@ import java.time.temporal.ChronoUnit
 const val FROM_FOCUS = "club-focus"
 const val FROM_NEXT = "club-next"
 
-/** The one card at the top of the Overview, chosen by the club's state. */
+/**
+ * The one card at the top of the Overview: in every state with a match — next, match day,
+ * live, result, postponed, abandoned — the app's one match card ([ClubMatchCard], the big game card's skeleton),
+ * with the highlights under it after full time; "Season over" without one.
+ */
 @Composable
 fun FocusCard(core: ClubCore, highlights: ClassedNews?, modifier: Modifier = Modifier) {
-    val m = core.focus.match
-    when {
-        m == null -> SeasonOverCard(core, modifier)
-        core.focus.state.live -> LiveCard(core, m, modifier)
-        core.focus.state.matchDay -> MatchDayCard(core, m, modifier)
-        core.focus.state.result -> ResultCard(core, m, highlights, modifier)
-        core.focus.state == ClubState.Off -> OffCard(core, m, modifier)
-        else -> NextMatchCard(core, m, modifier, bridging = true)
+    val m = core.focus.match ?: return SeasonOverCard(core, modifier)
+    Column(modifier.padding(horizontal = Space.screen)) {
+        ClubMatchCard(core, m, Modifier.fillMaxWidth(), from = FROM_FOCUS)
+        if (core.focus.state.result && highlights != null) {
+            Spacer(Modifier.height(8.dp))
+            HighlightsTile(highlights, m)
+        }
     }
+}
+
+/**
+ * A club page match as the fixed-size match card: "Matchweek 14" over the day or the state, the clubs' colour
+ * halves with "2nd · 26 pts" where the table window knows them, the time or the score in the ink column.
+ */
+@Composable
+fun ClubMatchCard(core: ClubCore, m: Match, modifier: Modifier = Modifier, from: String = FROM_NEXT) {
+    // The whole table (League caches it), so the opponent has its "8th · 19 pts" even outside the table window.
+    val app = androidx.compose.ui.platform.LocalContext.current.app
+    val table = androidx.compose.runtime.produceState<com.plbox.app.model.Table?>(null) { value = runCatching { app.league.table() }.getOrNull() }.value
+    val rows = remember(core.view, table) {
+        buildMap<String, Pair<Int, Int>> {
+            table?.rows?.forEach { put(it.club.id, it.position to it.overall.points) }
+            core.view.table.forEach { put(it.line.club.id, it.line.position to it.line.points) }
+            core.view.row?.let { put(it.club.id, it.position to it.overall.points) }
+        }
+    }
+    fun cap(id: String) = rows[id]?.let { (p, pts) -> "${Format.ordinal(p)} · $pts pts" }
+    com.plbox.app.ui.components.BigGameCard(
+        m, Format.matchweek(m.matchweek), cap(m.home.club.id), cap(m.away.club.id), modifier, sharedFrom = from, now = core.now,
+    )
 }
 
 // ---- Copy (A.6) -----------------------------------------------------------------------------------

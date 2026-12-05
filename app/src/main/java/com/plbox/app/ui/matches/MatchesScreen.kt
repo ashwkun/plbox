@@ -161,6 +161,8 @@ fun MatchesScreen(matchweek: Int?) {
         if (live == null) base else if (live.matches.values.any { it.isLive }) base + live.round else base - live.round
     }
     val stale = seasonLoad.stale || liveLoad.stale
+    val tableLoad by vm.table.state.collectAsStateWithLifecycle()
+    val positions = remember(tableLoad.value) { tableLoad.value?.rows?.associate { it.club.id to it }.orEmpty() }
 
     RootScaffold(
         scroll = scroll,
@@ -181,7 +183,22 @@ fun MatchesScreen(matchweek: Int?) {
             ) { n -> Text(Format.matchweek(n)) }
         },
         subtitle = season?.page(current)?.let { dateRange(it, zone) },
-        actions = { AlertsAction() },
+        actions = {
+            // "My clubs" is the star: one selector row on the page instead of two.
+            val mine = filter == MatchFilter.Mine
+            androidx.compose.material3.IconButton(
+                onClick = { filter = if (mine) MatchFilter.All else MatchFilter.Mine },
+                enabled = settings.followed.isNotEmpty(),
+                modifier = Modifier.testTag("filter-mine"),
+            ) {
+                com.plbox.app.ui.components.PlIcon(
+                    if (mine) com.plbox.app.R.drawable.ic_star_fill else com.plbox.app.R.drawable.ic_star,
+                    if (mine) "Showing my clubs only. Show all" else "Show my clubs only",
+                    tint = if (mine) PlTheme.colors.primary else PlTheme.colors.onSurface,
+                )
+            }
+            AlertsAction()
+        },
         banner = if (stale) ({ StaleBanner(liveLoad.updatedAt ?: seasonLoad.updatedAt) }) else null,
     ) { padding ->
         val inner = rootPadding(padding)
@@ -197,15 +214,10 @@ fun MatchesScreen(matchweek: Int?) {
                         else -> TokenState.Future
                     }
                 },
-                live = liveRounds,
+                // No live dots on the matchweek tokens: the rows carry the live state.
+                live = emptySet(),
                 onSelect = { n -> scope.launch { if (reduced) pager.scrollToPage(n - 1) else pager.animateScrollToPage(n - 1) } },
-            )
-            FilterRow(
-                filter = filter,
-                onFilter = { filter = it },
-                live = liveNow,
-                canMine = settings.followed.isNotEmpty(),
-                modifier = Modifier.padding(horizontal = Space.screen).padding(bottom = Space.xs),
+                caption = { n -> season?.page(n)?.let { tokenDates(it, zone) } },
             )
             com.plbox.app.ui.components.PlPullToRefresh(
                 refreshing = liveLoad.refreshing || seasonLoad.refreshing || highlightsLoad.refreshing,
@@ -243,6 +255,7 @@ fun MatchesScreen(matchweek: Int?) {
                         contentPadding = PaddingValues(bottom = inner.calculateBottomPadding()),
                         now = now,
                         mineNext = mineNext,
+                        positions = positions,
                         onGoTo = { r -> scope.launch { if (reduced) pager.scrollToPage(r - 1) else pager.animateScrollToPage(r - 1) } },
                         onShowAll = { filter = MatchFilter.All },
                         onOpened = { opened += n },
@@ -259,6 +272,18 @@ fun MatchesScreen(matchweek: Int?) {
                 )
             }
         }
+    }
+}
+
+/** The selected token's caption: "5–7 Dec", "5 Dec", or the first day when the round spans two months ("28 Nov"). */
+internal fun tokenDates(page: RoundPage, zone: ZoneId): String? {
+    val first = page.first?.atZone(zone)?.toLocalDate() ?: return null
+    val last = page.last?.atZone(zone)?.toLocalDate() ?: first
+    val mon = java.time.format.DateTimeFormatter.ofPattern("MMM", java.util.Locale.UK)
+    return when {
+        first == last -> "${first.dayOfMonth} ${mon.format(first)}"
+        first.month == last.month -> "${first.dayOfMonth}${Format.DASH}${last.dayOfMonth} ${mon.format(last)}"
+        else -> "${first.dayOfMonth} ${mon.format(first)}"
     }
 }
 
@@ -290,23 +315,3 @@ private fun nextForMine(s: SeasonRounds, n: Int, followed: Set<String>, main: St
  * The filter (design.md 3.2): the shared SegmentedButtonRow "All" | "My clubs" | "Live 3". "Live" exists only while
  * a match of the page is live; "My clubs" is disabled with a tooltip until a club is followed.
  */
-@Composable
-private fun FilterRow(filter: MatchFilter, onFilter: (MatchFilter) -> Unit, live: Int, canMine: Boolean, modifier: Modifier = Modifier) {
-    val colors = PlTheme.colors
-    val options = listOf(MatchFilter.All, MatchFilter.Mine, MatchFilter.Live)
-    com.plbox.app.ui.components.SegmentedButtonRow(
-        segments = options.map { f ->
-            when (f) {
-                MatchFilter.All -> com.plbox.app.ui.components.Segment("All", "filter-all")
-                MatchFilter.Mine -> com.plbox.app.ui.components.Segment("My clubs", "filter-mine", enabled = canMine, disabledHint = "Follow a club in Alerts")
-                // "Live" grows in when a match of the page kicks off and shrinks away at the last whistle.
-                MatchFilter.Live -> com.plbox.app.ui.components.Segment(if (live > 0) "Live $live" else "Live", "filter-live", visible = live > 0) { on ->
-                    LiveDot(size = 6.dp, pulse = false, color = if (on) colors.onInk else colors.live)
-                }
-            }
-        },
-        selected = options.indexOf(filter).coerceAtLeast(0),
-        onSelect = { onFilter(options[it]) },
-        modifier = modifier.testTag("matches-filter"),
-    )
-}

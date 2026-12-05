@@ -128,8 +128,8 @@ object AlertCopy {
         return "Red card · $club down to ${11 - reds} · $who"
     }
 
-    /** "Red: Bassey 58'". */
-    fun redLine(player: PersonName?, minute: String) = "Red: " + (player(player)?.let { "$it $minute" } ?: minute)
+    /** "Red card: Bassey (Fulham) 58'" — the club named, so a reader knows which side is down a man. */
+    fun redLine(player: PersonName?, minute: String, club: String) = "Red card: " + (player(player)?.let { "$it ($club) $minute" } ?: "$club $minute")
 
     /** "Off injured: Odobert 34'". */
     fun offInjured(player: PersonName?, minute: String) = "Off injured: " + (player(player)?.let { "$it $minute" } ?: minute)

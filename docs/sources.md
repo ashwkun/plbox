@@ -422,7 +422,7 @@ touches).
 - **Fields**: `pages[].pageprops.wikibase_item`, `thumbnail {source,width,height}`, `original`. All 20 stadiums
   have a photo (e.g. Tottenham Hotspur Stadium Q55074091, 960×719; Craven Cottage Q318043, 960×640). MKM is only
   640×480. Only standard thumb widths work (330, 960, 1280, 3840; 1000 returns 400).
-- **Caveats**: rate-limited per egress IP. This session got **429 at 22:12Z** after other agents' calls, so keep
+- **Caveats**: rate-limited per egress IP (429 after a burst of calls), so keep
   it to one batch call, cached for weeks. Attribution is needed (Commons `extmetadata` gives `LicenseShortName`
   and `Artist`). Titles must be curated (e.g. "Thomas Frank (football manager)").
 - **Samples**: `ext/wikipedia/action_query_pageimages_20stadiums_20managers.json`.

@@ -147,11 +147,14 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             order.add(order.indexOf(Sec.O) + 1, Sec.P)
         }
         val aSection = if (noFollow) null else asItStandsSection(fIds)
-        val shown = HashSet(fIds).apply { addAll(live.map { it.match.id }) }
+        val shown = HashSet(fIds).apply { if (Sec.L in order) addAll(live.map { it.match.id }) }
+        rail()?.let { sections += it }
         for (s in order) {
             when (s) {
                 Sec.F -> sections += FocusSection(cards, offRows, chooseClub = noFollow)
-                Sec.O -> otherClubs(focus.filter { it !in full }).takeIf { it.rows.isNotEmpty() }?.let { sections += it }
+                Sec.O -> otherClubs(focus.filter { it !in full }).takeIf { it.rows.isNotEmpty() }?.let { sections += it; shown += it.rows.mapNotNull { r -> r.matchId } }
+                Sec.B -> bigGames(shown)?.let { sections += it; shown += it.items.map { b -> b.match.id } }
+                Sec.Y -> todayMatches(shown)?.let { sections += it; shown += it.matches.map { m -> m.id } }
                 Sec.L -> if (live.isNotEmpty()) sections += LiveSection(live.take(6 + live.count { it.tag == FOLLOWED }), (live.size - 6 - live.count { it.tag == FOLLOWED }).coerceAtLeast(0))
                 Sec.A -> aSection?.let { sections += it }
                 Sec.D -> results(shown, first)?.let { sections += it; shown += it.groups.flatMap { g -> g.rows.map { r -> r.match.id } } }
@@ -166,6 +169,91 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
         }
         sections += FooterSection(listOfNotNull(updatedAt?.let { "Updated ${Format.time(it, zone)}" }, "Data: Premier League").joinToString(" · "))
         return TodayUi(sections, updatedAt, main?.let(Clubs::get))
+    }
+
+    // ---- B: big games ----------------------------------------------------------------------------------
+
+    /**
+     * This matchweek's big games (the round containing today, else the next): not shown above, not postponed,
+     * finished ones only on their own day; live first, then to come by kick-off, then today's results; three at most.
+     */
+    private fun bigGames(shown: Set<String>): BigGamesSection? {
+        val today = Format.date(now, zone)
+        val round = TodayRules.roundFor(rounds, londonToday)?.takeIf { it.contains(londonToday) }
+            ?: TodayRules.nextRound(rounds, londonToday) ?: return null
+        fun pos(id: String): Int? = if (seasonStart) null else rowOf[id]?.position
+        fun caption(id: String): String? = if (seasonStart) null else rowOf[id]?.let { "${Format.ordinal(it.position)} · ${it.overall.points} pts" }
+        val items = round.matches
+            .filter { it.id !in shown && it.state != MatchState.Postponed }
+            .filter { !(it.isFinished || it.abandoned) || Format.date(it.kickoff, zone) == today }
+            .mapNotNull { m -> com.plbox.app.ui.components.BigGames.label(m, ::pos)?.let { BigGameItem(m, it, caption(m.home.club.id), caption(m.away.club.id)) } }
+            .sortedWith(compareBy({ b -> if (b.match.isLive || b.match.state == MatchState.HalfTime) 0 else if (b.match.isFinished || b.match.abandoned) 2 else 1 }, { b -> b.match.kickoff }))
+            .take(3)
+        return items.takeIf { it.isNotEmpty() }?.let { BigGamesSection(it) }
+    }
+
+    // ---- Y: today's matches -----------------------------------------------------------------------
+
+    /** Every match on today's date in the device zone (live, to come, finished), kick-off order, none shown above. */
+    private fun todayMatches(shown: Set<String>): TodayMatchesSection? {
+        val today = Format.date(now, zone)
+        val list = all.filter { Format.date(it.kickoff, zone) == today && it.id !in shown }.sortedBy { it.kickoff }
+        return if (list.isEmpty()) null else TodayMatchesSection(list)
+    }
+
+    // ---- R: the games row (§3.1) ------------------------------------------------------------------
+
+    /**
+     * The round containing today, else the next round with unplayed matches, else the last round; with the
+     * previous round in front while the current one has not started, so the left of the row holds the latest
+     * results. Notices go straight after the latest result. Where the row opens:
+     * - no live match: on the latest finished match, so the first card is the last result;
+     * - one live match: on it;
+     * - several: on the latest three (the first of them, or the third from the last live one), since about 2.9
+     *   cards fit on the screen.
+     */
+    private fun rail(): RailSection? {
+        val current = TodayRules.roundFor(rounds, londonToday)?.takeIf { it.contains(londonToday) }
+            ?: TodayRules.nextRound(rounds, londonToday) ?: rounds.lastOrNull() ?: return null
+        val previous = rounds.getOrNull(rounds.indexOf(current) - 1)?.takeIf { current.matches.none { it.started } }
+        val matches = (previous?.matches.orEmpty() + current.matches).sortedBy { it.kickoff }
+        if (matches.isEmpty()) return null
+        val today = Format.date(now, zone)
+        val tiles = matches.map { m -> RailMatch(m, railStatus(m, today), followed = followed.any(m::involves)) }
+        val notices = buildList {
+            TodayRules.breakUntil(all, londonToday)?.let { add(RailNotice("International break", "Back ${Format.shortDate(it)}", "N:break")) }
+            if (TodayRules.nextRound(rounds, londonToday) == null) add(RailNotice("Season over", "New fixtures to come", "N:season"))
+        }
+        val lastDone = tiles.indexOfLast { it.match.isFinished }
+        val split = lastDone + 1
+        val items = tiles.subList(0, split) + notices + tiles.subList(split, tiles.size)
+        val live = tiles.indices.filter { tiles[it].match.isLive }
+        val anchorTile = when {
+            live.size == 1 -> live.first()
+            live.size > 1 -> maxOf(live.first(), live.last() - 2)
+            else -> lastDone.coerceAtLeast(0)
+        }
+        val anchor = if (anchorTile >= split) anchorTile + notices.size else anchorTile
+        return RailSection(current.matchweek, items, anchor)
+    }
+
+    /** "FT", "67'", "HT", "Stopped 67'", "Postponed", "Abandoned"; before kick-off "15:00" today, "Sat 15:00" this week, else "Sat 5 Dec". */
+    private fun railStatus(m: Match, today: LocalDate): String = when {
+        m.abandoned -> "Abandoned"
+        m.state == MatchState.Postponed -> "Postponed"
+        m.suspended -> m.stoppedAt?.let { "Stopped $it" } ?: "Stopped"
+        m.isLive -> m.clockLabel ?: "Live"
+        m.isFinished -> "FT"
+        else -> {
+            val day = Format.date(m.kickoff, zone)
+            val days = java.time.temporal.ChronoUnit.DAYS.between(today, day)
+            when {
+                days !in 0..6 -> Format.shortDate(day)
+                m.tbc -> "${Format.weekday(day)} · TBC"
+                days == 0L -> Format.time(m.kickoff, zone)
+                else -> "${Format.weekday(day)} ${Format.time(m.kickoff, zone)}"
+            }
+        }
     }
 
     // ---- F ---------------------------------------------------------------------------------------
@@ -277,6 +365,9 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
         var aPlayer: KeyPlayer? = if (club == null || club == away.id) topScorer(away.id) else null
         var highlights: HighlightsUi? = null
         var added: String? = null
+        var pre: PreMatchUi? = null
+        var playerTile: PlayerTileUi? = null
+        var impactParts: TodayRules.Impact? = null
         val fpl = e?.fpl
         val matchNo = club?.let { id -> all.count { it.involves(id) && !it.kickoff.isAfter(m.kickoff) } } ?: 0
 
@@ -320,6 +411,7 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             val after = if (!dayOpen && day.isBefore(windowDate)) TodayRules.tableAt(rows, all, day.plusDays(1).atStartOfDay(LONDON).toInstant()) else ais
             val ended = if (!dayOpen && p == Phase.S8 && day.isBefore(londonToday)) day else null
             TodayRules.tableImpact(after, base, club, dayOpen, ended)?.let { lines += FactLine(LineKind.Impact, it, strong = true) }
+            impactParts = TodayRules.tableImpactParts(after, base, club, dayOpen, ended)
         }
         fun resultLines() {
             highlights = e?.highlights?.get(m.id)?.let { HighlightsUi("Highlights · ${home.shortName} ${Format.score(m)} ${away.shortName}", it.link ?: it.item.url, it.item.image) }
@@ -347,6 +439,18 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             // is unchanged: its plate keeps "Top rated · 7.5 · 365Scores", and the FPL line still shows below it,
             // unless E1 itself takes line 7 (a rated player without a PL id).
             val perfLine = if (perf != null) FactLine(LineKind.Performer, performerLine(perf, fix, named = player?.id != perf.plId)) else null
+            playerTile = when {
+                rated?.plId != null -> PlayerTileUi(rated.plId, side, rated.shirt, "Top rated", rated.name, TodayEnrich.ratingDetail(rated))
+                perf != null -> PlayerTileUi(
+                    perf.plId, side, null, "Top performer", surnameFor(perf.plId, perf.name, ev, m),
+                    listOfNotNull(
+                        perf.reason.takeIf { it.isNotBlank() },
+                        perf.bonus?.takeIf { it > 0 }?.let { "FPL bonus $it" + if (fix?.finished != true) " (provisional)" else "" },
+                    ).joinToString(" · ").ifEmpty { null },
+                )
+                player != null -> PlayerTileUi(player.id, side, player.shirt, "Top scorer", player.surname, null)
+                else -> null
+            }
             if (club != null) {
                 impact()
                 TodayFacts.banLines(ev, club, fpl, matchNo, picker.next(club), ev.filter { it.isRed }).forEach { lines += FactLine(LineKind.Ban, it) }
@@ -375,7 +479,7 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             }
             Phase.S1 -> {
                 eyebrow = if (club != null && noMatchThisRound(club)) "No Premier League match this round" else null
-                status = TodayEnrich.withTv(TodayRules.s1When(m, now, zone), e?.enrich?.get(m.id))
+                status = TodayRules.s1When(m, now, zone)
                 detail = club?.let { "v ${TodayRules.opponent(m, it)} · ${Format.matchweek(m.matchweek)}" }
                 clubLines(includeBan = false)
                 lastMet(m, d)?.let { lines += FactLine(LineKind.LastMet, it) }
@@ -384,7 +488,7 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             }
             Phase.S2, Phase.S3 -> {
                 lead = Lead.Time
-                status = TodayEnrich.withTv(TodayRules.kickoffStatus(m, now) ?: TodayRules.countdown(m.kickoff, now), e?.enrich?.get(m.id))
+                status = TodayRules.kickoffStatus(m, now) ?: TodayRules.countdown(m.kickoff, now)
                 val xi = c.xi[m.id]
                 val ourXi = xi != null && (if (club == null) xi.any else xi.of(m, club))
                 if (p == Phase.S3 && ourXi) {
@@ -492,6 +596,12 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             Phase.NotPlayed -> status = "Not played · awaiting update"
         }
 
+        // Every state before the first whistle (and postponed) draws the "Next for" layout from parts.
+        val usesPre = p == Phase.S0 || p == Phase.S1 || p == Phase.S2 || p == Phase.S3 || p == Phase.Postponed
+        if (usesPre) {
+            pre = preCard(m, d, club, p, matchNo, eyebrow)
+            hPlayer = null; aPlayer = null; hForm = emptyList(); aForm = emptyList()
+        }
         // S1–S3 compact panels and the no-club pre-match hero: no cut-out (the panels are only as tall as their
         // text); the key player is a fact line with his face instead (A2).
         if (p == Phase.S1 || p == Phase.S2 || p == Phase.S3 || (club == null && p.preMatch)) { hPlayer = null; aPlayer = null }
@@ -518,10 +628,239 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
         val bell = club == null && (p.preMatch || p.live)
         return FocusCardUi(
             match = m, clubId = club, phase = p, form = form, eyebrow = eyebrow, lead = lead, status = status, detail = detail,
-            home = PanelUi(home, hLine, hForm, hPlayer, m.home.redCards), away = PanelUi(away, aLine, aForm, aPlayer, m.away.redCards),
+            home = PanelUi(
+                home, hLine, hForm, hPlayer, m.home.redCards,
+                scorers = if (m.started) TodayFacts.scorerEntries(ev, home.id) else emptyList(),
+                sentOff = if (m.started) TodayFacts.reds(ev, home.id).map { it.removePrefix("Red: ") } else emptyList(),
+            ),
+            away = PanelUi(
+                away, aLine, aForm, aPlayer, m.away.redCards,
+                scorers = if (m.started) TodayFacts.scorerEntries(ev, away.id) else emptyList(),
+                sentOff = if (m.started) TodayFacts.reds(ev, away.id).map { it.removePrefix("Red: ") } else emptyList(),
+            ),
             lines = lines, highlights = highlights, bell = bell, stripText = stripText, stripPosition = stripPosition,
-            added = added, stopped = m.suspended,
+            added = added, stopped = m.suspended, pre = pre,
+            inMatch = if (p.live || p.result || p == Phase.Abandoned) inMatch(m, d, club, us, p, status, detail, playerTile, impactParts) else null,
         )
+    }
+
+    /** S4–S8 as parts for the D2 card (design.md 3.1): the bar under the scoreboard and the facts as tiles. */
+    private fun inMatch(
+        m: Match, d: com.plbox.app.model.MatchDetail?, club: String?, us: com.plbox.app.model.Club?, p: Phase,
+        status: String?, detail: String?, player: PlayerTileUi?, impact: TodayRules.Impact?,
+    ): InMatchUi {
+        val word = club?.let { m.resultFor(it) }?.let(TodayRules::resultWord)
+        val bar = when (p) {
+            // Full time has no bar: the score says the result, the table tile says the rest.
+            Phase.S7, Phase.S8 -> null
+            Phase.Abandoned -> listOfNotNull(status, "awaiting a decision").joinToString(" · ")
+            else -> detail
+        }
+        var outcomes = emptyList<Outcome>()
+        val name = us?.shortName
+        val standing = when {
+            club == null || name == null -> null
+            p.live -> {
+                val swing = if (p != Phase.S5 && TodayRules.lateAndClose(m)) TodayRules.swingParts(rows, all, m, club, baseline) else null
+                if (swing != null) {
+                    val (pos, change) = swing.first
+                    outcomes = swing.second.map { (id, q) -> Outcome(Clubs.get(id), q, pos - q) }
+                    StandingTile("As it stands", standingHeadline(name, pos, change), pos, change, null)
+                } else {
+                    TodayRules.asItStandsParts(ais, baseline, club)?.let { (pos, change) -> StandingTile("As it stands", standingHeadline(name, pos, change), pos, change, null) }
+                }
+            }
+            else -> impact?.let { StandingTile("Table", null, it.position, it.change, listOfNotNull("${it.points} pts", it.qualifier).joinToString(" · ")) }
+        }
+        val momentum = if ((p == Phase.S4 || p == Phase.S6) && !TodayRules.early(m)) momentum(m, d)?.let { caption ->
+            MomentumUi(caption.substringBefore(" · "), d?.momentum.orEmpty().takeLast(10).map { v -> if (v.value > 0) 1 else if (v.value < 0) -1 else 0 })
+        } else null
+        val stats = when (p) {
+            Phase.S5 -> htStatPairs(d)
+            Phase.S7 -> stat(d, "expectedGoals")?.let { listOf(StatPair("xG", Format.xgMatch(it.home), Format.xgMatch(it.away), share(it.home, it.away))) }.orEmpty()
+            else -> emptyList()
+        }
+        val next = if (p.result && club != null) picker.next(club)?.takeIf { it.id != m.id }?.let { n ->
+            NextUi(n.id, n.opponentOf(club).club, n.isHome(club), TodayRules.when_(n, zone))
+        } else null
+        // Lean card: the scoreboard, its bar and where it leaves you; momentum, stats, the top
+        // performer and the next match live in the Match centre.
+        return InMatchUi(bar, word.takeIf { p.result }, standing, outcomes, null, emptyList(), null, null)
+    }
+
+    /** "Man City go top", "Man City up to 3rd", "Man City down to 12th", "Still 2nd". */
+    private fun standingHeadline(name: String, pos: Int, change: Int): String = when {
+        change > 0 && pos == 1 -> "$name go top"
+        change > 0 -> "$name up to ${Format.ordinal(pos)}"
+        change < 0 -> "$name down to ${Format.ordinal(pos)}"
+        else -> "Still ${Format.ordinal(pos)}"
+    }
+
+    private fun share(home: Double, away: Double): Float = if (home + away <= 0.0) 0.5f else (home / (home + away)).toFloat()
+
+    /** S5 line 4 as three bars: xG, on target, possession (missing reads as 0). */
+    private fun htStatPairs(d: com.plbox.app.model.MatchDetail?): List<StatPair> {
+        if (d == null || d.stats.isEmpty()) return emptyList()
+        val xg = stat(d, "expectedGoals")
+        val on = stat(d, "ontargetScoringAtt")
+        val poss = stat(d, "possessionPercentage")
+        return listOfNotNull(
+            StatPair("xG", Format.xgMatch(xg?.home ?: 0.0), Format.xgMatch(xg?.away ?: 0.0), share(xg?.home ?: 0.0, xg?.away ?: 0.0)),
+            StatPair("On target", "${(on?.home ?: 0.0).toInt()}", "${(on?.away ?: 0.0).toInt()}", share(on?.home ?: 0.0, on?.away ?: 0.0)),
+            poss?.let { StatPair("Possession", "${Math.round(it.home)}%", "${Math.round(it.away)}%", share(it.home, it.away)) },
+        )
+    }
+
+    /**
+     * S1 on a followed club's card, as parts for the feature + pair layout (design.md 3.1): the same facts as the
+     * S1 lines (§3.4), structured so the card can draw crests, scores and a face instead of sentences.
+     */
+    /** A club's top scorer as a tile, with "Out" / "Doubtful 75%" when FPL flags him. */
+    private fun scorerTile(clubId: String): ScorerTile? = e?.scorers?.byClub?.get(clubId)?.takeIf { it.value > 0 }?.let { l ->
+        val f = e.fpl?.byPl?.get(l.player.id)
+        val mark = when (f?.status) {
+            "i", "s", "n" -> "Out"
+            "d" -> f.chance?.let { "Doubtful $it%" } ?: "Doubtful"
+            else -> null
+        }
+        ScorerTile(l.player.id, clubId, l.player.shirt, l.player.name.surname, l.value.toInt(), mark)
+    }
+
+    /** "Gap to the top · 4 pts · behind Arsenal", or "Lead at the top · 3 pts · over Arsenal". */
+    private fun gapTile(clubId: String): PreTile? {
+        val r = rowOf[clubId] ?: return null
+        if (seasonStart) return null
+        val leader = rows.firstOrNull { it.position == 1 } ?: return null
+        return if (r.position == 1) {
+            val second = rows.firstOrNull { it.position == 2 } ?: return null
+            PreTile.Info("Lead at the top", "${r.overall.points - second.overall.points} pts", "over ${second.club.shortName}")
+        } else PreTile.Info("Gap to the top", "${leader.overall.points - r.overall.points} pts", "behind ${leader.club.shortName}")
+    }
+
+    /**
+     * The "Next for" card's parts for every state before the first whistle (content.md §3.4, design.md 3.1):
+     * S0 form · scorer · gap + last game; S1 form · scorer · last met + last game · team news; S2 stakes · referee +
+     * line-ups · both team news · scorer · form; S3 the XI · not starting · their XI · stakes; postponed the old date
+     * and why. The no-club hero ("Top match") has both scorers and no "your club" blocks.
+     */
+    private fun preCard(m: Match, d: com.plbox.app.model.MatchDetail?, club: String?, p: Phase, matchNo: Int, eyebrow0: String?): PreMatchUi {
+        val home = m.home.club
+        val away = m.away.club
+        val us = club?.let { m.sideOf(it)?.club }
+        val them = club?.let { m.opponentOf(it).club }
+        val fpl = e?.fpl
+        val names = e?.names.orEmpty()
+        val blocks = ArrayList<PreBlock>()
+        fun pair(a: PreTile?, b: PreTile?) { if (a != null || b != null) blocks += PreBlock.Pair(a ?: b!!, if (a != null) b else null) }
+        fun form() {
+            val h = formOf(home.id)
+            val a = formOf(away.id)
+            if (h.isNotEmpty() || a.isNotEmpty()) blocks += PreBlock.Form(h, a)
+        }
+        fun scorer() {
+            if (club != null) scorerTile(club)?.let { blocks += PreBlock.Scorer(it) }
+            else {
+                val h = scorerTile(home.id)
+                val a = scorerTile(away.id)
+                if (h != null || a != null) blocks += PreBlock.Scorers(h, a)
+            }
+        }
+        fun lastGame(within72h: Boolean): PreTile? {
+            val id = club ?: return null
+            val g = picker.last(id)?.takeIf { !within72h || Duration.between(it.kickoff, now) < Duration.ofHours(72) } ?: return null
+            val r = g.resultFor(id) ?: return null
+            return PreTile.Score(MiniResult(g.home.club, g.away.club, g.home.score ?: 0, g.away.score ?: 0, "Last game", Format.shortDate(g.kickoff, zone), r))
+        }
+        fun lastMet(): PreTile? {
+            if (d?.preview == null) return null
+            val prev = d.preview.previousMeetings.filter { it.id != m.id && it.isFinished }.maxByOrNull { it.kickoff } ?: return PreTile.FirstMeeting
+            val season = all.any { it.id == prev.id }
+            val date = java.time.format.DateTimeFormatter.ofPattern(if (season) "MMM" else "MMM yyyy", java.util.Locale.UK).format(prev.kickoff.atZone(zone))
+            return PreTile.Score(MiniResult(prev.home.club, prev.away.club, prev.home.score ?: 0, prev.away.score ?: 0, if (season) "Reverse fixture" else "Last met", date))
+        }
+        fun news(theirsToo: Boolean) {
+            if (club == null || us == null || them == null || fpl == null) return
+            val ours = TodayFacts.teamNews(fpl, club, matchNo)
+            val clear = ours.out.isEmpty() && ours.suspended.isEmpty() && ours.doubtful.isEmpty()
+            blocks += PreBlock.News(us, TodayFacts.teamNewsLine(ours, ban = false, names = names), clear)
+            if (theirsToo) {
+                val theirs = TodayFacts.teamNews(fpl, them.id, matchNo)
+                val line = TodayFacts.teamNewsLine(theirs, ban = false, outAndSuspendedOnly = true, names = names)
+                blocks += PreBlock.News(them, line, theirs.out.isEmpty() && theirs.suspended.isEmpty())
+            }
+            if (p == Phase.S1) TodayFacts.banWarnings(ours, names).forEach { blocks += PreBlock.Row(null, LineKind.Ban, it) }
+        }
+        fun stakes() {
+            if (club == null || seasonStart) return
+            val round = rounds.firstOrNull { r -> r.matches.any { it.id == m.id } }?.matches ?: all.filter { it.matchweek == m.matchweek }
+            TodayRules.stakesParts(rows, all, m, club, round, now)?.let { blocks += PreBlock.Stakes(it.win, it.draw, it.defeat, it.qualifier) }
+        }
+        val days = TodayRules.daysTo(m.kickoff, now, zone)
+        val dayTime = when {
+            m.tbc -> TodayRules.when_(m, zone)
+            days <= 0L -> "Today · ${Format.time(m.kickoff, zone)}"
+            days == 1L -> "Tomorrow · ${Format.time(m.kickoff, zone)}"
+            else -> TodayRules.when_(m, zone)
+        }
+        val bigEyebrow = if (club == null) {
+            val hp = rowOf[home.id]?.position
+            val ap = rowOf[away.id]?.position
+            val known = hp != null && ap != null && !seasonStart
+            com.plbox.app.ui.components.BigGames.label(m) { id -> if (seasonStart) null else rowOf[id]?.position }
+                ?: if (known) "${Format.ordinal(hp!!)} v ${Format.ordinal(ap!!)}" else null
+        } else null
+        var eyebrow = eyebrow0 ?: bigEyebrow
+        var title = dayTime
+        var sub: String? = club?.let { TodayRules.opponent(m, it) } ?: Format.ground(m.venue)
+        var countdown: String? = null
+        var dimmed = false
+        // Lean card: the strip and the panels, then at most one fact; everything else is one tap
+        // away in the Match centre.
+        when (p) {
+            Phase.S0, Phase.S1 -> {
+                countdown = when {
+                    m.tbc -> null
+                    p == Phase.S0 -> TodayRules.inDays(m.kickoff, now, zone)
+                    days >= 2L -> "in $days days"
+                    else -> null
+                }
+                sub = null
+                form()
+            }
+            Phase.S2, Phase.S3 -> {
+                countdown = TodayRules.kickoffStatus(m, now) ?: TodayRules.countdown(m.kickoff, now)
+                val xi = c.xi[m.id]
+                val ourXi = xi != null && (if (club == null) xi.any else xi.of(m, club))
+                if (p == Phase.S3 && ourXi) {
+                    val hx = d?.homeLineup
+                    val ax = d?.awayLineup
+                    title = "Kick-off ${Format.time(m.kickoff, zone)}"
+                    sub = listOfNotNull(hx?.formation, ax?.formation).takeIf { it.size == 2 }?.joinToString(" v ") ?: sub
+                    val sides = if (club == null) listOfNotNull(hx, ax) else listOfNotNull(d?.lineupOf(club))
+                    sides.forEach { x ->
+                        val c0 = Clubs.get(x.clubId)
+                        val top = e?.scorers?.byClub?.get(x.clubId)?.player?.id
+                        val ch = TodayFacts.xiChanges(x, e?.lastXi?.get(x.clubId), fpl, headline = setOfNotNull(top))
+                        val changes = ch.count?.let { n -> if (n == 0) "Unchanged" else "$n change" + if (n == 1) "" else "s" }
+                        blocks += PreBlock.XiSummary(c0, "${c0.shortName} XI", changes)
+                    }
+                } else {
+                    sub = Format.ground(m.venue)
+                    stakes()
+                    if (blocks.isEmpty()) form()
+                }
+            }
+            Phase.Postponed -> {
+                eyebrow = "Postponed"
+                title = "Was ${TodayRules.when_(m, zone)}"
+                sub = "New date to be confirmed"
+                dimmed = true
+                e?.matchNews?.get(m.id)?.firstOrNull { TodayFacts.classify(it, m, null) == TodayFacts.Kind.Postponement }
+                    ?.let { blocks += PreBlock.Row(null, LineKind.Why, it.item.title) }
+            }
+            else -> Unit
+        }
+        return PreMatchUi(eyebrow, title, sub, countdown, dimmed, blocks)
     }
 
     /**
@@ -693,7 +1032,7 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
             val m = f.match
             val text = if (m.isFinished) TodayRules.lastShort(m, id)?.removePrefix("Last · ") ?: return@mapNotNull null
             else "${TodayRules.when_(m, zone)} · ${TodayRules.opponent(m, id)}"
-            OtherRow(club, "${club.shortName} · $text", m.id)
+            OtherRow(club, "${club.shortName} · $text", m.id, m)
         }
         val season = followed.filter { id -> c.focusByClub[id] == null && id != main }.map { id -> OtherRow(Clubs.get(id), "${Clubs.get(id).shortName} · season over", null) }
         return OtherClubsSection(list + season)
@@ -887,7 +1226,11 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
                 } else {
                     val big = bigGame(r.matches.filter(upcoming))
                     val restMs = rest(r, setOfNotNull(big?.match?.id))
-                    ComingSection(Format.matchweek(r.matchweek), big, emptyList(), label(restMs.size), groups(restMs), r.matchweek)
+                    // The next match day open as the grid (design.md 3.1), the rest of the round behind the expander.
+                    val days = groups(restMs)
+                    val later = days.drop(1)
+                    val more = later.sumOf { it.rows.size }.takeIf { it > 0 }?.let { "$it more this matchweek" }
+                    ComingSection(Format.matchweek(r.matchweek), big, days.take(1), more, later, r.matchweek)
                 }
             }
             p == Phase.S2 || p == Phase.S3 -> {
@@ -933,7 +1276,8 @@ internal class TodayBuilder(private val c: TodayCore, extras: TodayExtras?, priv
         if (seasonStart) return null
         val m = TodayBuilder.pickBig(pool, rowOf) ?: return null
         return BigGameUi(
-            m, rowOf[m.home.club.id]!!.position, rowOf[m.away.club.id]!!.position, formOf(m.home.club.id), formOf(m.away.club.id),
+            m, rowOf[m.home.club.id]!!.position, rowOf[m.away.club.id]!!.position,
+            rowOf[m.home.club.id]!!.overall.points, rowOf[m.away.club.id]!!.overall.points, formOf(m.home.club.id), formOf(m.away.club.id),
             e?.h2h?.get(m.id),
         )
     }

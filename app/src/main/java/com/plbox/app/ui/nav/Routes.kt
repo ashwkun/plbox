@@ -17,10 +17,9 @@ import kotlinx.serialization.Serializable
 @Serializable data class MatchesRoute(val mw: Int? = null)
 
 /** `table?after={mw}`: the Table tab, optionally in the time machine after matchweek [after]. */
-@Serializable data class TableRoute(val after: Int? = null)
+@Serializable data class TableRoute(val after: Int? = null, val board: String? = null)
 
 /** `stats/{board?}`: the Stats tab, optionally on [board]. */
-@Serializable data class StatsRoute(val board: String? = null)
 
 /** `news` */
 @Serializable data object NewsRoute
@@ -64,7 +63,6 @@ fun NavDestination?.tab(): Tab? = when {
     hasRoute<TodayRoute>() -> Tab.Today
     hasRoute<MatchesRoute>() -> Tab.Matches
     hasRoute<TableRoute>() -> Tab.Table
-    hasRoute<StatsRoute>() -> Tab.Stats
     hasRoute<NewsRoute>() -> Tab.News
     else -> null
 }
@@ -74,6 +72,5 @@ fun Tab.route(): Any = when (this) {
     Tab.Today -> TodayRoute
     Tab.Matches -> MatchesRoute()
     Tab.Table -> TableRoute()
-    Tab.Stats -> StatsRoute()
     Tab.News -> NewsRoute
 }

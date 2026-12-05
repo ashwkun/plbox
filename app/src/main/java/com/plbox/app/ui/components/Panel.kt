@@ -87,21 +87,33 @@ fun ClubPanel(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val surface = PlTheme.colors.surface
-    val stroke = stroke && ClubColors.needsStroke(fill, surface)
+    val dark = PlTheme.colors.isDark
+    // A near-black panel on the dark page takes the club's light kit colour (ClubColors.lift), with matching text.
+    val shown = androidx.compose.runtime.remember(palette, fill, surface, dark) { ClubColors.lift(palette, fill, surface, dark) }
+    val on = if (shown != fill) ClubColors.onPanel(palette, shown) else onFill
+    val stroke = stroke && ClubColors.needsStroke(shown, surface)
     Box(
         modifier
             .clip(shape)
-            .background(fill)
-            .then(if (stripes) Modifier.stripes(onFill) else Modifier)
-            .then(if (stroke) Modifier.border(1.dp, onFill.copy(alpha = PanelDefaults.STROKE_ALPHA), shape) else Modifier),
+            .background(shown)
+            .then(if (stripes) Modifier.stripes(on) else Modifier)
+            .then(if (stroke) Modifier.border(1.dp, on.copy(alpha = PanelDefaults.STROKE_ALPHA), shape) else Modifier),
     ) {
-        if (watermark != null) CrestWatermark(watermark, onFill, Modifier.align(Alignment.BottomEnd))
+        if (watermark != null) CrestWatermark(watermark, on, Modifier.align(Alignment.BottomEnd))
         CompositionLocalProvider(
-            LocalContentColor provides onFill,
+            LocalContentColor provides on,
             LocalBackdrop provides Backdrop.Colour,
-            LocalPanelFill provides fill,
+            LocalPanelFill provides shown,
         ) { content() }
     }
+}
+
+/** [fill] as a panel draws it on this page: lifted to the club's light kit colour when near-black on dark ([ClubColors.lift]). */
+@Composable
+fun liftedFill(palette: ClubPalette, fill: Color): Color {
+    val surface = PlTheme.colors.surface
+    val dark = PlTheme.colors.isDark
+    return androidx.compose.runtime.remember(palette, fill, surface, dark) { ClubColors.lift(palette, fill, surface, dark) }
 }
 
 /** An ink panel (score bugs, live cards, strips, toolbars): onInk content, Colour backdrop. */

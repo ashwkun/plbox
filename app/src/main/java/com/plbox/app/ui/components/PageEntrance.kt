@@ -79,10 +79,5 @@ fun rememberPageSettled(): State<Boolean> {
  * page per session, and only while the page is in view in its pager ([LocalPageActive]). A block that arrives after
  * the page's entrance window has closed (it replaces a skeleton) only fades in, with no rise or step.
  */
-@Composable
-fun Modifier.pageEntrance(order: Int): Modifier {
-    val window = LocalEntranceWindow.current
-    val late = remember { window != null && window.closesAt != Long.MAX_VALUE && android.os.SystemClock.uptimeMillis() > window.closesAt }
-    val e = rememberEntrance(if (late) 0 else order)
-    return if (late) graphicsLayer { alpha = e.alpha } else revealed(e)
-}
+@Suppress("UNUSED_PARAMETER")
+fun Modifier.pageEntrance(order: Int): Modifier = this

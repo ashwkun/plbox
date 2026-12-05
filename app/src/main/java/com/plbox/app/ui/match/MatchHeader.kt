@@ -179,7 +179,7 @@ internal fun MatchHeader(
                 // The header ends 16 dp under the ScoreBlock (or the longest scorer list).
                 Spacer(Modifier.height(16.dp))
             }
-            InfoBand(header, stroke = homeStroke || awayStroke, tv = headerTv(match, phase))
+            InfoBand(header, stroke = homeStroke || awayStroke, tv = null)
         }
         OtherMatchStrip(otherLive)
     }
@@ -232,15 +232,9 @@ private fun TopRow(match: Match, header: HeaderModel?, stroke: Boolean) {
                 )
             }
         }
-        if (mute) {
-            Row(Modifier.fillMaxSize().padding(start = 64.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                pill(Modifier)
-                Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
-                MutePill(match, stroke)
-            }
-        } else {
-            pill(Modifier.align(Alignment.Center))
-        }
+        // The matchweek pill stays centred in every state; the alert bell is an icon at the end.
+        pill(Modifier.align(Alignment.Center))
+        if (mute) MutePill(match, stroke, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp))
     }
 }
 
@@ -340,7 +334,7 @@ private fun Modifier.goalRing(a: Animatable<Float, *>): Modifier {
  */
 @Composable
 private fun SideTop(match: Match, side: Side, home: Boolean, header: HeaderModel?, fill: Color, celebrate: Int, from: String?) {
-    val on = ClubColors.onPanel(side.club.palette, fill)
+    val on = ClubColors.onPanel(side.club.palette, com.plbox.app.ui.components.liftedFill(side.club.palette, fill))
     val position = header?.positions?.let { if (home) it.first else it.second }?.takeIf { !match.started }
     val formation = header?.formations?.let { if (home) it.first else it.second }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -379,7 +373,7 @@ private const val HEADER_ORIGIN = "match-header"
 private fun SideLines(side: Side, home: Boolean, header: HeaderModel?, fill: Color) {
     val lines = header?.scorers?.let { if (home) it.first else it.second }.orEmpty()
     if (lines.isEmpty()) return
-    EventLines(lines, ClubColors.onPanel(side.club.palette, fill))
+    EventLines(lines, ClubColors.onPanel(side.club.palette, com.plbox.app.ui.components.liftedFill(side.club.palette, fill)))
 }
 
 /**
@@ -630,7 +624,7 @@ private fun LineupsChip(text: String, modifier: Modifier = Modifier) {
  * "Muted · Undo" once set. Presses squash the pill (expressive feedback) with a toggle haptic.
  */
 @Composable
-private fun MutePill(match: Match, stroke: Boolean) {
+private fun MutePill(match: Match, stroke: Boolean, modifier: Modifier = Modifier) {
     val colors = PlTheme.colors
     val settings = LocalSettings.current
     val actions = LocalAppActions.current
@@ -642,8 +636,8 @@ private fun MutePill(match: Match, stroke: Boolean) {
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.94f else 1f, PlTheme.motion.fastSpatialSpec(), label = "mutePress")
     InkPanel(
-        Modifier
-            .heightIn(min = 36.dp)
+        modifier
+            .size(40.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .then(if (stroke) Modifier.border(1.dp, colors.onInk.copy(alpha = 0.14f), RoundedCornerShape(50)) else Modifier)
             .clip(RoundedCornerShape(50))
@@ -658,31 +652,11 @@ private fun MutePill(match: Match, stroke: Boolean) {
         shape = RoundedCornerShape(50),
         fill = if (muted) colors.inkRaised else colors.ink,
     ) {
+        // Icon only: the bell rings for "your alerts are on", the struck bell for muted.
         val enter = PlTheme.motion.defaultEffectsSpec<Float>()
         val exit = PlTheme.motion.fastEffectsSpec<Float>()
-        Row(
-            Modifier.height(36.dp).animateContentSize(PlTheme.motion.fastSpatialSpec()).padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            AnimatedContent(muted, transitionSpec = { fadeIn(enter) togetherWith fadeOut(exit) }, label = "mute-icon") { m ->
-                PlIcon(if (m) PlIcons.notificationsOff else PlIcons.notifications, null, size = 18.dp, tint = if (m) colors.onInkVariant else colors.onInk)
-            }
-            AnimatedContent(
-                muted,
-                transitionSpec = { fadeIn(enter) togetherWith fadeOut(exit) using androidx.compose.animation.SizeTransform(clip = false) },
-                label = "mute-label",
-            ) { m ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (m) {
-                        Text("Muted", style = PlTheme.typography.labelLarge, color = colors.onInkVariant)
-                        Text("·", style = PlTheme.typography.labelLarge, color = colors.onInkVariant)
-                        Text("Undo", style = PlTheme.typography.labelLarge, color = colors.volt)
-                    } else {
-                        Text("Mute this match", style = PlTheme.typography.labelLarge, color = colors.onInk)
-                    }
-                }
-            }
+        AnimatedContent(muted, transitionSpec = { fadeIn(enter) togetherWith fadeOut(exit) }, label = "mute-icon", modifier = Modifier.align(Alignment.Center)) { m ->
+            PlIcon(if (m) PlIcons.notificationsOff else PlIcons.notificationsActive, null, size = 20.dp, tint = if (m) colors.onInkVariant else colors.volt)
         }
     }
 }

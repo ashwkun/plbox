@@ -419,7 +419,12 @@ private fun side(club: Club, lineup: Lineup?, extras: LineupExtras?): PitchSide 
     if (lineup != null) PitchSide(club, lineup)
     else PitchSide(club, extras?.lastXi?.get(club.id)?.lineup, placeholder = "${club.shortName} XI not out yet", ghost = true)
 
-/** Changes per side (content.md 4.4 S3): "2 changes · In: … · Out: … (bench)", "Unchanged", or not out yet. */
+/**
+ * Changes per side (content.md 4.4 S3): per club a header row — crest, "Fulham XI", and "1 change" /
+ * "Unchanged" / "Not out yet" at the end — then the changes as player chips on two aligned rows, "In" (win colour)
+ * and "Out" (loss colour, the reason after the name), instead of sentences.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ChangesCard(m: Match, home: Lineup?, away: Lineup?, changes: Map<String, MatchCentre.XiChanges>, modifier: Modifier = Modifier) {
     val colors = PlTheme.colors
@@ -429,40 +434,59 @@ private fun ChangesCard(m: Match, home: Lineup?, away: Lineup?, changes: Map<Str
     if (rows.isEmpty()) return
     DetailCard(modifier) {
         rows.forEachIndexed { i, (club, lineup) ->
-            if (i > 0) Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.Top) {
+            if (i > 0) Spacer(Modifier.height(16.dp))
+            val c = changes[club.id]
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 ClubCrest(club, 24.dp)
                 Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    val c = changes[club.id]
-                    when {
-                        lineup == null -> Text("${club.shortName} XI not out yet", style = PlTheme.typography.titleSmall, color = colors.onSurfaceVariant)
-                        c == null -> Unit
-                        c.count == 0 -> Text("${club.shortName} XI · unchanged", style = PlTheme.typography.titleSmall, color = colors.onSurface)
-                        else -> {
-                            Text(
-                                "${club.shortName} XI · ${if (c.count == 1) "1 change" else "${c.count} changes"}",
-                                style = PlTheme.typography.titleSmall,
-                                color = colors.onSurface,
-                            )
-                            Text(
-                                buildAnnotatedString {
-                                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = colors.win)) { append("In ") }
-                                    append(c.ins.joinToString(", ") { it.ref.name.surname })
-                                },
-                                style = PlTheme.typography.bodyMedium,
-                                color = colors.onSurface,
-                            )
-                            Text(
-                                buildAnnotatedString {
-                                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = colors.loss)) { append("Out ") }
-                                    append(c.outs.joinToString(", ") { (p, r) -> "${p.ref.name.surname} (${r.label})" })
-                                },
-                                style = PlTheme.typography.bodyMedium,
-                                color = colors.onSurface,
-                            )
-                        }
-                    }
+                Text("${club.shortName} XI", style = PlTheme.typography.titleSmall, color = colors.onSurface, modifier = Modifier.weight(1f))
+                val tag = when {
+                    lineup == null -> "Not out yet"
+                    c == null -> null
+                    c.count == 0 -> "Unchanged"
+                    c.count == 1 -> "1 change"
+                    else -> "${c.count} changes"
+                }
+                tag?.let {
+                    Text(
+                        it, style = PlTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.well).padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            if (lineup != null && c != null && c.count > 0) {
+                Spacer(Modifier.height(12.dp))
+                ChangeRow("In", colors.win, club, c.ins.map { it to null })
+                if (c.outs.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    ChangeRow("Out", colors.loss, club, c.outs.map { (p, r) -> p to r.label })
+                }
+            }
+        }
+    }
+}
+
+/** One labelled row of player chips: the label in its colour on a 36 dp column, the chips wrapping beside it. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ChangeRow(label: String, tint: androidx.compose.ui.graphics.Color, club: com.plbox.app.model.Club, players: List<Pair<com.plbox.app.model.LineupPlayer, String?>>) {
+    val colors = PlTheme.colors
+    Row(verticalAlignment = Alignment.Top) {
+        Text(label, style = PlTheme.typography.labelLarge, color = tint, modifier = Modifier.width(36.dp).padding(top = 6.dp))
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            players.forEach { (p, why) ->
+                Row(
+                    Modifier.clip(RoundedCornerShape(50)).background(tint.copy(alpha = 0.16f)).padding(start = 3.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    com.plbox.app.ui.components.PlayerAvatar(p.ref.id, 24.dp, club.palette, shirt = p.ref.shirt, clickable = false, contentDescription = null, clubId = club.id)
+                    Spacer(Modifier.width(6.dp))
+                    Text(p.ref.name.surname, style = PlTheme.typography.labelLarge, color = colors.onSurface, maxLines = 1)
+                    why?.let { Text(" · $it", style = PlTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1) }
                 }
             }
         }

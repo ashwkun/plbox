@@ -187,8 +187,7 @@ internal fun PlayerNewsRow(
             if (detail.isNotEmpty()) {
                 Text(detail, style = PlTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2)
             }
-            // Its own caption line, so "updated 132 d ago" never splits across the detail's wrap.
-            updated?.let { Text(it, style = PlTheme.typography.labelSmall, color = colors.caption, maxLines = 1) }
+            // No "updated n d ago" line: the status pill and the detail say what matters.
         }
         Spacer(Modifier.width(8.dp))
         StatusPill(MatchCentre.statusText(row), statusColor(row.status), outline = row.status == MatchCentre.NewsStatus.BanRisk)

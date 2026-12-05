@@ -16,9 +16,11 @@ import java.time.Instant
 
 /** Notification channel ids (content.md 6.1). Ids are kept from 0.1; [NEWS] is new. */
 object Channels {
-    const val GOALS = "goals"
-    const val EVENTS = "events"
-    const val PREMATCH = "prematch"
+    // _v2: Android fixes a channel's sound at creation, so the channels that sound were re-created
+    // with ninety's own alert sound (res/raw/ninety_alert); the old ids are deleted at start-up.
+    const val GOALS = "goals_v2"
+    const val EVENTS = "events_v2"
+    const val PREMATCH = "prematch_v2"
     const val NEWS = "news"
     const val LIVE = "live"
 }

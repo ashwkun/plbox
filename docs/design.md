@@ -1,6 +1,6 @@
 # plbox design spec: "Matchday broadcast"
 
-Final, implementable spec for the plbox redesign. It merges three proposals (broadcast, expressive, datafan), resolves their conflicts and is checked against `docs/api.md`, the single source of truth for data. Target: Kotlin, Jetpack Compose, `androidx.compose.material3:material3:1.5.0` (`MaterialExpressiveTheme`, `MotionScheme.expressive()`), Coil 3 with the SVG decoder, Google Sans Flex. One owner, one phone: portrait, about 412 dp wide, Android 16/17. Light and dark themes are both first-class.
+Implementable design spec for plbox, checked against `docs/api.md`, the single source of truth for data. Target: Kotlin, Jetpack Compose, `androidx.compose.material3:material3:1.5.0` (`MaterialExpressiveTheme`, `MotionScheme.expressive()`), Coil 3 with the SVG decoder, Google Sans Flex. One phone form factor: portrait, about 412 dp wide, Android 16/17. Light and dark themes are both first-class.
 
 **The idea in one line.** Every screen reads like a match-day TV graphic, built from four materials:
 - **Club-colour panels** carry identity, with real players cut out and standing on them.
@@ -55,7 +55,7 @@ Every on-screen element names one of these aliases. Paths are relative to the SD
 | BADGE_PNG(t) | `https://resources.premierleague.com/premierleague/badges/100/t{t}.png` | crest bitmaps for notifications | Coil disk |
 | FLAG(iso) | `…/premierleague25/flags/{iso lower case}.svg`, fallback `globe.svg` | flags (`gb-eng` style codes work) | Coil disk |
 
-ESPN is no longer used anywhere. Remove every mention of it.
+No other data provider is used.
 
 ### 0.2 Shared plumbing (affects every screen)
 
@@ -77,12 +77,12 @@ ESPN is no longer used anywhere. Remove every mention of it.
    - full = SQUAD `name.display`, else "first last";
    - short = last name (mononyms stay whole);
    - initialled = "B. Saka" (used only where a slot is narrow; mononyms stay whole).
-3. **Club identity.** The curated `ClubPalette` table and app short names are **keyed by TEAMS `abbr`** and resolved to PL team ids at runtime. The table is in `data/Clubs.kt`, today keyed by ESPN ids.
+3. **Club identity.** The curated `ClubPalette` table and app short names are **keyed by TEAMS `abbr`** and resolved to PL team ids at runtime. The table is in `data/Clubs.kt`.
    - Expected abbr: ARS, AVL, BOU, BRE, BHA, CHE, COV, CRY, EVE, FUL, HUL, IPS, LEE, LIV, MCI, MUN, NEW, NFO, TOT, SUN. Verify them against TEAMS on first run.
    - An unknown abbr gets a fallback palette (field = #1C1A23, onField = white).
    - Short names (max 11 characters): Arsenal, Aston Villa, Bournemouth, Brentford, Brighton, Chelsea, Coventry, Palace, Everton, Fulham, Hull City, Ipswich, Leeds, Liverpool, Man City, Man Utd, Newcastle, Forest, Spurs, Sunderland.
    - The full TEAMS `name` appears only in the Club header and the Match info line.
-4. **Foreground live polling.** MATCH and EVENTS every 20 s. MSTATS and MOMENTUM every 60 s. COMMENTARY every 30 s while its section is visible. `LiveMatchService` keeps its existing background cadence. Otherwise data refreshes on pull-to-refresh and on resume when older than its cache TTL.
+4. **Foreground live polling.** MATCH and EVENTS every 20 s. MSTATS and MOMENTUM every 60 s. COMMENTARY every 30 s while its section is visible. `LiveMatchService` keeps its own background cadence. Otherwise data refreshes on pull-to-refresh and on resume when older than its cache TTL.
 5. **Offline.** Keep the last good payload per request. When a refresh fails, show the cached data under a StaleBanner reading "Offline · showing 14:02".
 
 ### 0.3 Derived values (computed, never typed in)
@@ -108,27 +108,6 @@ League constants live in one `LeagueRules` object: 38 matchweeks; Champions Leag
 ### 0.4 Deliberately absent (no endpoint in api.md)
 
 TV channel and broadcasters, player ratings, player of the match, manager names and photos (only Manager of the Month names appear), injuries and suspensions, predicted line-ups, odds, video playback and durations, article bodies, shot maps and per-shot xG, a league-wide player xG board, VAR flags, card or substitution reasons, fourth official, commentary event types, per-90 and percentile boards. Appendix A lists the payload fields that would unlock some of these if they are added to `docs/api.md`.
-
-### 0.5 Decisions taken over the proposals
-
-| # | Area | Decision | Why |
-|---|---|---|---|
-| D1 | System | The base is **broadcast**'s token, shape and alias system | The most concrete and data-disciplined of the three |
-| D2 | Cut-out sizes | **datafan**'s measurement wins: the "110x140" cut-out is really **220×280 px** RGBA (checked on a downloaded file). Max render is 96×122 dp | broadcast's 88 dp cap assumed 110 px |
-| D3 | Match header | **datafan**'s fixed three-column header (128 \| 124 \| 128 dp) with scorers inside the panels | broadcast's bug straddling the panel edge left a 60 dp dead band; expressive's capsule-below-names was 390 dp tall |
-| D4 | Key moments | **Single column** (datafan, expressive) | broadcast's mirrored spine truncates names at 412 dp |
-| D5 | Detail sections | **HorizontalFloatingToolbar** (expressive, datafan) instead of tabs | Thumb reach on a phone, and the bottom anchor detail screens lose with the nav bar |
-| D6 | Results | **HorizontalUncontainedCarousel** | Multi-browse crops data tiles (the current "BOU 0 0 BHA" stub). Multi-browse is used only for photos |
-| D7 | News | **Story sheet** (title, photo, summary, reference chips), opening `hotlinkUrl` only when non-blank | api.md lists no `body` (datafan's reader is dropped), and live `hotlinkUrl` is empty on articles (broadcast's tap-through would be dead). Appendix A has the upgrade path |
-| D8 | Leader rows | Secondary stat is apps, minutes or minutes per goal, **not xG** | `expectedGoals` is null in PLAYER_LB payloads; xG comes only from PSTATS |
-| D9 | Movement arrows | Use MW_STANDINGS(N−1) | `startingPosition` semantics are undocumented |
-| D10 | Europa zone | Removed (broadcast) | See 0.3 |
-| D11 | Crests on dark | Crests on dark neutral surfaces sit on a light Circle plate (expressive, datafan) | Spurs, Newcastle and Fulham crests vanish on #131118 |
-| D12 | Form | Letter pills everywhere | datafan's shape-coded dots are dropped: letters are already colour-blind safe and need no legend |
-| D13 | Match rows | broadcast's centred score-bug row | It fills the dead middle of today's rows |
-| D14 | Removed for lack of data | Search across 544 players, PlayerIndex paging, percentiles, shot map, manager names, commentary glyphs (datafan) | Not in api.md. Search is kept, built on SQUAD × 20 |
-| D15 | Card radius | 28 dp, today's value | broadcast's 24 dp would change a look the owner likes |
-| D16 | Wavy motion | `LinearWavyProgressIndicator` appears only for "live now". Its amplitude follows momentum only in the Match centre bug, where MOMENTUM is already polled | Avoids decoration and extra polling |
 
 ---
 
@@ -176,7 +155,9 @@ Contrast figures are WCAG ratios, computed. Map the M3 roles in a `lightColorSch
 
 ### 1.2 Club colour system
 
-`ClubPalette(primary, onPrimary, ring, striped, field, onField, clash: Long? = null)`. `clash` is new: an optional hand-tuned away-panel colour.
+**Lift on dark.** On the dark theme a panel fill that is near-black and colourless (contrast under 1.3:1 against the page, C*ab under 12) — Fulham's and Newcastle's black, a black clash fill — is drawn in the club's light kit colour instead (its primary when that is white, else its onPrimary; white is drawn as the soft off-white #E6E3EC), with dark text from `onPanel`. Coloured darks such as Spurs navy keep their colour; the light theme is unchanged. `ClubColors.lift`, applied by `ClubPanel` and `liftedFill` (club and player headers, compact bars, squad tiles); the header's back button and Follow toggle turn ink on a lifted header.
+
+`ClubPalette(primary, onPrimary, ring, striped, field, onField, clash: Long? = null)`. `clash` is an optional hand-tuned away-panel colour.
 
 **Panels**
 - Fill is `field`; text and icons are `onField`. Field equals primary except for white-kit clubs: Spurs #132257, Leeds #1D428A, Fulham #151515.
@@ -213,7 +194,7 @@ Rules:
 
 | Token | Size / line | Weight | Tracking | Use |
 |---|---|---|---|---|
-| displaySmall | 36/40 | Medium | −0.02em | Not used (root titles moved to headlineMedium, 2.2) |
+| displaySmall | 36/40 | Medium | −0.02em | Not used (root titles use headlineMedium, 2.2) |
 | headlineLarge | 32/38 | SemiBold | −0.02em | Player surname (Player header) |
 | headlineMedium | 28/34 | SemiBold | −0.015em | Club name (Club header), expanded root titles |
 | headlineSmall | 24/30 | SemiBold | −0.01em | News hero title, story sheet title |
@@ -228,7 +209,7 @@ Rules:
 | labelSmall | 12/16 | Medium | +0.01em | Captions, chart axis words |
 | pitchName | 11/13 | SemiBold | 0 | Pitch tokens only |
 
-**Score scale.** Uses `ScoreFamily` (condensed SemiBold), `fontFeatureSettings = "tnum"`, line height equal to size, `LineHeightStyle.Trim.Both`, tracking −0.02em (0 at 20 sp and below). It extends the existing `score(size)` helper.
+**Score scale.** Uses `ScoreFamily` (condensed SemiBold), `fontFeatureSettings = "tnum"`, line height equal to size, `LineHeightStyle.Trim.Both`, tracking −0.02em (0 at 20 sp and below). It extends the `score(size)` helper.
 
 | Token | Size | Use |
 |---|---|---|
@@ -282,8 +263,8 @@ All shapes are `MaterialShapes.X.toShape()`. Morphs use `androidx.graphics.shape
 **Spacing**
 - 4 dp grid. Screen margin 16, so content is 380 dp.
 - Card padding 16; hero and header padding 20.
-- SectionHeader is 48 dp tall, with 32 dp above it and 12 dp below.
-- Gaps: 12 dp between cards, 8 dp between carousel items, 2 dp between grouped rows.
+- SectionHeader is 40 dp tall, with 20 dp above it and 8 dp below; cards in a section are 8 dp apart. It is the title only, with no line under it; a header that leads somewhere is itself the link, with a chevron right after the title ("Table ›", "News ›"); the title names the destination, so there is never a second action label.
+- Gaps: 8 dp between cards and between carousel items, 2 dp between grouped rows.
 - Lists end with the navigation inset plus 24 dp.
 - No fixed card heights except carousel items, which all take the tallest item's height. No card may contain more than 24 dp of contiguous unused space.
 
@@ -345,8 +326,8 @@ All shapes are `MaterialShapes.X.toShape()`. Morphs use `androidx.graphics.shape
 | Bell / Follow | Circle ↔ Cookie4Sided morph, icon swap, `ToggleOn`/`ToggleOff` haptic | fastSpatial |
 | ButtonGroup, ToggleButton, SplitButton | Built-in press-width and shape morphs | built in |
 | Matchweek token | Selected token widens 44 → 56 dp and morphs corners | fastSpatial |
-| Root tab switch | Fade-through, scroll positions restored | defaultEffects |
-| Push to detail | Shared elements in `SharedTransitionLayout`: crest(s) and score from row or card to the match header, crest to the club header, cut-out or avatar to the player header, news photo to the story sheet. The rest fades. Predictive back scrubs it | defaultSpatial |
+| Root tab switch | Cross-fade: out 90 ms, in 150 ms, no delay and no scale; scroll positions restored. The floating nav never moves | tween |
+| Push to detail | The new page slides in from 1/8 of the width (300 ms, emphasized decelerate) as it fades in (180 ms); the covered page fades under the 32 % scrim. Pop and predictive back: the page shrinks to 90 % as a rounded card (250 ms, emphasized accelerate) and fades. Shared elements (crests, score, cut-outs, news photos) fly in `SharedTransitionLayout` | tween |
 | Table reorder (time machine, Home/Away) | `Modifier.animateItem()`, points count | defaultSpatial |
 | Row expand | `animateContentSize`; bottom corners 6 → 24 dp | defaultSpatial |
 | Momentum bars | Grow from the axis, 4 ms stagger per minute, first reveal only | ≤ 500 ms |
@@ -357,6 +338,7 @@ All shapes are `MaterialShapes.X.toShape()`. Morphs use `androidx.graphics.shape
 | Pull to refresh | `PullToRefreshBox` with `PullToRefreshDefaults.LoadingIndicator` | built in |
 | Decorative rotation | Only the Burst on BigGameCard, scroll-linked at 0.12° per px, never on a timer | — |
 
+- **No first-load entrances:** content is on screen with the page's first frame. There is no staggered rise-and-fade; `Modifier.entrance` and `pageEntrance` are no-ops.
 - Nothing except loops lasts longer than 600 ms.
 - With the animator duration scale at 0: no rotation, pulse or celebration; wavy indicators draw flat; transitions become cuts.
 
@@ -385,38 +367,39 @@ All shapes are `MaterialShapes.X.toShape()`. Morphs use `androidx.graphics.shape
 
 ## 2. Navigation and information architecture
 
-### 2.1 Bottom bar
+### 2.1 Floating nav
 
-`ShortNavigationBar` with five `ShortNavigationBarItem`s; labels are always shown.
+One floating nav for the whole app: the ink `HorizontalFloatingToolbar` the detail pages already use for their sections (2.3), drawn **once by the shell over the NavHost**, 16 dp above the gesture inset. A tab switch never redraws, fades or scales it.
 
-| Item | Icon | Route | Badge |
+| Item | Icon (Material Symbols Rounded) | Route | Badge |
 |---|---|---|---|
-| Today | `today` | `today` | 6 dp live dot when a followed club is live |
-| Matches | `sports_soccer` | `matches/{mw?}` | liveContainer count ("3") while matches are live |
-| Table | `format_list_numbered` | `table?after={mw}` | — |
-| Stats | `leaderboard` | `stats/{board?}` | — |
+| Today | `home` | `today` | 6 dp live-red dot (ink ring) while a followed club is live |
+| Matches | `scoreboard` | `matches/{mw?}` | the same dot while any match is live |
+| Table | `leaderboard` | `table?after={mw}&board={board}` | — |
 | News | `newspaper` | `news` | — |
 
-- Indicator: volt pill with an onVolt filled icon. Label in onSurface SemiBold; unselected items in onSurfaceVariant. Container: navBar.
-- The bar is hidden on detail routes (it slides down with defaultSpatial).
-- Alerts is no longer a tab. It is the pushed route `alerts`.
+- Connected 48 dp ToggleButtons: the selected tab volt with its filled icon and its label (labelMedium), the others icon only in onInkVariant (long-press shows the name). Tagged `nav-<tab>`.
+- Stats is not a tab: it is the Players and Clubs views of Table (3.3). `plbox://stats/<board>` and `openStats` open Table on that board.
+- The nav slides away (with a fade) while a detail page is on top, where that page's own section toolbar takes the same place; it keeps its selection while hidden. Root lists leave 80 dp + the gesture inset at the bottom.
+- Alerts is the pushed route `alerts`.
 
 ### 2.2 Top bars
 
+**Settings.** The trailing gear (Material Symbols `settings`) on every root page opens Settings (route `alerts`): "Will alerts arrive?" (notifications, on-time start, battery: no restrictions, Autostart on Xiaomi, the live score pin — each with its Fix), your clubs, Alerts, Live score, Appearance, the test alert. A 6 dp dot on the gear while something stops alerts arriving.
+
 **Root tabs**
 - A compact top bar (`RootTopBar`) with `TopAppBarDefaults.exitUntilCollapsedScrollBehavior()`. No empty row: the title and the actions share one row.
-- Expanded, on surface: 88 dp with a subtitle (labelLarge onSurfaceVariant over the title), 72 dp without; the title in headlineMedium on the left, the actions on the right, both centred vertically.
-- Collapsing: the subtitle fades out over the first half, the title eases to titleLarge and the fill moves to navBar. Collapsed: 64 dp, title only.
-- The bar's nested-scroll connection sits between the pull to refresh and the list (`LocalRootBarScroll`, applied by `PlPullToRefresh`), so scrolling back up re-expands the bar before a pull starts. On the Scaffold, outside the pull to refresh, the refresh took the scroll first and a collapsed bar never came back.
+- One height on every root tab: 72 dp expanded, on surface, the title in headlineMedium on the left and the actions on the right. **No subtitle or eyebrow line** on any root bar.
+- Collapsing: the title eases to titleLarge and the fill moves to navBar. Collapsed: 64 dp.
+- The bar's nested-scroll connection sits between the pull to refresh and the list (`LocalRootBarScroll`, applied by `PlPullToRefresh`), so scrolling back up re-expands the bar before a pull starts. It does not sit on the Scaffold, outside the pull to refresh: there the refresh takes the scroll first and a collapsed bar never re-expands.
 - **Today** has no title and no subtitle: the bar carries the wordmark (1.3), 1.1 × the title size, so it shrinks with the bar.
 
-| Tab | Actions (right to left) |
-|---|---|
-| Today | `notifications` → Alerts (with a 6 dp live-red badge when notification permission is off); main-club crest in a 40 dp Cookie9Sided plate → Club page |
-| Matches | `notifications`; `today` "back to current matchweek" (only when the pager is off the current matchweek) |
-| Table | `notifications` |
-| Stats | `notifications`; `search` → Search |
-| News | `notifications` |
+| Tab | Title | Actions |
+|---|---|---|
+| Today | the wordmark | `search`, `notifications` |
+| Matches | "Matchweek 14" (rolls with the pager) | `notifications` |
+| Table | "Table" | `history` (Standings only), `search`, `notifications` |
+| News | "News" | `search`, `notifications` |
 
 **Detail screens with immersive headers** (Match, Club, Player). Alerts and Search use standard top bars with a back button.
 - The immersive header draws under the status bar.
@@ -485,13 +468,47 @@ A bare `CircularProgressIndicator` never appears. `ContainedLoadingIndicator` is
 
 **Purpose.** Within three seconds: when or how is my club playing, what's live, what just happened, what's next, where do we stand, what's new.
 
-**Top bar.** Title "Today". Subtitle "Thursday 3 December · Matchweek 14" (device date; CURRENT_MW.matchweek).
+**Top bar.** The ninety wordmark (1.3, 2.2), Search and the Alerts bell. No title, date or subtitle.
 
-**Section order.** Hero, then Live now, Results, Matchweek N, Table, Golden Boot, Player of the Month, News, footer. **No match appears twice on the screen:** the hero match is excluded from every later section, and the Big game match is excluded from the row list.
+**Games row** (`GamesRow`, content.md §3.1). Directly under the top bar, the first list item (8 dp above, 4 dp below, so the hero sits the usual 12 dp under it). A `LazyRow` of **mini hero cards**, 16 dp side padding, 8 dp gaps: each card is a small copy of the hero under it, so the row reads as part of the same family rather than a widget of its own.
+- **Match card**, 120 × 90 dp, Radii.tile, no shadow. A 24 dp ink strip on top: before kick-off the time in labelSmall onInk ("Sat 18:00", "15:00" today, "Sat 21 Nov" beyond six days, "Sat · TBC"); once started the score in scoreXS onInk, then the status in labelSmall onInkVariant ("FT", "Abandoned"; live: a 6 dp live dot and "67'", "HT", "Stopped 67'"). Below, the two clubs' halves (`ClubColors.panels`, so the away side takes its clash colour; no stripes), 2 dp apart, each with the crest 19 on its white Cookie9Sided plate and the code in scoreXS onField. When either half is below the panel-stroke contrast against the page (Fulham, Spurs, Newcastle on dark) the card gets a 1 dp outlineVariant edge. Called off: 60 %. Press scale and ripple; tap → Match centre.
+- **Notice card**, same height, width to fit (min 120): the eyebrow in the ink strip (labelSmall onInk), the message on card below it in titleSmall onSurface. Not tappable.
+- **Matchweek card** at the end, on card: "Matchweek 14" labelLarge onSurfaceVariant and an 18 dp chevron; tap → Matches on that matchweek.
+- Opens with the anchor (content.md §3.1) as the first card, flush with the 16 dp margin; the scroll position is kept per matchweek. On a 369 dp phone about 2.8 cards show.
+- The row is an index of the matchweek, so it is exempt from the no-repeat rule below: the hero's match also has its card.
+
+**Section order** (content.md §3.3). Games row, the focus card ("Next for Man City", every state, below), your other clubs, **Must watch** (this matchweek's big games, `BigGameCard`, below), **Today's matches ›** (only when matches fall on today's date: one connected block of ScoreLineRows in kick-off order, nothing already shown above), As it stands while a day is live, **News ›**, **Table ›**, footer. The games row already lists the matchweek's results, live games and fixtures, so Today has no separate Matchweek, Results or Live now section; Golden Boot and Player of the Month live in Table › Players. One heading per thing: no "Today" or "Later today" day labels on this screen.
+
+**Matchweek N, Results and Table: built from shared parts.** They add no shapes or colours of their own; every list is a connected block (`groupShape`: 24 dp outer corners, 6 dp inner, 2 dp apart):
+- **Big game** (`BigGameCard`): the pre-match card's form. An ink strip (32/32/8/8) with "Big game · 8th v 1st" in labelMedium volt over "Sun 7 Dec · 22:00" in titleMedium onInk and the bell; under it, 4 dp apart, the two clubs' panels (`ClubColors.panels`, home bottom-start and away bottom-end corners 32), each with the crest 32 on its plate, the short name in titleMedium, "8th · 19 pts" and the last five. The card carries no all-time H2H bar.
+- **Fixtures and results: one row for both** (`MirrorRow`; the colour lives in the games row). On card, each day one connected block in kick-off order. A row: the home club's short name (bodyLarge Medium, autosized to 12 sp, right-aligned) and crest 24 on the left; a 64 dp middle column with the score in scoreS (the shared score bug) or the kick-off on a well chip in scoreXS ("18:00", "TBC", "P–P"); the away crest and name on the right. Results add a second line: each side's scorers under its name (bodySmall onSurfaceVariant, wrapping, aligned with the name) and, under the score, a 28 dp well play button when highlights exist; while live the minute in live red; "Abandoned" when it applies. After FT the loser's name drops to Normal onSurfaceVariant. A followed club's row is followTint with a 3 dp edge bar in its data colour. In S1 the next match day is open and "n more this matchweek" expands the rest.
+- **Table** (`RaceRow`, A and T): one connected block, the leader as its first row. Each row: position in scoreS, crest 24, short name in titleSmall with "Leader" / "4 behind" (title race) or "13 played · GD +3" in labelMedium caption and the ▲▼ move, a live chip while that club plays, the points in scoreM. In the title race a 5 dp bar under the name shows the points from 3 below the lowest to the leader's: primary for the leader, the club's data colour for a followed club, onSurfaceVariant 55 % otherwise. A followed club's row is followTint. No P / GD / Pts column header. **No match appears twice on the screen:** the hero match is excluded from every later section, and the Big game match is excluded from the row list.
+
+**Lean card, every state.** One structure: the top block (the ink strip before kick-off, the scoreboard from kick-off), the two colour panels (before kick-off), then **one fact**. S0 and S1: the last-5 form row. S2: the stakes tile, else form. S3: one row "Man City XI · 2 changes ›" (→ Line-ups). Postponed: the reason row. Live and half-time: the scoreboard, its bar (the wave and the Now line; "Back about 02:31") and the As it stands tile. Full time (S7, S8): the scoreboard with no result bar, then one pair of equal-height tiles with their content centred — Highlights (volt play button, "Highlights", "Watch") and Table (position with its move, "26 pts · after Wed 3 Dec") — or the one that exists, full width as a row. Abandoned: the scoreboard and its bar. Folded (the strip and the live compact forms): the ScoreLineRow, 24 dp corners; tap opens the match. Not on the card: top scorer, referee, line-ups time, team news, last met, last game, gap to the top, momentum, half-time stats, top performer, xG, next match, ban and injury rows (all in the Match centre).
 
 #### 1. YourClubHero
 
 Width 380, wraps its height (about 364 dp pre-match).
+
+**Header** (`FocusHeader`). Every focus card sits under a `SectionHeader` that names whose match it is: "Next for Man City" (S0–S3, called off), "Man City live" (S4–S6), "Latest for Man City" (S7, S8), "Big game" on the no-club hero; no action (the card itself opens the match; the games row's last card opens the matchweek). 20 dp above the first card's header (24 for later cards), so the card stands clearly apart from the games row.
+
+**S1 on a followed club's card: feature + pair** (`PreMatchUi`). The strip and the facts are drawn from parts, not sentences:
+- **Strip** (ink, 32/32/8/8): the kick-off in titleMedium onInk ("Sun 6 Dec · 01:30", "Tomorrow · 01:30"), the channel under it in labelMedium onInkVariant with a 14 dp `tv` icon, and the countdown "in 2 days" as a volt pill (labelLarge onVolt, 12 × 5 padding) on the right, only from two days out. No "v Brentford (A) · Matchweek 14" line: the panels and the header say it.
+- **Panels** (crest plate, name, "6th · 21 pts").
+- **Facts card** (card, 8/8/32/32, 12 dp sides, 14 top): both clubs' last five as 18 dp pills, home left and away right, "Last 5" in labelSmall caption between them; then, 8 dp apart on well tiles (20 dp corners, 14 dp padding):
+  - the **top scorer** as one wide tile: his 48 dp face with a 13 dp club crest on a circle at its corner, "Top scorer" (labelSmall caption) over the surname (titleMedium), "Doubtful 75%" / "Out" under it when FPL flags him; the goals in scoreM with "goals" under it on the right;
+  - **last met** and **last game** side by side, equal heights, each centred: label (labelSmall caption), crest 18 · score in scoreM · crest 18, then "May 2026" or "Won · Thu 3 Dec" (the result word in win/draw/loss, SemiBold). "Reverse fixture" when it was this season; "Head to head · First Premier League meeting" when they never met. One tile alone takes the full width.
+  - the **team-news row**: club crest 16, "Team news" (titleSmall), then a win-coloured check and "No absences", or the groups under the title in bodySmall; chevron; tap → Preview, team news.
+  - Any other S1 line (a ban warning, the no-match eyebrow line) follows as a plain fact line.
+
+**Live, half-time and full time** (`InMatchUi`). The ink strip and the two tall club panels become one compact scoreboard (about 140 dp instead of about 280):
+- **Scoreboard** (32/32/8/8): the two clubs' colour halves (`ClubColors.panels`, no stripes, no stroke), each with the crest 24 on its plate, the short name in titleMedium (autosized; red-card marks beside it) and the scorers in labelSmall, home aligned left and away right; between them an 88 dp ink column with the score in scoreL (rolling) and the state chip (live minute with "+4", "HT", "FT", "Abandoned").
+- **Bar** (ink, 8 dp corners), when there is something to say: while live the progress wave, then the bar line in bodySmall onInk: the Now line ("⚡ Haaland scores · 61'"), "Back about 21:02", "Win · HT 1–0", "Win · FT yesterday" (the result word SemiBold, volt for a win).
+- **Facts** (card, 8/8/32/32, 10 dp padding, 6 dp gaps, well tiles with 16 dp corners and 12 × 14 padding):
+  - live: **as it stands** as the feature tile ("As it stands" over "Man City go top" / "up to 3rd" / "down to 12th" / "Still 2nd", the position in scoreM with a win/loss arrow); late and close, two outcome chips under it ("City goal · 1st ▲1", "Brentford goal · 3rd ▼1"); then **momentum** as ten segments in the clubs' data colours with "Man City on top".
+  - half-time: the **first-half stats** tile (xG, on target, possession: home value · label · away value over a split bar), then as it stands, then off injured as a plain row.
+  - full time: the **highlights** as a compact row (84 × 48 thumbnail with a volt play button, "Highlights", the score), the **player tile** (top performer / top rated / top scorer: face with club crest, label over name, detail on the right), **table** and **xG** as a pair, bans and off injured as rows, then **Next: Sunderland (H)** with the date, tap → that match.
+- No key-player cut-out on these cards: the scorers are on the halves and the player has his tile.
 
 **Which match.** The main club's (Alerts, 3.10) live match. Otherwise its last match, if full time was under 18 h ago. Otherwise NEXT(main). Kickoff comes from SeasonIndex.
 - If two or more followed clubs have matches in that window, the hero becomes a `HorizontalPager` with 6 dp page dots under it, main club first.
@@ -646,6 +663,10 @@ Shown while today is no later than the last day of the month after the latest AW
 
 ### 3.2 Matches
 
+**One selector row.** There is no All / My clubs / Live row: "My clubs" is a star `IconButton` in the top bar (Material Symbols `star`, filled and primary when on; disabled with no followed club), and Live needs no filter. The selected matchweek token carries its dates under the number in 9 sp ("5–7 Dec"; "5 Dec" for one day; the first day when a matchweek spans two months), so the page has no subtitle. **Big games lead their day**: each day group opens with its big games as `BigGameCard`s (the BigGames rule, positions from the league table), then the rest as ScoreLineRows.
+
+**Live markers.** One live signal per match on this page: the row's minute in volt in its ink column. No dot on the matchweek tokens, the "Live n" filter chip or the day header ("Today", not "Today · 1 live"); the floating nav's live dot shows only on a tab you are not on.
+
 **Purpose.** Browse any matchweek fast.
 
 **Top bar**
@@ -689,9 +710,9 @@ Shown while today is no later than the last day of the month after the latest AW
 
 ### 3.3 Table
 
-**Top bar.** Title "Table". Subtitle "After matchweek 13" (STANDINGS.matchweek), or "After matchweek 9 · time machine" while stepping back.
+**Top bar.** Title "Table", no subtitle. Pinned under it, a full-width connected ButtonGroup **Standings | Players | Clubs** (Stats is part of this page; Players and Clubs are 3.4 without their own top bar). The time machine is the `history` action; open, an ink card above the rows reads "‹  After matchweek 9  ›  ×" (no second floating bar). There is no floating mini row for the main club.
 
-**Controls.** A connected ButtonGroup "Overall" | "Home" | "Away".
+**Controls.** None: there is no Overall · Home · Away · Before today chip strip; Standings is the overall table (as it stands inside a day window), straight under the column header.
 - These switch between STANDINGS `overall`, `home` and `away`, each sorted by its own `position`.
 - Rows reorder with `animateItem`.
 
@@ -750,9 +771,7 @@ Shown while today is no later than the last day of the month after the latest AW
 
 ### 3.4 Stats
 
-**Top bar.** Title "Stats". Subtitle "2026/27 · after matchweek 13" (STANDINGS.matchweek). Actions: `search`, `notifications`.
-
-**Controls.** A connected ButtonGroup "Players" | "Clubs" (40 dp). Below it, a horizontally scrolling row of single-select FilterChips (32 dp).
+**Where.** The Players and Clubs views of Table (3.3). Under the page's switch, a horizontally scrolling row of single-select FilterChips (32 dp). Players: the board (podium, rows), then Player of the Month.
 
 #### Players
 
@@ -840,6 +859,8 @@ Data: CLUB_LB, one call, sorted on the client.
 **Sections** (HorizontalFloatingToolbar): Overview `dashboard`, Matches `sports_soccer`, Squad `groups`, News `newspaper`.
 
 #### Overview, top to bottom
+
+The first card in every state with a match (next, match day, line-ups out, live, result, postponed, abandoned) is the app's one match card (`ClubMatchCard`, the BigGameCard skeleton: "Matchweek 14" over the day or the state, the clubs' colour halves with "2nd · 26 pts", the time or the score in the ink column, the bell), with the highlights tile under it after full time; "Season over" keeps its card. After a result, "Next" heads the next match as the same card. The table block's header is "Table ›".
 
 1. **Next match** card (NEXT; kickoff from SeasonIndex)
    - Eyebrow "Next match · Matchweek 15" labelMedium.
@@ -952,7 +973,7 @@ CONTENT text and video with `references=SDP_FOOTBALL_TEAM:{t}`, pageSize 20: New
 
 ### 3.8 Match centre (`match/{id}`)
 
-**Theme.** Follows the system theme. The page surface is tinted 4% (light) or 7% (dark) toward the home field, using the existing `seededDarkScheme` approach extended to light.
+**Theme.** Follows the system theme. The page surface is tinted 4% (light) or 7% (dark) toward the home field, using the `seededDarkScheme` approach extended to light.
 
 #### Header (MatchHeader)
 
@@ -1113,6 +1134,8 @@ Data: LINEUPS, plus MOMENTUM `lineUp[]` for formation places.
 
 #### Preview (pre-match)
 
+Order and blocks follow content.md §4.3 (team news, key players, form, table and stakes, head to head with the meetings as ScoreLineRows, season, officials, news). Header: the alert control is an icon bell (content.md §4.1). Line-ups changes are In / Out player chips (§4.4); Commentary opens on Key (§4.8); Match info only in the Info tab (§4.10).
+
 1. **H2HBar card** (H2H, 380 × 112, three connected segments):
    - home wins scoreXL on the home field;
    - draws on chip;
@@ -1139,9 +1162,11 @@ Data: LINEUPS, plus MOMENTUM `lineUp[]` for formation places.
 
 ### 3.9 News
 
-**Top bar.** Title "News". Subtitle "Premier League".
+**Top bar.** Title "News", no subtitle.
 
-**Filters:** FilterChips "Latest" | one chip per followed club (crest 20 + short name; `references=SDP_FOOTBALL_TEAM:{t}`) | "Video" (type `video`).
+**Filters:** FilterChips "All" | one chip per followed club (crest 20 + short name; `references=SDP_FOOTBALL_TEAM:{t}`) | "Videos" (type `video`).
+
+**Your clubs first.** Under "All", one connected block per followed club, main club first, three clubs at most: the club's colour band (56 dp, crest on its plate, short name in titleMedium, "All ›" → that club's chip), its lead story (the newest with a photo: 16:9 photo, title in titleLarge, "4h ago"), then two NewsRows. Then SectionHeader "Premier League" and the league feed below, without the stories already shown.
 
 **List** (CONTENT, pageSize 30; "Load more" at the end raises pageSize by 20 and refetches; footer caption "Showing the latest {pageSize}")
 
@@ -1249,7 +1274,8 @@ Sizes are dp. "Data colour" and "clash rule" are defined in 1.2.
 | LiveCard | Ink 264 × 140: LiveChip, two crest-plate + name + scoreM rows, latest event, volt wavy |
 | ResultCard | 280 × 204 on the winner's field (ink for a draw): FT/HT row, two score rows (loser at 70%), scorers, xG + sparkline footer |
 | BigGameCard | Volt card: Burst, three-column face-off with names under crests, form + H2H well, bell |
-| ScoreLineRow | 64 dp; inner 356 = name 102 \| 8 \| crest 24 \| 8 \| bug 72 \| 8 \| crest 24 \| 8 \| name 102. Names titleSmall (autoSize 15 → 13; home right-aligned, away left-aligned; winner SemiBold, loser at 70% after FT). A red-card glyph (8 × 11) under the name when redCards > 0. A 12 dp bell glyph under the bug when belled (pre-match). Followed club: followTint + 3 dp data-colour bar on that side's outer edge. Long-press menu |
+| BigGameCard | Must watch, on Today and Matches. **Rule** (`BigGames`): both clubs among Arsenal, Chelsea, Liverpool, Man City, Man Utd, Spurs; or a derby (North London, Merseyside, Manchester, Tyne–Wear, M23); or both in the top four. **One compact size in every state:** 132 dp tall, 300 dp wide side by side (a `LazyRow`, 8 dp apart), full width when alone. A 44 dp ink strip: the label in labelLarge volt — why it is a must-watch, never the section's own name: the derby ("North London derby · 8th v 1st"), "Top-four clash · 2nd v 3rd", or "Big six clash · 9th v 3rd"; "Matchweek 14" on the club page and the 40 dp bell before full time; 3 dp under it the two colour halves around a 76 dp ink column. Each half stacks the crest 24 on its plate over the name (titleSmall Bold, autosized) and "8th · 19 pts", on its outer side. The column holds the kick-off time (scoreS) over the day ("Today", "Tomorrow", "Sun 7 Dec"), or the score (scoreM) over the minute in volt, "HT", "FT", "Abandoned"; "P–P" over "Postponed". 24 dp outer corners, 6 dp inner. No emoji anywhere: Material Symbols only. |
+| ScoreLineRow | The one match row: the games-row card stretched to 64 dp, used by Matches, club fixtures, meetings, alerts and a player's games. Each club on its own colour half (`ClubColors.panels`, away side takes its clash colour, 2 dp apart), crest 22 on its white plate at the inner edge beside the short name (titleSmall SemiBold, autosized; home right-aligned, away left-aligned); an 80 dp ink column between them with the time (scoreXS) or the score (scoreS) over one labelSmall label: the live minute in volt with a live dot, "HT", "FT" (a volt play glyph when highlights exist), "Abandoned", a tag ("MW 29", "XI") or a short sub-line ("in 2 h", "Delayed"). After FT the loser's name drops to Normal at 70 %. Postponed: "P–P", row at 60 %. A 1 dp outlineVariant edge when a half is close to the page. No TV line, no trailing bell (the long-press menu keeps "Alert me for this match"). |
 | MatchweekScrubber | Sticky `LazyRow` of 38 tokens (44 × 48) with past / current / selected / future / live states, synced to a pager |
 | FormPills | 5 rounded-square pills (14 / 16 / 18 / 20) in win / draw / loss, letter in score2XS on-colour, oldest → newest left to right, newest with a 1.5 dp ring |
 | FormTile / FormStrip | 68 × 88 tile: 4 dp W/D/L top bar, opponent crest 28, score scoreS, H/A; the strip holds 5 tiles with 10 dp gaps |
@@ -1281,7 +1307,7 @@ Sizes are dp. "Data colour" and "clash rule" are defined in 1.2.
 |---|---|
 | NewsHero / NewsRow / NewsCard / VideoTile | 380 × 238 scrimmed 16:10 hero; 108 dp row with a 112 × 84 thumbnail; 16:9 card; 280 × 158 carousel tile with a play medallion |
 | StorySheet | `ModalBottomSheet`: photo, title, date, summary, "In this story" chips, link button only when `hotlinkUrl` is set, share |
-| SectionHeader | 48 dp: titleLarge + optional bodySmall subtitle or caption + trailing TextButton (primary, chevron) |
+| SectionHeader | 40 dp: titleLarge, title only; when it leads somewhere, a chevron follows the title and the whole header is the link |
 | SectionToolbar | `HorizontalFloatingToolbar` (ink, vibrant) with connected ToggleButtons and an optional FAB slot |
 | ImmersiveHeader / FloatingBackButton / CompactBar | Edge-to-edge header with a 40 dp status scrim; 40 dp back circle; 64 dp pinned bar after 70% scroll |
 | Skeleton / ErrorCard / EmptyState / StaleBanner | Final-size well blocks with an alpha pulse; 56 dp inline error with Retry; Cookie12Sided 96 + icon + one sentence + action; "Offline · showing 14:02" Pill under the top bar |
@@ -1291,11 +1317,21 @@ Sizes are dp. "Data colour" and "clash rule" are defined in 1.2.
 
 ## 5. Notifications and Live Update
 
-`MatchNotifier`, `LiveMatchService`, `ScheduleWorker` and `AlarmReceiver` stay; this section only restyles their content. Keep the existing channel ids, adding a channel only where one is missing.
+**Icons, defaults, the live bar.**
+- Small icons say what happened (no cog-like ball at 18 dp): the goal frame with a ball in the net for a goal or one ruled out, a red card, the whistle at kick-off, a timer at half-time, the chequered flag at full time, the line-up, play for highlights, a crossed calendar when called off, a calendar for a moved fixture, news, a trophy; the Live Update and the app's own notifications use the scoreboard and the "90′" mark (`ic_notification`, drawn from the launcher icon).
+- On by default: line-ups, kick-off, goals (and ruled out), red cards, half-time and full time, fixture changes. Off by default: penalties, team news, highlights, awards.
+- The Live Update's bar tells the match (Android draws it from a description: coloured stretches and square markers only, so no balls or circles): a neutral grey line that is no club's colour; every goal a small block cut out by a break on each side, in the scoring club's colour (the crests at the ends say whose is whose); red cards red square markers, and the side that is down a man carries a small red card on its crest at the end of the bar (two for two), since a red marker can't carry a team (team colours include red); no tracker icon, the filled part is the time played. Red cards in the text name the club: "Liverpool's Barcola sent off 60'". The text line names every event: "90' · Barcola sent off 60' · Emegha 82' · Estêvão 87'" (the latest three).
+- Sound: ninety's own alert (`res/raw/ninety_alert.wav`), one soft low tap (E5, a mallet pluck with a 6 ms attack and a 70 ms decay; 0.3 s; −14 dBFS), quiet enough for twenty alerts a match, on the Goals, Match status and Line-ups channels (ids `goals_v2`, `events_v2`, `prematch_v2`: Android fixes a channel's sound at creation, so the old ids are deleted at start-up). Live score and News stay silent.
+- Goal alerts carry the ball as their small icon, on a circle in the scoring club's colour.
+- Full time: the collapsed line is the summary (your club's result and table move, or a belled match's scorers); the expanded text never repeats it for a belled match — one scorers line per club, then "Red card: Barcola (Liverpool) 60'".
+
+**One notification per match.** Every in-match fact — line-ups, kick-off, goals, red cards, half-time, full time, highlights, called off — posts to the match's one notification (tag `match:<id>`): the newest fact replaces the last and alerts again; a silent update of an older fact (a scorer named later) never overwrites a newer one. No group summaries, and no buttons on these alerts (a tap opens the right section); Mute and Unpin stay on the pinned Live Update. During a match the shade holds the Live Update and that one notification.
+
+`MatchNotifier`, `LiveMatchService`, `ScheduleWorker` and `AlarmReceiver` post these notifications; this section defines their content. Channel ids stay stable; a channel is added only where one is missing.
 
 ### 5.1 Common rules
 
-- **Small icon:** the existing monochrome ball.
+- **Small icon:** the monochrome ball.
 - **`setColor`:** the relevant club's data colour (light-theme rule) for club events, otherwise #5A2BD6. Never volt.
 - **Large icon:** a 256 px bitmap drawn offscreen: the scorer's (or carded player's) head crop on a field-colour circle with a 6 px `ring` edge (IMG_CUTOUT). Fallback: BADGE_PNG.
 - **Grouping:** one group per match (`match:{id}`), with an InboxStyle summary once it holds two or more notifications.
@@ -1354,7 +1390,7 @@ A promoted ongoing notification: `setRequestPromotedOngoing(true)`, ongoing, con
 
 ---
 
-## 6. Quality bar (review checklist for screenshots, light and dark)
+## 6. Quality bar (checklist for screenshots, light and dark)
 
 1. No club name is truncated or ellipsized at 412 dp and font scale 1.0, in either theme. Test Bournemouth, Aston Villa, Sunderland and Newcastle in the hero, Big game, ResultCard, ScoreLineRow, TableRow, ClubTile, match header and podium.
 2. No player name is ellipsized. Pitch names may wrap to 2 lines or shrink to 10 sp; plates may shrink to 11 sp.
@@ -1374,7 +1410,7 @@ A promoted ongoing notification: `setRequestPromotedOngoing(true)`, ongoing, con
 16. Each MaterialShape appears only with its meaning from 1.4.
 17. Radii come only from {2, 5, 6, 12, 16, 20, 24, 28, 32, full} and are concentric within ±2 dp.
 18. No card uses more than three text sizes or two weights, digits excluded.
-19. Screen margins are 16 dp, and sections have 32 dp above and 12 dp below, all ±2 dp. Every SectionHeader looks identical.
+19. Screen margins are 16 dp, and sections have 20 dp above a 40 dp header and 8 dp below, cards 8 dp apart, all ±2 dp. Every SectionHeader looks identical.
 20. Touch targets are at least 48 dp and interactive list rows at least 52 dp. Every crest, face and name navigates to its page.
 21. Every match token shows exactly one state: time, live minute, HT, FT or P–P. Matchweek labels equal the API `matchWeek`.
 22. A followed club is identifiable in any list within a second: followTint plus edge bar, field row, or volt marker.
@@ -1389,41 +1425,9 @@ A promoted ongoing notification: `setRequestPromotedOngoing(true)`, ongoing, con
 
 ---
 
-## 7. Build order
-
-1. **Tokens.**
-   - `PlColors` additions (caption, followTint, onLive, zone and card colours), the M3 scheme mappings, typography, the score scale, Shapes, `MotionScheme.expressive()`.
-   - `ClubPalette` re-keyed by abbr, with `clash`, the data-colour function, stripes, the dark stroke, and `LeagueRules`.
-2. **Data plumbing.**
-   - The cache layer with TTLs and stale fallback; SeasonIndex; MW_STANDINGS cache; CLUB_LB, PLAYER_LB, AWARDS and CONTENT clients; London-to-device kickoff conversion; the player-name resolution cache.
-   - Unit tests for:
-     - the clash rule;
-     - data colour;
-     - commentary minute derivation;
-     - table movement;
-     - the Big game picker;
-     - xG per game;
-     - excluding the current match from previous meetings;
-     - second-yellow detection.
-3. **Imagery components.** ClubCrest and plates, PlayerCutout, PlayerAvatar head crop, Flag, ClubPanel, PlayerCutoutPanel, LowerThirdPlate, plus Skeleton, ErrorCard, EmptyState and StaleBanner.
-4. **Shared match components.** The ScoreBug family, LiveChip, StatusChip, FormPills, ScoreLineRow, SectionHeader, StatRow and StatBar, BellToggle.
-5. **Navigation shell.**
-   - The five-tab `ShortNavigationBar` and routes; per-tab back stacks; Alerts as a route.
-   - Detail chrome: ImmersiveHeader, FloatingBackButton, CompactBar, SectionToolbar.
-   - Shared-element scaffolding; deep links.
-6. **Match centre.** This fixes the score-over-names, "Goal" scorer and overlapping-timeline defects.
-7. **Today.** Hero states, Live now, Results, Big game, table snapshot, Podium, AwardCard, news.
-8. **Matches** (fixes "Round X of Y") **and Table** (time machine, Points race).
-9. **Stats, Search, Club page, Player page.**
-10. **News** and the Story sheet.
-11. **Alerts and settings,** then the notification and Live Update restyle.
-12. **QA pass.** Screenshot every screen × state (pre-match, live, HT, FT, postponed, empty, error, offline) × theme against section 6, using recorded payloads for live states.
-
----
-
 ## Appendix A. Payload facts outside docs/api.md
 
-These were seen in live payloads (sample files) or reported by the proposal research. Only the first three are used, because they constrain rendering rather than add data. The rest are **not used** until `docs/api.md` documents them.
+Facts marked "checked" were seen in live payloads (sample files); facts marked "reported" come from API research and have not been checked. Only the first three are used, because they constrain rendering rather than add data. The rest are **not used** until `docs/api.md` documents them.
 
 | Fact | Status |
 |---|---|

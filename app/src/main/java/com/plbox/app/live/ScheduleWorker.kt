@@ -80,6 +80,10 @@ class AlarmPlanner(private val context: Context) {
                     val lead = if (settings.alert(Alert.Lineups)) LiveMatchService.LEAD else Duration.ofMinutes(20)
                     val start = m.kickoff.minus(lead).let { if (it.isBefore(now)) now.plusSeconds(2) else it }
                     wanted["${AlarmReceiver.ACTION_START}|${m.id}"] = start to m
+                    // Backstop: a second start a minute after kick-off, in case the first
+                    // alarm was dropped or the watcher was killed before the match. If the watcher is already
+                    // running it costs nothing: the service just carries on.
+                    if (m.kickoff.isAfter(now)) wanted["${AlarmReceiver.ACTION_START}|${m.id}-ko"] = m.kickoff.plusSeconds(60) to m
                 }
             }
         }
@@ -109,5 +113,33 @@ class AlarmPlanner(private val context: Context) {
         } else {
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi)
         }
+    }
+}
+
+
+/**
+ * The watcher's dead man's switch: while a match is on, every poll pushes one exact alarm
+ * [AFTER] into the future, so it never fires while the watcher is alive. If the phone kills the watcher (HyperOS
+ * does), the alarm fires and starts it again. Cancelled when the watcher stops at the end of the match.
+ */
+object Watchdog {
+    val AFTER: Duration = Duration.ofMinutes(4)
+
+    private fun pending(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context, 0, AlarmReceiver.intent(context, AlarmReceiver.ACTION_START, "watchdog"),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    fun arm(context: Context) {
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        val at = System.currentTimeMillis() + AFTER.toMillis()
+        runCatching {
+            if (alarms.canScheduleExactAlarms()) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context))
+            else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context))
+        }
+    }
+
+    fun cancel(context: Context) {
+        runCatching { context.getSystemService(AlarmManager::class.java).cancel(pending(context)) }
     }
 }

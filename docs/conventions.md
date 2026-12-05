@@ -1,6 +1,6 @@
-# plbox engineering conventions
+# Engineering conventions
 
-These rules apply to everyone building the redesign. They keep parallel work mergeable and the app consistent.
+These rules keep parallel work mergeable and the app consistent.
 
 ## Sources of truth (in order)
 
@@ -18,18 +18,18 @@ These rules apply to everyone building the redesign. They keep parallel work mer
 - Release build: `./gradlew :app:assembleRelease` (R8). Keep it building.
 - Screenshots: see "Rendering" below. Look at every screen you touch, in light and dark, in every match state that applies.
 
-## Package layout and ownership
+## Package layout
 
-| Package | What lives there | Who may edit |
+| Package | What lives there | Editing rule |
 |---|---|---|
 | `model/` | Domain types (`Match`, `MatchEvent`, `Club`, `Images`, `AppClock`, …) | Add fields or types additively; never rename |
-| `data/` | `League` (repository with caches), `pl/PlApi`, `pl/PlDtos`, `pl/PlMappers`, `Prefs`, `Replay` | Prefer **new files** (`data/<Feature>.kt`, e.g. extension functions on `League`). Keep any edit to existing files small and additive, appended at the end. |
-| `live/` | Alerts service, notifier, scheduling | Notification owner only |
-| `ui/theme/` | Colour, type, shape and motion tokens | Foundation only; others may fix bugs |
-| `ui/components/` | Shared components, one file per family | Foundation creates them. Screen builders may **add new files**. Edit an existing file only for a bug fix, and only minimally. |
-| `ui/nav/` | Routes, deep links, app shell, shared-transition scopes | Foundation only |
-| `ui/<screen>/` | One package per screen (`today`, `matches`, `table`, `stats`, `news`, `match`, `club`, `player`, `alerts`) | The screen's builder |
-| `ui/ViewModels.kt`, `ui/Feed.kt` | View-models on the PL data | Add new view-models in your screen package rather than editing these |
+| `data/` | `League` (repository with caches), `pl/PlApi`, `pl/PlDtos`, `pl/PlMappers`, `Prefs`, `Replay` | Prefer **new files** (`data/<Feature>.kt`, e.g. extension functions on `League`). Keep edits to existing files small and additive. |
+| `live/` | Alerts service, notifier, scheduling | Changes need the alert tests (`AlertEngineTest`, `AlertCopyTest`) to pass |
+| `ui/theme/` | Colour, type, shape and motion tokens | Tokens only; no screen-specific values |
+| `ui/components/` | Shared components, one file per family | New components get their own file; changes to an existing one must keep every caller's look |
+| `ui/nav/` | Routes, deep links, app shell, shared-transition scopes | Every new route gets a deep link and a test in `DeepLinkTest` |
+| `ui/<screen>/` | One package per screen (`today`, `matches`, `table`, `stats`, `news`, `match`, `club`, `player`, `alerts`) | Screen code stays in its package |
+| `ui/ViewModels.kt`, `ui/Feed.kt` | View-models on the PL data | Add new view-models in the screen package rather than editing these |
 
 ## Rules
 
@@ -168,12 +168,12 @@ Inside a replay scene the render must not reach the network: a call that neither
 
 The PNGs are tall (the gallery is 824 × 26400 px): crop them into pieces about 2400 px high before reading them, for example with Python's PIL. Elevation shadows far down a tall canvas are drawn offset downwards (the light source is at the top of the canvas); that is the harness, not the app.
 
-Read every PNG you produce and critique it against `design.md` and `content.md` before calling the work done.
+Check every render against `design.md` and `content.md` before merging.
 
-The emulator (GitHub Actions, triggered by a commit message containing `[emu]`) captures the same screens on a real device image, plus screen recordings of interactions. Those are fetched from the `ci-shots` branch by the coordinator, not by build agents.
+The emulator (GitHub Actions, triggered by a commit message containing `[emu]`) captures the same screens on a real device image, plus screen recordings of interactions. They are published to the `ci-shots` branch.
 
 ## Git
 
-- Build agents working in a worktree commit to their own branch, `screen/<key>`, and **never push**.
-- The coordinator merges and pushes.
-- Commit messages are plain English, with the attribution lines the session uses.
+- `main` is always releasable. Work happens on short-lived branches (`feature/<name>`, `fix/<name>`) merged by pull request.
+- Commit messages are plain English in the imperative ("Add the points race card").
+- Releases are tagged `vX.Y.Z`; the release build's APK is attached to the GitHub release.

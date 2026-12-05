@@ -46,6 +46,7 @@ object PlIcons {
     val trophy = R.drawable.ic_emoji_events
     val play = R.drawable.ic_play_arrow
     val history = R.drawable.ic_history
+    val close = R.drawable.ic_close
     val chevronRight = R.drawable.ic_chevron_right
     val refresh = R.drawable.ic_refresh
     val offline = R.drawable.ic_cloud_off

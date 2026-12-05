@@ -94,6 +94,9 @@ import com.plbox.app.ui.components.PlIcon
 import com.plbox.app.ui.components.PlIcons
 import com.plbox.app.ui.components.Skeleton
 import com.plbox.app.ui.components.StaleBanner
+import com.plbox.app.ui.components.SectionHeader
+import com.plbox.app.ui.nav.SearchAction
+import androidx.compose.ui.graphics.graphicsLayer
 import com.plbox.app.ui.feedViewModel
 import com.plbox.app.ui.nav.AlertsAction
 import com.plbox.app.ui.nav.LocalBottomBarPadding
@@ -111,32 +114,45 @@ import com.plbox.app.ui.theme.Space
 import com.plbox.app.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.launch
 
-/** Room the floating toolbar takes at the bottom of the list (64 dp + 16 dp above the bar). */
-private val ToolbarRoom = 80.dp
+/** The Table page's three views: the league table and the two stats boards, one segmented switch. */
+enum class TablePage(val label: String, val tag: String) {
+    Standings("Standings", "view-standings"),
+    Players("Players", "view-players"),
+    Clubs("Clubs", "view-clubs"),
+}
 
 /**
- * The Table tab (design.md 3.3, content.md 5.2), route `table?after={mw}`.
+ * The Table tab (design.md 3.3, content.md 5.2), route `table?after={mw}&board={board}`: Standings | Players |
+ * Clubs under one top bar (Stats is no longer a tab of its own; [board] opens a stats board).
  *
- * One table mode per moment: inside a day window AsItStands with arrows vs Baseline ("As it stands · 1 live",
- * "Final for today") and a "Live | Before today" toggle; outside it STANDINGS with arrows since the round started
- * ("▲▼ since Tue 1 Dec"). Overall | Home | Away re-rank the rows in place (animateItem). Rows expand in place.
- * The time machine (a floating ink toolbar with a history toggle) steps through MW_STANDINGS(N) with the rows
- * animating; [after] opens it on matchweek N. Below the table: the zone legend and the points race. The main
- * club's row is scrolled into view on open, and pinned as a mini row at the bottom while it is off screen.
+ * Standings: one table mode per moment — inside a day window AsItStands with arrows vs Baseline and a "Before
+ * today" chip; outside it STANDINGS with arrows since the round started. Overall · Home · Away re-rank the rows in
+ * place. The time machine (top-bar history action) opens an inline stepper card above the rows; [after] opens it
+ * on matchweek N. Below the table: the zone legend and the points race. The main club's row is scrolled into view
+ * on open.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun TableScreen(after: Int?) {
+fun TableScreen(after: Int?, board: String? = null) {
     val context = LocalContext.current
     val vm = feedViewModel("standings") { StandingsViewModel(context.app) }
     val load by vm.standings.state.collectAsStateWithLifecycle()
     val machine by vm.machine.collectAsStateWithLifecycle()
     val race by vm.race.collectAsStateWithLifecycle()
     val settings = LocalSettings.current
-    val scroll = rememberRootScroll()
-    val list = scroll.list
-    val scope = rememberCoroutineScope()
-    val reduced = rememberReducedMotion()
+    var view by rememberSaveable(board) {
+        mutableStateOf(
+            when {
+                board == null -> TablePage.Standings
+                board.startsWith("clubs") -> TablePage.Clubs
+                else -> TablePage.Players
+            },
+        )
+    }
+    val tableList = androidx.compose.foundation.lazy.rememberLazyListState()
+    val statsList = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scroll = rememberRootScroll(if (view == TablePage.Standings) tableList else statsList)
+    val list = tableList
     OnReselect(Tab.Table) { scroll.toTop() }
 
     var split by rememberSaveable { mutableStateOf(Split.Overall) }
@@ -148,6 +164,7 @@ fun TableScreen(after: Int?) {
     LaunchedEffect(after, data != null) {
         if (after != null && after != appliedAfter && data != null) {
             appliedAfter = after
+            view = TablePage.Standings
             vm.openMachine(after, data.official.matchweek, seed = data.official)
         }
     }
@@ -155,7 +172,7 @@ fun TableScreen(after: Int?) {
     val machineSplits = m?.table?.let(TableModes::hasSplits) ?: true
     LaunchedEffect(machineSplits) { if (!machineSplits) split = Split.Overall }
 
-    val view = remember(data, m, split, beforeToday) {
+    val tableView = remember(data, m, split, beforeToday) {
         data?.let { d ->
             when {
                 m != null -> m.table?.let { t ->
@@ -181,167 +198,113 @@ fun TableScreen(after: Int?) {
     val main = settings.main
     // Opening position: the main club's row in view (once).
     var opened by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(view != null) {
-        val v = view ?: return@LaunchedEffect
-        if (opened) return@LaunchedEffect
+    LaunchedEffect(tableView != null, view) {
+        val v = tableView ?: return@LaunchedEffect
+        if (opened || view != TablePage.Standings) return@LaunchedEffect
         opened = true
         val i = main?.let(v::index)?.takeIf { it >= 0 } ?: return@LaunchedEffect
         val item = i + 2
         val visible = list.layoutInfo.visibleItemsInfo.any { it.index == item && it.offset + it.size <= list.layoutInfo.viewportEndOffset - 120 }
         if (!visible) list.scrollToItem(item, -list.layoutInfo.viewportSize.height / 3)
     }
-    val mainOff by remember(view, main) {
-        derivedStateOf {
-            val v = view ?: return@derivedStateOf false
-            val i = main?.let(v::index)?.takeIf { it >= 0 } ?: return@derivedStateOf false
-            val info = list.layoutInfo
-            if (info.visibleItemsInfo.isEmpty()) return@derivedStateOf false
-            val row = info.visibleItemsInfo.firstOrNull { it.key == v.lines[i].club.id }
-            row == null || row.offset + row.size > info.viewportEndOffset - 200 || row.offset < 0
-        }
-    }
-
-    // The arrows' reference lives in the subtitle (A15): "As it stands · 1 live · ▲▼ vs start of today",
-    // "Matchweek 13 · 1 to play · ▲▼ since Tue 1 Dec".
-    val subtitle = when {
-        m != null -> "After matchweek ${m.n} · time machine"
-        data == null -> null
-        view?.preSeason == true -> data.seasonStart?.let { "Season starts ${Format.shortDate(it)}" } ?: "Before the season"
-        data.window != null && beforeToday -> if (Rounds.londonDate(data.now) == data.window.date) "Before today's matches" else "Before ${Format.shortDate(data.window.date)}"
-        data.window != null -> TableModes.frame(data.now, data.all, data.rounds).let { f ->
-            listOfNotNull(f.header ?: "As it stands", f.arrowsLabel?.let { "▲▼ $it" }).joinToString(" · ")
-        }
-        else -> listOfNotNull(roundHeader(data), view?.arrowsLabel?.let { "▲▼ $it" }).joinToString(" · ")
-    }
-    val bottomBar = LocalBottomBarPadding.current
-    val toolbarShown = data != null && view?.preSeason != true && m != null
-    // The pinned row's room animates instead of jumping the list when the main club's row scrolls off.
-    val pinnedRoom by animateDpAsState(if (mainOff) 60.dp else 0.dp, PlTheme.motion.defaultSpatialSpec(), label = "pinnedRoom")
 
     RootScaffold(
         scroll = scroll,
         title = "Table",
-        subtitle = subtitle,
         actions = {
-            if (data != null && view?.preSeason != true) {
-                // The time machine lives behind a top-bar action; open, its floating toolbar steps the matchweeks.
+            if (view == TablePage.Standings && data != null && tableView?.preSeason != true) {
+                // The time machine lives behind a top-bar action; open, an inline card steps the matchweeks.
                 IconButton(
                     onClick = { if (m != null) vm.closeMachine() else vm.openMachine(data.official.matchweek, data.official.matchweek, seed = data.official) },
                     modifier = Modifier.testTag("history").semantics { contentDescription = if (m != null) "Close the time machine" else "Time machine" },
                 ) {
-                    PlIcon(PlIcons.history, null, tint = if (m != null) PlTheme.colors.primary else PlTheme.colors.onSurfaceVariant)
+                    PlIcon(PlIcons.history, null, tint = if (m != null) PlTheme.colors.primary else PlTheme.colors.onSurface)
                 }
             }
+            SearchAction()
             AlertsAction()
         },
-        banner = if (load.stale) ({ StaleBanner(load.updatedAt) }) else null,
+        banner = {
+            SegmentedButtonRow(
+                segments = TablePage.entries.map { Segment(it.label, it.tag) },
+                selected = view.ordinal,
+                onSelect = { view = TablePage.entries[it] },
+                modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.xs),
+                fill = true,
+            )
+        },
     ) { padding ->
-        com.plbox.app.ui.components.PlPullToRefresh(
-            refreshing = load.refreshing,
-            onRefresh = { vm.refresh() },
-            topInset = padding.calculateTopPadding(),
-        ) {
-            LazyColumn(
-                Modifier.fillMaxSize().testTag("table"),
-                state = list,
-                contentPadding = PaddingValues(
-                    top = padding.calculateTopPadding(),
-                    bottom = bottomBar + Space.listEnd + (if (toolbarShown) ToolbarRoom else 0.dp) + pinnedRoom,
-                ),
+        when (view) {
+            TablePage.Players, TablePage.Clubs -> com.plbox.app.ui.stats.StatsBody(board, view == TablePage.Clubs, statsList, padding)
+            TablePage.Standings -> com.plbox.app.ui.components.PlPullToRefresh(
+                refreshing = load.refreshing,
+                onRefresh = { vm.refresh() },
+                topInset = padding.calculateTopPadding(),
             ) {
-                item(key = "controls", contentType = "controls") {
-                    Controls(
-                        split = split,
-                        onSplit = { split = it },
-                        splitsAvailable = machineSplits,
-                        window = data?.window != null && m == null,
-                        beforeToday = beforeToday,
-                        onBeforeToday = { beforeToday = it },
-                        modifier = Modifier.padding(horizontal = Space.screen, vertical = Space.s),
-                    )
-                }
-                stickyHeader(key = "columns", contentType = "columns") { ColumnsHeader() }
-                when {
-                    view == null && load.failed -> item(key = "error") {
-                        ErrorCard(load.error ?: "Couldn't load the table", vm::refresh, Modifier.padding(horizontal = Space.screen, vertical = Space.s))
+                LazyColumn(
+                    Modifier.fillMaxSize().testTag("table"),
+                    state = list,
+                    contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = LocalBottomBarPadding.current + Space.listEnd),
+                ) {
+                    if (load.stale) item(key = "stale", contentType = "stale") {
+                        Box(Modifier.fillMaxWidth().padding(top = Space.s), contentAlignment = Alignment.Center) { StaleBanner(load.updatedAt) }
                     }
-                    view == null -> items(20) { i ->
-                        val (top, bottom) = radii(i, 20, Split.Overall)
-                        Skeleton(
-                            Modifier.padding(horizontal = Space.screen).padding(top = gapAbove(i, 20, Split.Overall)).fillMaxWidth().height(60.dp),
-                            RoundedCornerShape(top, top, bottom, bottom),
+                    if (m != null && data != null) item(key = "machine", contentType = "machine") {
+                        TimeMachineCard(
+                            n = m.n,
+                            latest = data.official.matchweek,
+                            loading = m.loading,
+                            onStep = { n -> vm.openMachine(n, data.official.matchweek, seed = data.official) },
+                            onClose = { vm.closeMachine() },
+                            modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.m),
                         )
                     }
-                    else -> {
-                        itemsIndexed(view.lines, key = { _, l -> l.club.id }, contentType = { _, _ -> "row" }) { i, line ->
-                            val (top, bottom) = radii(i, view.lines.size, view.split)
-                            TableRowItem(
-                                line = line,
-                                split = view.split,
-                                top = top,
-                                bottom = bottom,
-                                expanded = expanded == line.club.id,
-                                showLeader = view.split == Split.Overall && line.position == 1 && !view.preSeason,
-                                onToggle = { expanded = if (expanded == line.club.id) null else line.club.id },
-                                modifier = plAnimateItem()
-                                    .padding(horizontal = Space.screen)
-                                    .padding(top = gapAbove(i, view.lines.size, view.split)),
+                    // No Overall · Home · Away chips: the table is the overall table.
+                    item(key = "top", contentType = "top") { Spacer(Modifier.height(Space.s)) }
+                    stickyHeader(key = "columns", contentType = "columns") { ColumnsHeader() }
+                    val tv = tableView
+                    when {
+                        tv == null && load.failed -> item(key = "error") {
+                            ErrorCard(load.error ?: "Couldn't load the table", vm::refresh, Modifier.padding(horizontal = Space.screen, vertical = Space.s))
+                        }
+                        tv == null -> items(20) { i ->
+                            val (top, bottom) = radii(i, 20, Split.Overall)
+                            Skeleton(
+                                Modifier.padding(horizontal = Space.screen).padding(top = gapAbove(i, 20, Split.Overall)).fillMaxWidth().height(60.dp),
+                                RoundedCornerShape(top, top, bottom, bottom),
                             )
                         }
-                        if (view.split == Split.Overall && !view.preSeason) {
-                            item(key = "legend", contentType = "legend") { Legend(plAnimateItem()) }
-                        }
-                        if (!view.preSeason && data != null) {
-                            item(key = "race", contentType = "race") {
-                                val upTo = data.official.matchweek
-                                LaunchedEffect(upTo) { vm.loadRace(upTo) }
-                                val clubs = remember(data.official) { data.official.rows.map { it.club } }
-                                val defaults = remember(data.official, main) { raceDefaults(clubs, main) }
-                                val chips = remember(clubs, defaults) { raceChips(clubs, defaults) }
-                                PointsRaceCard(race, chips, defaults, plAnimateItem().padding(horizontal = Space.screen).padding(top = Space.xxl), marker = m?.n)
+                        else -> {
+                            itemsIndexed(tv.lines, key = { _, l -> l.club.id }, contentType = { _, _ -> "row" }) { i, line ->
+                                val (top, bottom) = radii(i, tv.lines.size, tv.split)
+                                TableRowItem(
+                                    line = line,
+                                    split = tv.split,
+                                    top = top,
+                                    bottom = bottom,
+                                    expanded = expanded == line.club.id,
+                                    showLeader = tv.split == Split.Overall && line.position == 1 && !tv.preSeason,
+                                    onToggle = { expanded = if (expanded == line.club.id) null else line.club.id },
+                                    modifier = plAnimateItem()
+                                        .padding(horizontal = Space.screen)
+                                        .padding(top = gapAbove(i, tv.lines.size, tv.split)),
+                                )
+                            }
+                            if (tv.split == Split.Overall && !tv.preSeason) {
+                                item(key = "legend", contentType = "legend") { Legend(plAnimateItem()) }
+                            }
+                            if (!tv.preSeason && data != null) {
+                                item(key = "race-header", contentType = "header") { SectionHeader("Points race") }
+                                item(key = "race", contentType = "race") {
+                                    val upTo = data.official.matchweek
+                                    LaunchedEffect(upTo) { vm.loadRace(upTo) }
+                                    val clubs = remember(data.official) { data.official.rows.map { it.club } }
+                                    val defaults = remember(data.official, main) { raceDefaults(clubs, main) }
+                                    val chips = remember(clubs, defaults) { raceChips(clubs, defaults) }
+                                    PointsRaceCard(race, chips, defaults, plAnimateItem().padding(horizontal = Space.screen), marker = m?.n)
+                                }
                             }
                         }
-                    }
-                }
-            }
-
-            Column(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = bottomBar + Space.l),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Space.s),
-            ) {
-                val v = view
-                val mainLine = main?.let { id -> v?.lines?.firstOrNull { it.club.id == id } }
-                AnimatedVisibility(
-                    visible = mainOff && mainLine != null,
-                    enter = slideInVertically(PlTheme.motion.defaultSpatialSpec()) { it } + fadeIn(PlTheme.motion.defaultEffectsSpec()),
-                    exit = slideOutVertically(PlTheme.motion.fastSpatialSpec()) { it } + fadeOut(PlTheme.motion.fastEffectsSpec()),
-                ) {
-                    if (mainLine != null && v != null) {
-                        PinnedRow(mainLine, Modifier.padding(horizontal = Space.screen)) {
-                            scope.launch {
-                                val i = v.index(mainLine.club.id) + 2
-                                if (reduced) list.scrollToItem(i, -list.layoutInfo.viewportSize.height / 3)
-                                else list.animateScrollToItem(i, -list.layoutInfo.viewportSize.height / 3)
-                                expanded = mainLine.club.id
-                            }
-                        }
-                    }
-                }
-                AnimatedVisibility(
-                    visible = toolbarShown && data != null,
-                    enter = slideInVertically(PlTheme.motion.defaultSpatialSpec()) { it } + fadeIn(PlTheme.motion.defaultEffectsSpec()),
-                    exit = slideOutVertically(PlTheme.motion.fastSpatialSpec()) { it } + fadeOut(PlTheme.motion.fastEffectsSpec()),
-                ) {
-                    if (data != null) {
-                        TimeMachineToolbar(
-                            open = true,
-                            n = m?.n ?: data.official.matchweek,
-                            latest = data.official.matchweek,
-                            loading = m?.loading == true,
-                            onToggle = { on -> if (!on) vm.closeMachine() },
-                            onStep = { n -> vm.openMachine(n, data.official.matchweek, seed = data.official) },
-                        )
                     }
                 }
             }
@@ -351,11 +314,11 @@ fun TableScreen(after: Int?) {
 
 /**
  * Outside a day window (A14): "After matchweek 13" only once every non-postponed match of that round is full time,
- * else "Matchweek 13 · 1 to play".
+ * else "Matchweek 13 · 1 game left".
  */
 private fun roundHeader(d: Standings): String {
     val (n, left) = TableModes.roundToPlay(d.now, d.all, d.rounds) ?: return "After matchweek ${d.official.matchweek}"
-    return if (left > 0) "Matchweek $n · $left to play" else "After matchweek $n"
+    return if (left > 0) "Matchweek $n · $left ${if (left == 1) "game" else "games"} left" else "After matchweek $n"
 }
 
 /** Group corners: rows 1–4, 5–17, 18–20 in Overall (zones); one group otherwise. */
@@ -391,23 +354,29 @@ private fun Controls(
     window: Boolean,
     beforeToday: Boolean,
     onBeforeToday: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxWidth()) {
-        SegmentedButtonRow(
-            segments = Split.entries.mapIndexed { i, s ->
-                Segment(s.label, "split-${s.label.lowercase()}", enabled = i == 0 || splitsAvailable, disabledHint = "Not available for past matchweeks")
-            },
-            selected = split.ordinal,
-            onSelect = { onSplit(Split.entries[it]) },
-            fill = true,
-        )
-        AnimatedVisibility(window, enter = expandVertically(PlTheme.motion.defaultSpatialSpec()) + fadeIn(PlTheme.motion.defaultEffectsSpec()), exit = shrinkVertically(PlTheme.motion.fastSpatialSpec()) + fadeOut(PlTheme.motion.fastEffectsSpec())) {
-            SegmentedButtonRow(
-                segments = listOf(Segment("Live", "moment-live"), Segment("Before today", "moment-before-today")),
-                selected = if (beforeToday) 1 else 0,
-                onSelect = { onBeforeToday(it == 1) },
-                modifier = Modifier.padding(top = Space.s),
+    // Facets are chips (the same as the stats boards): Overall · Home · Away, and "Before today" on a match day.
+    androidx.compose.foundation.lazy.LazyRow(
+        contentPadding = PaddingValues(horizontal = Space.screen),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+        modifier = Modifier.fillMaxWidth().padding(top = Space.m, bottom = Space.s),
+    ) {
+        Split.entries.forEachIndexed { i, sp ->
+            item(key = sp.label) {
+                com.plbox.app.ui.components.PlFilterChip(
+                    selected = split == sp,
+                    onClick = { if (i == 0 || splitsAvailable) onSplit(sp) },
+                    label = sp.label,
+                    modifier = Modifier.testTag("split-${sp.label.lowercase()}").then(if (i == 0 || splitsAvailable) Modifier else Modifier.graphicsLayer { alpha = 0.5f }),
+                )
+            }
+        }
+        if (window) item(key = "before") {
+            com.plbox.app.ui.components.PlFilterChip(
+                selected = beforeToday,
+                onClick = { onBeforeToday(!beforeToday) },
+                label = "Before today",
+                modifier = Modifier.testTag("moment-before-today"),
             )
         }
     }
@@ -449,92 +418,39 @@ private fun LegendItem(color: androidx.compose.ui.graphics.Color, text: String) 
     }
 }
 
-/** The main club's mini row (the shared 52 dp compact row), pinned above the bar while its row is off screen. */
-@Composable
-private fun PinnedRow(line: TableLine, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val colors = PlTheme.colors
-    Surface(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth().testTag("pinned-row"),
-        shape = RoundedCornerShape(Radii.tile),
-        color = colors.followTint,
-        shadowElevation = 3.dp,
-    ) {
-        TableRowCompact(
-            position = line.label, club = line.club, movement = line.movement,
-            played = line.record.played, goalDifference = line.record.goalDifference, points = line.record.points,
-            followed = true,
-        )
-    }
-}
-
 /**
- * The time machine (design.md 3.3): an ink `HorizontalFloatingToolbar` with a trailing `history` toggle; open,
- * it grows "‹ After MW 13 ›" (stepping loads MW_STANDINGS(N), cached forever, and the rows animate).
+ * The time machine, inline above the rows: an ink card, "‹  After matchweek 9  ›" centred, a close
+ * button at the end. Stepping loads MW_STANDINGS(N) (cached forever) and the rows animate.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun TimeMachineToolbar(
-    open: Boolean,
-    n: Int,
-    latest: Int,
-    loading: Boolean,
-    onToggle: (Boolean) -> Unit,
-    onStep: (Int) -> Unit,
-) {
+private fun TimeMachineCard(n: Int, latest: Int, loading: Boolean, onStep: (Int) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val colors = PlTheme.colors
-    val enter = PlTheme.motion.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>()
-    val exit = PlTheme.motion.fastSpatialSpec<androidx.compose.ui.unit.IntSize>()
-    val fadeSpec = PlTheme.motion.defaultEffectsSpec<Float>()
-    HorizontalFloatingToolbar(
-        expanded = true,
-        colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(
-            toolbarContainerColor = colors.ink,
-            toolbarContentColor = colors.onInk,
-            fabContainerColor = colors.ink,
-            fabContentColor = colors.onInk,
-        ),
-        expandedShadowElevation = 3.dp,
-        collapsedShadowElevation = 3.dp,
-        modifier = Modifier.testTag("time-machine"),
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(RoundedCornerShape(Radii.card))
+            .background(colors.ink)
+            .padding(horizontal = 4.dp)
+            .testTag("time-machine"),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        CompositionLocalProvider(LocalBackdrop provides Backdrop.Colour, LocalContentColor provides colors.onInk) {
-            AnimatedVisibility(open, enter = expandHorizontally(enter) + fadeIn(fadeSpec), exit = shrinkHorizontally(exit) + fadeOut(fadeSpec)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { onStep(n - 1) }, enabled = n > 1, modifier = Modifier.testTag("machine-back")) {
-                        PlIcon(PlIcons.chevronRight, "Previous matchweek", Modifier.rotate(180f), tint = if (n > 1) colors.onInk else colors.onInkVariant)
-                    }
-                    AnimatedContent(
-                        targetState = n,
-                        transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) },
-                        label = "machine",
-                    ) { shown ->
-                        Text(
-                            "After MW $shown",
-                            style = PlTheme.typography.labelLarge,
-                            color = if (loading) colors.onInkVariant else colors.onInk,
-                            modifier = Modifier.width(96.dp),
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                    IconButton(onClick = { onStep(n + 1) }, enabled = n < latest, modifier = Modifier.testTag("machine-next")) {
-                        PlIcon(PlIcons.chevronRight, "Next matchweek", tint = if (n < latest) colors.onInk else colors.onInkVariant)
-                    }
-                    Spacer(Modifier.width(4.dp))
-                }
-            }
-            Box(
-                Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(if (open) colors.volt else colors.ink)
-                    .clickable(onClickLabel = if (open) "Back to the live table" else "Time machine") { onToggle(!open) }
-                    .semantics { contentDescription = if (open) "Close the time machine" else "Time machine" }
-                    .testTag("history"),
-                contentAlignment = Alignment.Center,
-            ) {
-                PlIcon(PlIcons.history, null, size = 24.dp, tint = if (open) colors.onVolt else colors.onInk)
-            }
+        PlIcon(PlIcons.history, null, Modifier.padding(start = 12.dp, end = 4.dp), size = 20.dp, tint = colors.onInkVariant)
+        IconButton(onClick = { onStep(n - 1) }, enabled = n > 1, modifier = Modifier.testTag("machine-back")) {
+            PlIcon(PlIcons.chevronRight, "Previous matchweek", Modifier.rotate(180f), tint = if (n > 1) colors.onInk else colors.onInkVariant.copy(alpha = 0.4f))
+        }
+        Text(
+            "After matchweek $n",
+            style = PlTheme.typography.titleSmall,
+            color = if (loading) colors.onInkVariant else colors.onInk,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = { onStep(n + 1) }, enabled = n < latest, modifier = Modifier.testTag("machine-next")) {
+            PlIcon(PlIcons.chevronRight, "Next matchweek", tint = if (n < latest) colors.onInk else colors.onInkVariant.copy(alpha = 0.4f))
+        }
+        IconButton(onClick = onClose, modifier = Modifier.testTag("machine-close")) {
+            PlIcon(PlIcons.close, "Back to the current table", tint = colors.onInk)
         }
     }
 }

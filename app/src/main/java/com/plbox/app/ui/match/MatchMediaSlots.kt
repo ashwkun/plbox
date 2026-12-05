@@ -89,7 +89,7 @@ internal fun LazyListScope.venueInfo(model: CentreModel, media: MatchMedia?, sta
     val info = model.matchInfo?.takeUnless { it.isEmpty } ?: return
     item(key = "info-head") { SectionHeader("Match info", modifier = Modifier.animateItem()) }
     item(key = "info", contentType = "info") {
-        Column(Modifier.animateItem().staggered(stagger, "info")) { MatchInfoCard(info, model.match) }
+        Column(Modifier.animateItem().staggered(stagger, "info")) { MatchInfoCard(info, model.match, venueShown = media?.venue != null) }
     }
 }
 

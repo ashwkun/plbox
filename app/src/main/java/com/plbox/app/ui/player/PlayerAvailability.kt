@@ -48,7 +48,7 @@ internal fun AvailabilityBanner(row: MatchCentre.NewsRow, modifier: Modifier = M
             StatusPill(MatchCentre.statusText(row), statusColor(row.status), outline = row.status == MatchCentre.NewsStatus.BanRisk)
             Column(Modifier.weight(1f)) {
                 detail?.let { Text(it, style = PlTheme.typography.titleSmall, color = colors.onSurface, maxLines = 2) }
-                updated?.let { Text("Fantasy Premier League · $it", style = PlTheme.typography.labelSmall, color = colors.caption, maxLines = 1) }
+                updated?.let { Text(it, style = PlTheme.typography.labelSmall, color = colors.caption, maxLines = 1) }
             }
         }
     }

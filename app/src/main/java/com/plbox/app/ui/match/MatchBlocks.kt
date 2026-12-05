@@ -260,7 +260,7 @@ private fun GoalNowRow(l: NowLine, goal: NowGoal, match: Match, fresh: Boolean) 
     val club = if (goal.clubId == match.home.club.id) match.home.club else match.away.club
     val (homeFill, awayFill) = ClubColors.panels(match.home.club, match.away.club)
     val fill = if (club.id == match.home.club.id) homeFill else awayFill
-    val on = ClubColors.onPanel(club.palette, fill)
+    val on = ClubColors.onPanel(club.palette, com.plbox.app.ui.components.liftedFill(club.palette, fill))
     ClubPanel(
         club.palette,
         Modifier
@@ -485,55 +485,54 @@ internal fun arrowed(text: String) = buildAnnotatedString {
     append(text.substring(last))
 }
 
+/** "up to 6th ▲3 · 22 pts · as it stands" → "6th ▲3 · 22 pts": the arrow already says up or down. */
+internal fun impactShort(impact: String): String = impact
+    .replace(" · as it stands", "")
+    .replace(Regex("^(up to|down to|stay|stays|still) ", RegexOption.IGNORE_CASE), "")
+
 @Composable
 internal fun WhatItMeansCard(w: WhatItMeans, match: Match) {
     val colors = PlTheme.colors
-    val nav = LocalNavigator.current
+    // Only the two clubs of this match — a tile each, side by side, equal height: crest and
+    // name, the position large with its move, the points. The context ("As it stands · 6 more games today") once, under them.
+    // The full table is the section header's link.
+    val rows = w.rows.associateBy { it.line.club.id }
     Column(Modifier.padding(horizontal = Space.screen)) {
-        CentreCard(margin = false) {
-            w.lines.forEachIndexed { i, l ->
-                val club = if (l.clubId == match.home.club.id) match.home.club else match.away.club
-                if (i > 0) Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ClubCrest(club, 32.dp, contentDescription = club.shortName)
-                    Column(Modifier.weight(1f)) {
-                        l.headline?.let { Text(it, style = PlTheme.typography.titleMedium, color = colors.onSurface) }
-                        Text(arrowed(l.impact), style = if (l.headline == null) PlTheme.typography.titleSmall else PlTheme.typography.bodyLarge, color = colors.onSurface)
+        Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(match.home.club, match.away.club).forEach { club ->
+                val r = rows[club.id]
+                val impact = w.lines.firstOrNull { it.clubId == club.id }
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(Radii.tile)).background(colors.card).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ClubCrest(club, 24.dp, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(club.shortName, style = PlTheme.typography.titleSmall, color = colors.onSurface, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                    if (r != null) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                (if (r.line.tied) "=" else "") + Format.ordinal(r.line.position),
+                                style = com.plbox.app.ui.theme.PlType.scoreM, color = colors.onSurface, maxLines = 1,
+                            )
+                            r.movement?.takeIf { it != 0 }?.let { mv ->
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    (if (mv > 0) "▲" else "▼") + kotlin.math.abs(mv), style = PlTheme.typography.labelLarge,
+                                    color = if (mv > 0) colors.win else colors.loss, modifier = Modifier.padding(bottom = 4.dp),
+                                )
+                            }
+                        }
+                        Text("${r.line.points} pts", style = PlTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1)
+                    } else if (impact != null) {
+                        Text(arrowed(impactShort(impact.impact)), style = PlTheme.typography.titleSmall, color = colors.onSurface)
                     }
                 }
             }
         }
-        // §4.6 S7 block 2: result and impact, then the mini table ±2, then Next.
-        if (w.rows.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(w.title, style = PlTheme.typography.labelLarge, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
-            }
-            TableHeadRow()
-            Column(verticalArrangement = Arrangement.spacedBy(Space.groupGap)) {
-                w.rows.forEachIndexed { i, r -> key(r.line.club.id) { TableLineRow(r, r.line.club.id in w.highlight, i, w.rows.size, origin = Origins.WHAT_IT_MEANS) } }
-            }
-            Box(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = "Open the table") { nav.openTable() },
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Full table", style = PlTheme.typography.labelLarge, color = colors.primary)
-                    PlIcon(PlIcons.chevronRight, null, size = 20.dp, tint = colors.primary)
-                }
-            }
-        }
-        w.next?.let { next ->
-            // "Next · Sun 6 Dec · 16:30 · Arsenal (H)" with the calendar icon, as on Today's card.
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PlIcon(com.plbox.app.R.drawable.ic_today, null, size = 18.dp, tint = colors.onSurfaceVariant)
-                Spacer(Modifier.width(12.dp))
-                Text(next, style = PlTheme.typography.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
-            }
-        }
+        Text(w.title, style = PlTheme.typography.labelMedium, color = colors.caption, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
     }
 }
 
@@ -776,15 +775,15 @@ private fun presented(item: ContentItem, match: Match?): ContentItem {
 // ---- Match info (4.6 block 9) ---------------------------------------------------------------------------
 
 @Composable
-internal fun MatchInfoCard(info: MatchInfo, match: Match) {
+internal fun MatchInfoCard(info: MatchInfo, match: Match, venueShown: Boolean = false) {
     val colors = PlTheme.colors
+    // the ground and the crowd only when no venue card above says them; the referee and the VAR only
+    // (assistants and the fourth official are not what anyone opens this for).
     val rows = buildList<Triple<Int?, String, String>> {
-        info.ground?.let { add(Triple(PlIcons.stadium, "Ground", it)) }
-        info.attendance?.let { add(Triple(R.drawable.ic_groups, "Attendance", Format.thousands(it))) }
+        if (!venueShown) info.ground?.let { add(Triple(PlIcons.stadium, "Ground", it)) }
+        if (!venueShown) info.attendance?.let { add(Triple(R.drawable.ic_groups, "Attendance", Format.thousands(it))) }
         info.referee?.let { add(Triple(PlIcons.referee, "Referee", it)) }
         info.var_?.let { add(Triple(R.drawable.ic_person, "VAR", it)) }
-        if (info.assistants.isNotEmpty()) add(Triple(R.drawable.ic_person, "Assistants", info.assistants.joinToString("\n")))
-        info.fourth?.let { add(Triple(R.drawable.ic_person, "Fourth official", it)) }
     }
     Column(Modifier.padding(horizontal = Space.screen), verticalArrangement = Arrangement.spacedBy(Space.groupGap)) {
         val managers = info.managers.first != null || info.managers.second != null
@@ -810,7 +809,6 @@ internal fun MatchInfoCard(info: MatchInfo, match: Match) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 ManagerCell(match.home.club, info.managers.first?.let(Format::full), Modifier.weight(1f), end = false)
-                Text("Managers", style = PlTheme.typography.labelSmall, color = colors.caption)
                 ManagerCell(match.away.club, info.managers.second?.let(Format::full), Modifier.weight(1f), end = true)
             }
         }
@@ -820,9 +818,16 @@ internal fun MatchInfoCard(info: MatchInfo, match: Match) {
 @Composable
 private fun ManagerCell(club: Club, name: String?, modifier: Modifier, end: Boolean) {
     val colors = PlTheme.colors
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, if (end) Alignment.End else Alignment.Start)) {
-        if (!end) ClubCrest(club, 20.dp, contentDescription = club.shortName)
-        Text(name ?: "—", style = PlTheme.typography.bodyMedium, color = colors.onSurface, textAlign = if (end) TextAlign.End else TextAlign.Start, maxLines = 2)
-        if (end) ClubCrest(club, 20.dp, contentDescription = club.shortName)
+    // Crest, then "Manager" over the name, mirrored for the away side: one line each, never a wrapped name.
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp, if (end) Alignment.End else Alignment.Start)) {
+        if (!end) ClubCrest(club, 24.dp, contentDescription = club.shortName)
+        Column(horizontalAlignment = if (end) Alignment.End else Alignment.Start) {
+            Text("Manager", style = PlTheme.typography.labelSmall, color = colors.caption, maxLines = 1)
+            Text(
+                name ?: "—", style = PlTheme.typography.titleSmall, color = colors.onSurface, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = if (end) TextAlign.End else TextAlign.Start,
+            )
+        }
+        if (end) ClubCrest(club, 24.dp, contentDescription = club.shortName)
     }
 }

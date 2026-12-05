@@ -50,7 +50,7 @@ internal fun TopRatedCard(m: Match, ratings: Ratings, modifier: Modifier = Modif
                 i == 0 -> RoundedCornerShape(topStart = Radii.groupOuter, bottomStart = Radii.groupOuter, topEnd = Radii.groupInner, bottomEnd = Radii.groupInner)
                 else -> RoundedCornerShape(topStart = Radii.groupInner, bottomStart = Radii.groupInner, topEnd = Radii.groupOuter, bottomEnd = Radii.groupOuter)
             }
-            val onFill = ClubColors.onPanel(club.palette, fill)
+            val onFill = ClubColors.onPanel(club.palette, com.plbox.app.ui.components.liftedFill(club.palette, fill))
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 PlayerCutoutPanel(
                     playerId = p.plId,

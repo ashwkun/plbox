@@ -36,7 +36,6 @@ class ShellNavigatorTest {
                 composable<TodayRoute> { Text("today") }
                 composable<MatchesRoute> { Text("matches") }
                 composable<TableRoute> { Text("table") }
-                composable<StatsRoute> { Text("stats") }
                 composable<NewsRoute> { Text("news") }
                 composable<MatchRoute> { Text("match") }
                 composable<ClubRoute> { Text("club") }
@@ -116,7 +115,7 @@ class ShellNavigatorTest {
         act { openTable(12) }
         assertEquals(listOf("today", "table:12"), stack())
         // From another tab, the time machine opens on the Table tab.
-        act { openTab(Tab.Stats) }
+        act { openTab(Tab.News) }
         act { openTable(8) }
         assertEquals(listOf("today", "table:8"), stack())
     }

@@ -60,47 +60,21 @@ class Entrance internal constructor(done: Boolean) {
  * it is static.
  */
 @Composable
-fun rememberEntrance(order: Int, play: Boolean = true, step: Long = ENTRANCE_STEP_MS, key: Any? = Unit): Entrance {
-    val reduced = rememberReducedMotion()
-    val scale = motionScale()
-    var done by rememberSaveable(key) { mutableStateOf(reduced || !play) }
-    val e = remember(key) { Entrance(done) }
-    val spatial = PlTheme.motion.fastSpatialSpec<Float>()
-    val effects = PlTheme.motion.defaultEffectsSpec<Float>()
-    val active = rememberUpdatedState(LocalPageActive.current)
-    LaunchedEffect(key) {
-        if (done) return@LaunchedEffect
-        awaitActive(active)
-        frameDelay(entranceDelayMs(order, step, scale))
-        coroutineScope {
-            launch { e.fade.animateTo(1f, effects) }
-            e.rise.animateTo(1f, spatial)
-        }
-        done = true
-    }
-    return e
-}
+fun rememberEntrance(order: Int, play: Boolean = true, step: Long = ENTRANCE_STEP_MS, key: Any? = Unit): Entrance =
+    // Content is on screen with the page's first frame: no per-block stagger, rise or fade (design.md 1.7).
+    remember(key) { Entrance(true) }
 
 /** When [order]'s entrance starts, in ms after its page is in view (the clock reveals and count-ups share). */
 fun entranceDelayMs(order: Int, step: Long = ENTRANCE_STEP_MS, scale: Float = 1f): Long =
     (order.coerceIn(0, MAX_ORDER) * step * scale).toLong()
 
 /** [rememberEntrance] applied in the layer phase: rise [rise] and fade in. No relayout. */
-@Composable
-fun Modifier.entrance(order: Int, play: Boolean = true, rise: Dp = ENTRANCE_RISE, step: Long = ENTRANCE_STEP_MS): Modifier {
-    val e = rememberEntrance(order, play, step)
-    return revealed(e, rise)
-}
+@Suppress("UNUSED_PARAMETER")
+fun Modifier.entrance(order: Int, play: Boolean = true, rise: Dp = ENTRANCE_RISE, step: Long = ENTRANCE_STEP_MS): Modifier = this
 
 /** Draws [e] (from [rememberEntrance]) in the layer phase. */
-@Composable
-fun Modifier.revealed(e: Entrance, rise: Dp = ENTRANCE_RISE): Modifier {
-    val dy = with(LocalDensity.current) { rise.toPx() }
-    return graphicsLayer {
-        alpha = e.alpha
-        translationY = (1f - e.progress) * dy
-    }
-}
+@Suppress("UNUSED_PARAMETER")
+fun Modifier.revealed(e: Entrance, rise: Dp = ENTRANCE_RISE): Modifier = this
 
 /** Entrance rise. */
 val ENTRANCE_RISE = com.plbox.app.ui.theme.PlMotion.ENTRANCE_RISE_DP.dp

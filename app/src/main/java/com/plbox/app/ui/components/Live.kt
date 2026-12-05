@@ -189,6 +189,9 @@ internal fun spoken(status: String): String = when (status) {
     else -> status
 }
 
+private val LIVE_WAVELENGTH = 14.dp
+private const val LIVE_WAVE_HEIGHT = 0.5f
+
 /**
  * Live progress (design.md 1.7, D16): `LinearWavyProgressIndicator` over 90 minutes, only for live matches.
  * [amplitude] is 0 at HT and FT; the Match centre passes a momentum-driven value (`lerp(0.25, 1, …)`).
@@ -209,8 +212,10 @@ fun LiveProgress(
         modifier = modifier.clearAndSetSemantics { },
         color = color,
         trackColor = trackColor,
-        amplitude = { if (flat) 0f else amplitude().coerceIn(0f, 1f) },
-        wavelength = WavyProgressIndicatorDefaults.LinearDeterminateWavelength,
-        waveSpeed = if (flat) 0.dp else WavyProgressIndicatorDefaults.LinearDeterminateWavelength,
+        // A tight, calm wave: about half the default
+        // wavelength, at most half the height, drifting at one wavelength a second.
+        amplitude = { if (flat) 0f else amplitude().coerceIn(0f, 1f) * LIVE_WAVE_HEIGHT },
+        wavelength = LIVE_WAVELENGTH,
+        waveSpeed = if (flat) 0.dp else LIVE_WAVELENGTH,
     )
 }

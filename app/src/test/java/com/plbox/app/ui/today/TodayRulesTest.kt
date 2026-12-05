@@ -157,19 +157,20 @@ class TodayRulesTest {
 
     @Test fun `section order per state`() {
         fun o(p: Phase?, window: Boolean = false, close: Boolean = false) = TodayRules.order(p, window, close).joinToString(" ")
-        assertEquals("F O D N W T P G C", o(Phase.S0))
-        assertEquals("F O L A C D N W T P G", o(Phase.S0, window = true))
-        assertEquals("F O D N T C G P", o(Phase.S1))
-        assertEquals("F O L A C D T N G P", o(Phase.S1, window = true))
-        assertEquals("F O L A C D T M", o(Phase.S2))
-        assertEquals("F O L A C D T", o(Phase.S3))
-        assertEquals("F O L A D C", o(Phase.S4))
-        assertEquals("F O L A D C", o(Phase.S5))
-        assertEquals("F O L A T D C M", o(Phase.S7))
-        assertEquals("F O D N T C P G", o(Phase.S8))
-        assertEquals("F O L A C D N T P G", o(Phase.S8, window = true))
-        assertEquals("F O L A N T D C G P", o(Phase.Postponed))
-        assertEquals("F O N T G P", o(Phase.S0, close = true))
+        // the games row carries the round (no C, D or L) but big games (B) and today's matches (Y) show when there are any; P and G live in Table › Players.
+        assertEquals("F O B Y N W T", o(Phase.S0))
+        assertEquals("F O B Y N W T", o(Phase.S0, window = true))
+        assertEquals("F O B Y N T", o(Phase.S1))
+        assertEquals("F O B Y A N T", o(Phase.S1, window = true))
+        assertEquals("F O B Y A M T", o(Phase.S2))
+        assertEquals("F O B Y A M T", o(Phase.S3))
+        assertEquals("F O B Y A N", o(Phase.S4))
+        assertEquals("F O B Y A N", o(Phase.S5))
+        assertEquals("F O B Y A M T", o(Phase.S7))
+        assertEquals("F O B Y N T", o(Phase.S8))
+        assertEquals("F O B Y A N T", o(Phase.S8, window = true))
+        assertEquals("F O B Y N T", o(Phase.Postponed))
+        assertEquals("F O B Y N T", o(Phase.S0, close = true))
     }
 
     @Test fun `league-day window opens two hours before the first kick-off and closes at the last whistle`() {

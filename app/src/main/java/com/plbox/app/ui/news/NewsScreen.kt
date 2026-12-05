@@ -1,5 +1,12 @@
 package com.plbox.app.ui.news
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import com.plbox.app.ui.components.NewsImage
+import com.plbox.app.model.StoryKind
+import com.plbox.app.ui.Format
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -108,9 +115,21 @@ fun NewsScreen() {
     )
     val loadingMore = pages > 1 && current.value == null && !current.failed
 
+    // Your clubs first: a block per followed club — main club first, three at most — each with its lead
+    // story and two more; the Premier League feed follows without the stories already shown.
     val showYourClubs = filter == NewsFilter.Latest && followed.isNotEmpty()
-    val yourFeed = remember(followed, showYourClubs) { if (showYourClubs) vm.yourClubs(followed.toSet()) else null }
-    val yours = yourFeed?.state?.collectAsStateWithLifecycle()?.value
+    val clubFeeds = remember(followed, showYourClubs) { if (showYourClubs) followed.take(3).map { it to vm.list(NewsFilter.Club(it), 1) } else emptyList() }
+    val clubLoads = clubFeeds.map { (id, f) -> id to f.state.collectAsStateWithLifecycle().value }
+    val clubBlocks = remember(clubLoads.map { it.second.value }) {
+        val seen = HashSet<Long>()
+        clubLoads.mapNotNull { (id, l) ->
+            // The lead is the newest story with a photo; a block without any photo is rows only.
+            val list = l.value?.items?.filter { seen.add(it.id) }?.take(3).orEmpty()
+                .let { xs -> xs.sortedByDescending { it.image != null && xs.indexOf(it) == xs.indexOfFirst { s -> s.image != null } } }
+            if (list.isEmpty()) null else Clubs.get(id) to list
+        }
+    }
+    val clubsLoading = showYourClubs && clubLoads.any { it.second.value == null && !it.second.failed }
     val videos by vm.videos.state.collectAsStateWithLifecycle()
     val matches by vm.matches.state.collectAsStateWithLifecycle()
 
@@ -120,6 +139,7 @@ fun NewsScreen() {
     val open = stories.opener(FROM_NEWS)
     val scroll = rememberRootScroll()
     OnReselect(Tab.News) { scroll.toTop() }
+
 
     // The entrance plays for the first content only; later refreshes and filters just animate their items.
     var firstLoad by rememberSaveable { mutableStateOf(true) }
@@ -131,16 +151,15 @@ fun NewsScreen() {
         }
     }
 
-    val yourIds = remember(yours?.value) { yours?.value?.map { it.id }?.toSet().orEmpty() }
+    val yourIds = remember(clubBlocks) { clubBlocks.flatMap { (_, l) -> l.map { it.id } }.toSet() }
     val withStrip = filter == NewsFilter.Latest && !videos.value.isNullOrEmpty()
     val slots = remember(page?.items, yourIds, withStrip) {
         page?.items?.let { items -> NewsLayout.plan(items.filter { it.id !in yourIds }, withStrip) }
     }
-    val refreshing = current.refreshing || yours?.refreshing == true
+    val refreshing = current.refreshing || clubLoads.any { it.second.refreshing }
 
     RootScaffold(
         title = "News",
-        subtitle = "Premier League",
         actions = { SearchAction(); AlertsAction() },
         scroll = scroll,
         banner = if (current.stale) ({ StaleBanner(current.updatedAt) }) else null,
@@ -154,7 +173,16 @@ fun NewsScreen() {
                 item("filters", contentType = "filters") {
                     Filters(filter, followed, onSelect = { filterKey = it.key })
                 }
-                if (showYourClubs) yourClubsSection(yours, matches.value, firstLoad, open)
+                if (showYourClubs) {
+                    if (clubBlocks.isEmpty() && clubsLoading) {
+                        items(3, key = { "club-skel-$it" }, contentType = { "row-skeleton" }) { i ->
+                            NewsRowSkeleton(groupShape(i, 3), Modifier.padding(horizontal = Space.screen).padding(bottom = Space.groupGap))
+                        }
+                    }
+                    clubBlocks.forEach { (club, list) ->
+                        clubBlock(club, list, matches.value, open, onAll = { filterKey = NewsFilter.Club(club.id).key })
+                    }
+                }
                 val items = page?.items
                 when {
                     items == null && current.failed -> item("error", contentType = "error") {
@@ -170,8 +198,8 @@ fun NewsScreen() {
                         EmptyState(if (filter == NewsFilter.Video) R.drawable.ic_play_arrow else R.drawable.ic_newspaper, text)
                     }
                     else -> {
-                        if (showYourClubs && !yours?.value.isNullOrEmpty()) {
-                            item("latest-header", contentType = "header") { SectionHeader("Latest") }
+                        if (showYourClubs && clubBlocks.isNotEmpty()) {
+                            item("latest-header", contentType = "header") { SectionHeader("Premier League") }
                         }
                         slotsSection(slots.orEmpty(), videos.value.orEmpty(), matches.value, firstLoad, open, dim = { dim })
                         footer(items.size, page.exhausted, loadingMore, onMore = { pages += 1 })
@@ -211,8 +239,8 @@ private fun Filters(selected: NewsFilter, followed: List<String>, onSelect: (New
                 selected = f == selected,
                 onClick = { onSelect(f) },
                 label = when (f) {
-                    NewsFilter.Latest -> "Latest"
-                    NewsFilter.Video -> "Video"
+                    NewsFilter.Latest -> "All"
+                    NewsFilter.Video -> "Videos"
                     is NewsFilter.Club -> club!!.shortName
                 },
                 leading = club?.let { c -> { ClubCrest(c, 20.dp, clickable = false, contentDescription = null, sharedKey = null) } },
@@ -222,34 +250,70 @@ private fun Filters(selected: NewsFilter, followed: List<String>, onSelect: (New
     }
 }
 
-/** "Your clubs" (content.md 5.5): up to four of the newest stories across the followed clubs, first in every state. */
-private fun LazyListScope.yourClubsSection(
-    yours: Load<List<Story>>?,
+/**
+ * One followed club's news: a connected block — the club's colour band (crest on its plate, the name,
+ * "All ›" to that club's feed), its lead story with the photo, then up to two rows.
+ */
+private fun LazyListScope.clubBlock(
+    club: com.plbox.app.model.Club,
+    stories: List<Story>,
     matches: Map<String, Match>?,
-    play: Boolean,
     onOpen: (Story) -> Unit,
+    onAll: () -> Unit,
 ) {
-    val list = yours?.value
-    when {
-        list == null && yours?.loading != false -> {
-            item("yours-header", contentType = "header") { SectionHeader("Your clubs", top = 0.dp) }
-            items(2, key = { "yours-skel-$it" }, contentType = { "row-skeleton" }) { i ->
-                NewsRowSkeleton(groupShape(i, 2), Modifier.padding(horizontal = Space.screen).padding(bottom = Space.groupGap))
+    val n = 1 + stories.size
+    item("band:${club.id}", contentType = "club-band") {
+        com.plbox.app.ui.components.ClubPanel(
+            club.palette,
+            Modifier
+                .padding(horizontal = Space.screen)
+                .fillMaxWidth()
+                .height(56.dp),
+            shape = groupShape(0, n),
+            stripes = false,
+        ) {
+            Row(
+                Modifier.fillMaxSize().clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "All ${club.shortName} stories", onClick = onAll).padding(start = 16.dp, end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ClubCrest(club, 24.dp, plate = com.plbox.app.ui.components.CrestPlate.Circle, clickable = false, contentDescription = null)
+                Spacer(Modifier.width(12.dp))
+                Text(club.shortName, style = PlTheme.typography.titleMedium, color = androidx.compose.material3.LocalContentColor.current, modifier = Modifier.weight(1f))
+                Text("All", style = PlTheme.typography.labelLarge, color = androidx.compose.material3.LocalContentColor.current)
+                com.plbox.app.ui.components.PlIcon(com.plbox.app.ui.components.PlIcons.chevronRight, null, size = 20.dp, tint = androidx.compose.material3.LocalContentColor.current)
             }
         }
-        !list.isNullOrEmpty() -> {
-            item("yours-header", contentType = "header") { SectionHeader("Your clubs", top = 0.dp) }
-            itemsIndexed(list, key = { _, s -> "y:${s.id}" }, contentType = { _, _ -> "row" }) { i, s ->
-                NewsRow(
-                    s,
-                    groupShape(i, list.size),
-                    onOpen,
-                    Modifier.padding(horizontal = Space.screen).padding(bottom = Space.groupGap).animateItem().entrance(i, play),
-                    matches,
-                )
-            }
+    }
+    stories.forEachIndexed { i, story ->
+        item("club:${club.id}:${story.id}", contentType = if (i == 0) "club-lead" else "row") {
+            val m = Modifier.padding(horizontal = Space.screen).padding(top = Space.groupGap)
+            if (i == 0 && story.image != null) LeadStory(story, groupShape(1, n), onOpen, m)
+            else NewsRow(story, groupShape(i + 1, n), onOpen, m, matches)
         }
-        else -> Unit
+    }
+    item("club-gap:${club.id}", contentType = "gap") { Spacer(Modifier.height(Space.cardGap + Space.s)) }
+}
+
+/** A club's lead story inside its block: the 16:9 photo, then the title (titleLarge, 3 lines) and when. */
+@Composable
+private fun LeadStory(story: Story, shape: androidx.compose.ui.graphics.Shape, onOpen: (Story) -> Unit, modifier: Modifier) {
+    val colors = PlTheme.colors
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.card)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Read") { onOpen(story) }
+            .testTag("news-row"),
+    ) {
+        Box {
+            NewsImage(story.image, Modifier.fillMaxWidth(), aspect = 16f / 9f, requestWidth = NewsSpec.LIST_PX, sharedKey = com.plbox.app.ui.nav.SharedKeys.newsPhoto(story.id, FROM_NEWS))
+            if (story.kind == StoryKind.Video) PlayMedallion(Modifier.align(Alignment.Center), size = 44.dp)
+        }
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp)) {
+            Text(story.title, style = PlTheme.typography.titleLarge, color = colors.onSurface, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(Format.ago(story.published), style = PlTheme.typography.labelMedium, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+        }
     }
 }
 

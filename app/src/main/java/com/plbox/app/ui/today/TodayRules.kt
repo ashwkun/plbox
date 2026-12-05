@@ -252,8 +252,47 @@ internal object TodayRules {
         return "As it stands: ${Format.ordinal(p)} ${arrow(p, b)}"
     }
 
-    /** Stakes (A.2): three positions with the focus match at 1–0, 0–0, 0–1 from the club's side, and the qualifier. */
-    fun stakes(rows: List<StandingRow>, all: List<Match>, focus: Match, clubId: String, roundMatches: List<Match>, now: Instant): String? {
+    /** [asItStandsLine] as parts: the position and its change from Baseline (up is positive); null when unchanged. */
+    fun asItStandsParts(now: List<Line>, baseline: List<Line>, clubId: String): Pair<Int, Int>? {
+        val p = pos(now, clubId) ?: return null
+        val b = pos(baseline, clubId) ?: return null
+        return if (p == b) null else p to (b - p)
+    }
+
+    /**
+     * [swing] as parts: (position as it stands, its change from Baseline) and each clause as (the scoring club's id,
+     * the position that goal would give); null when no clause is left.
+     */
+    fun swingParts(rows: List<StandingRow>, all: List<Match>, live: Match, clubId: String, baseline: List<Line>): Pair<Pair<Int, Int>, List<Pair<String, Int>>>? {
+        val now = asItStands(rows, all)
+        val p = pos(now, clubId) ?: return null
+        val b = pos(baseline, clubId)
+        val home = live.isHome(clubId)
+        val us = (if (home) live.home.score else live.away.score) ?: 0
+        val them = (if (home) live.away.score else live.home.score) ?: 0
+        fun with(u: Int, t: Int): Int? = pos(asItStands(rows, all, live.id to (if (home) u to t else t to u)), clubId)
+        val clauses = buildList {
+            if (us <= them) with(us + 1, them)?.takeIf { it != p }?.let { add(clubId to it) }
+            if (us >= them) with(us, them + 1)?.takeIf { it != p }?.let { add(live.opponentOf(clubId).club.id to it) }
+        }
+        if (clauses.isEmpty()) return null
+        return (p to (if (b == null) 0 else b - p)) to clauses
+    }
+
+    /** [tableImpact] as parts: [qualifier] is "as it stands" while the day is open, "after Thu 3 Dec" once it ended. */
+    data class Impact(val position: Int, val change: Int, val points: Int, val qualifier: String?)
+
+    fun tableImpactParts(after: List<Line>, baseline: List<Line>, clubId: String, dayOpen: Boolean, dayEnded: LocalDate?): Impact? {
+        val line = after.firstOrNull { it.clubId == clubId } ?: return null
+        val b = pos(baseline, clubId) ?: return null
+        val q = when { dayOpen -> "as it stands"; dayEnded != null -> "after ${Format.shortDate(dayEnded)}"; else -> null }
+        return Impact(line.position, b - line.position, line.points, q)
+    }
+
+    /** Stakes (A.2) as parts: the position after a win, a draw and a defeat (from the club's side) and the qualifier. */
+    data class Stakes(val win: Int, val draw: Int, val defeat: Int, val qualifier: String?)
+
+    fun stakesParts(rows: List<StandingRow>, all: List<Match>, focus: Match, clubId: String, roundMatches: List<Match>, now: Instant): Stakes? {
         val home = focus.isHome(clubId)
         fun at(us: Int, them: Int) = pos(asItStands(rows, all, focus.id to (if (home) us to them else them to us)), clubId)
         val win = at(1, 0) ?: return null
@@ -269,11 +308,17 @@ internal object TodayRules {
             others.none { it.isUpcoming || it.isLive } -> null
             else -> "on today's table"
         }
-        return listOfNotNull(
-            "Win → ${Format.ordinal(win)} · Draw → ${Format.ordinal(draw)} · Defeat → ${Format.ordinal(loss)}",
-            qualifier,
-        ).joinToString(" · ")
+        return Stakes(win, draw, loss, qualifier)
     }
+
+    /** Stakes (A.2): three positions with the focus match at 1–0, 0–0, 0–1 from the club's side, and the qualifier. */
+    fun stakes(rows: List<StandingRow>, all: List<Match>, focus: Match, clubId: String, roundMatches: List<Match>, now: Instant): String? =
+        stakesParts(rows, all, focus, clubId, roundMatches, now)?.let { s ->
+            listOfNotNull(
+                "Win → ${Format.ordinal(s.win)} · Draw → ${Format.ordinal(s.draw)} · Defeat → ${Format.ordinal(s.defeat)}",
+                s.qualifier,
+            ).joinToString(" · ")
+        }
 
     /** Swing (A.2), for S6 Late and close: one string, or null when no clause is left. */
     fun swing(rows: List<StandingRow>, all: List<Match>, live: Match, clubId: String, baseline: List<Line>, ourName: String, theirName: String): String? {
@@ -374,21 +419,22 @@ internal object TodayRules {
     // ---- Section order (§3.3) ----------------------------------------------------------------------
 
     /** Section codes (§3.2). */
-    enum class Sec { F, O, L, A, D, C, T, N, M, W, P, G }
+    enum class Sec { F, O, B, Y, L, A, D, C, T, N, M, W, P, G }
 
     fun order(phase: Phase?, window: Boolean, closeSeason: Boolean): List<Sec> {
         val s = Sec.entries.associateBy { it.name }
         fun of(v: String) = v.split(' ').map { s.getValue(it) }
+        // Today keeps only what it adds — your club's card (F), your other clubs (O), today's
+        // big games (B, this matchweek's), today's matches (Y, only when there are any), the table as it stands (A) or the table (T), and
+        // news (N, or M before your match). The games row lists the rest of the round; Player of the Month and the
+        // scorers live in Table.
         return when {
-            closeSeason || phase == null -> of("F O N T G P")
-            phase == Phase.S0 -> if (window) of("F O L A C D N W T P G") else of("F O D N W T P G C")
-            phase == Phase.S1 -> if (window) of("F O L A C D T N G P") else of("F O D N T C G P")
-            phase == Phase.S2 -> of("F O L A C D T M")
-            phase == Phase.S3 -> of("F O L A C D T")
-            phase.live -> of("F O L A D C")
-            phase == Phase.S7 -> of("F O L A T D C M")
-            phase == Phase.S8 -> if (window) of("F O L A C D N T P G") else of("F O D N T C P G")
-            else -> of("F O L A N T D C G P")
+            closeSeason || phase == null -> of("F O B Y N T")
+            phase == Phase.S0 -> of("F O B Y N W T")
+            phase == Phase.S1 -> if (window) of("F O B Y A N T") else of("F O B Y N T")
+            phase == Phase.S2 || phase == Phase.S3 || phase == Phase.S7 -> of("F O B Y A M T")
+            phase.live -> of("F O B Y A N")
+            else -> if (window) of("F O B Y A N T") else of("F O B Y N T")
         }
     }
 

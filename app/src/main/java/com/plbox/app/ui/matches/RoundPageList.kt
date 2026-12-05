@@ -100,6 +100,7 @@ fun RoundPageList(
     onShowAll: () -> Unit,
     onOpened: () -> Unit,
     opened: Boolean,
+    positions: Map<String, com.plbox.app.model.StandingRow> = emptyMap(),
 ) {
     val settings = LocalSettings.current
     val today = remember(now) { Format.date(now) }
@@ -122,7 +123,7 @@ fun RoundPageList(
                 ErrorCard(error, onRetry, Modifier.padding(horizontal = Space.screen, vertical = Space.l))
             }
             view == null -> skeleton()
-            else -> page(view, live, highlights, filter, settings, now, today, mineNext, onGoTo, onShowAll, opening, heights)
+            else -> page(view, live, highlights, filter, settings, now, today, mineNext, onGoTo, onShowAll, opening, heights, positions)
         }
         if (view != null && opening > 0) item(key = "tail", contentType = "tail") {
             // Measured after every item from the opening header down (they precede it in the same pass).
@@ -170,13 +171,13 @@ private fun LazyListScope.page(
     onShowAll: () -> Unit,
     opening: Int = 0,
     heights: MutableMap<Any, Int> = HashMap(),
+    positions: Map<String, com.plbox.app.model.StandingRow> = emptyMap(),
 ) {
     // The entrance (components/Entrance.kt) starts at the opening group (the one scrolled to the top) and steps
     // one order per group after it; groups above the opening one are simply there.
     fun orderFor(g: Int) = (g - opening).coerceAtLeast(0)
-    item(key = "summary", contentType = "summary") {
-        RoundSummary(view, now, plAnimateItem())
-    }
+    // The day groups carry the round on their own: no summary card above them.
+    item(key = "top", contentType = "top") { Spacer(Modifier.height(Space.xs)) }
     if (view.all.isEmpty()) {
         item(key = "nothing") {
             EmptyState(PlIcons.schedule, "No Premier League match this round", plAnimateItem())
@@ -188,7 +189,23 @@ private fun LazyListScope.page(
             val reveal = rememberEntrance(orderFor(g), play = g >= opening, step = 40L, key = "mw${view.number}-g$g")
             DayHeader(group, today, plAnimateItem().track(heights, "day-${group.date}").revealed { reveal })
         }
-        itemsIndexed(group.matches, key = { _, m -> m.id }, contentType = { _, _ -> "match" }) { i, m ->
+        // Each day's big games lead it as the big game card; the rest are colour rows.
+        val bigs = group.matches.mapNotNull { m ->
+            com.plbox.app.ui.components.BigGames.label(m) { id -> positions[id]?.position }?.let { m to it }
+        }
+        bigs.forEach { (m, label) ->
+            // Keyed by the match id like its row would be, so the opening scroll's tail measures it (tailKeys).
+            item(key = m.id, contentType = "big") {
+                fun cap(id: String) = positions[id]?.let { "${Format.ordinal(it.position)} · ${it.overall.points} pts" }
+                com.plbox.app.ui.components.BigGameCard(
+                    m, label, cap(m.home.club.id), cap(m.away.club.id),
+                    plAnimateItem().track(heights, m.id).padding(horizontal = Space.screen).padding(bottom = Space.s).fillMaxWidth(),
+                    sharedFrom = FROM_MATCHES, now = now,
+                )
+            }
+        }
+        val rest = group.matches.filter { m -> bigs.none { it.first.id == m.id } }
+        itemsIndexed(rest, key = { _, m -> m.id }, contentType = { _, _ -> "match" }) { i, m ->
             val reveal = rememberEntrance(orderFor(g), play = g >= opening, step = 40L, key = "mw${view.number}-g$g")
             val watched = settings.alertsOn(m)
             ScoreLineRow(
@@ -198,11 +215,10 @@ private fun LazyListScope.page(
                     .padding(horizontal = Space.screen)
                     .padding(top = if (i == 0) 0.dp else Space.groupGap)
                     .revealed { reveal },
-                shape = groupShape(i, group.matches.size),
+                shape = groupShape(i, rest.size),
                 sharedFrom = FROM_MATCHES,
                 tag = tagFor(m, view.number, live),
-                subLine = withTv(subLineFor(m, now, watched, live?.moments?.get(m.id)), m, LocalMatchesTv.current)
-                    ?: if (m.state == MatchState.FullTime && !m.abandoned) "FT" else null,
+                subLine = subLineFor(m, now, watched, live?.moments?.get(m.id)),
                 highlights = m.isFinished && m.id in highlights,
                 bell = true,
             )
@@ -239,7 +255,7 @@ private fun LazyListScope.page(
                 "Moved from matchweek ${view.number}",
                 style = PlTheme.typography.titleSmall,
                 color = PlTheme.colors.onSurface,
-                modifier = plAnimateItem().track(heights, "moved-header").padding(start = Space.screen, end = Space.screen, top = Space.xxl, bottom = Space.s).semantics { heading() },
+                modifier = plAnimateItem().track(heights, "moved-header").padding(start = Space.screen, end = Space.screen, top = Space.sectionAbove, bottom = Space.s).semantics { heading() },
             )
         }
         itemsIndexed(view.moved, key = { _, m -> "moved-${m.id}" }) { i, m ->
@@ -292,21 +308,16 @@ internal fun subLineFor(m: Match, now: Instant, watched: Boolean, moment: String
 private fun DayHeader(group: DayGroup, today: LocalDate, modifier: Modifier = Modifier) {
     val colors = PlTheme.colors
     val title = when (group.date) {
-        today -> if (group.live > 0) "Today · ${group.live} live" else "Today"
+        today -> "Today"
         today.plusDays(1) -> "Tomorrow"
         today.minusDays(1) -> "Yesterday"
         else -> Format.longDate(group.date)
     }
     Row(
-        modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.xxl, bottom = Space.s).semantics(mergeDescendants = true) { heading() },
+        modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.l, bottom = Space.s).semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (group.date == today && group.live > 0) {
-            LiveDot(Modifier.padding(end = Space.s))
-        }
-        Text(title, style = PlTheme.typography.titleSmall, color = colors.onSurface, modifier = Modifier.weight(1f))
-        val n = group.matches.size
-        Text(if (n == 1) "1 match" else "$n matches", style = PlTheme.typography.bodySmall, color = colors.caption)
+        Text(title, style = PlTheme.typography.titleMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
     }
 }
 
@@ -518,7 +529,7 @@ private fun LazyListScope.skeleton() {
     }
     repeat(3) { g ->
         item(key = "sk-day-$g") {
-            Box(Modifier.padding(start = Space.screen, top = Space.xxl, bottom = Space.s)) { SkeletonLine(140.dp, Modifier.padding(vertical = 3.dp)) }
+            Box(Modifier.padding(start = Space.screen, top = Space.sectionAbove, bottom = Space.s)) { SkeletonLine(140.dp, Modifier.padding(vertical = 3.dp)) }
         }
         repeat(3) { i ->
             item(key = "sk-row-$g-$i") {

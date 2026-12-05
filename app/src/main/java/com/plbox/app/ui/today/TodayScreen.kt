@@ -112,16 +112,7 @@ fun TodayScreen() {
         // The home tab carries the app's wordmark instead of a title, and no date line.
         titleContent = { NinetyWordmark() },
         actions = {
-            if (main != null) {
-                IconButton(onClick = { nav.openClub(main.id, from = FROM_BAR) }, modifier = Modifier.size(48.dp).testTag("club-row")) {
-                    // design.md 1.6 / quality bar 8: bare on the light surface; the light Circle plate only on dark (A24).
-                    ClubCrest(
-                        main, 28.dp, plate = if (PlTheme.colors.isDark) CrestPlate.Circle else CrestPlate.None, clickable = false,
-                        sharedKey = SharedKeys.clubCrest(main.id, FROM_BAR),
-                        contentDescription = "Open ${main.shortName}",
-                    )
-                }
-            }
+            com.plbox.app.ui.nav.SearchAction()
             AlertsAction()
         },
         banner = if (state.stale && ui != null) ({ StaleBanner(state.updatedAt) }) else null,

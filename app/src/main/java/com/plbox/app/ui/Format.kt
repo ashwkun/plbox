@@ -27,6 +27,7 @@ object Format {
 
     private val hm = DateTimeFormatter.ofPattern("HH:mm", Locale.UK)
     private val tiny = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
+    private val weekdayShort = DateTimeFormatter.ofPattern("EEE", Locale.UK)
     private val dayMonth = DateTimeFormatter.ofPattern("EEEE d MMM", Locale.UK)
     private val full = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK)
     private val monthYear = DateTimeFormatter.ofPattern("MMM yyyy", Locale.UK)
@@ -43,6 +44,9 @@ object Format {
     /** "Sat 5 Dec". */
     fun shortDate(d: LocalDate): String = tiny.format(d)
     fun shortDate(i: Instant, z: ZoneId = zone()): String = shortDate(date(i, z))
+
+    /** "Sat". */
+    fun weekday(d: LocalDate): String = weekdayShort.format(d)
 
     /** "Saturday 5 Dec" (day headers). */
     fun dayHeader(d: LocalDate): String = dayMonth.format(d)

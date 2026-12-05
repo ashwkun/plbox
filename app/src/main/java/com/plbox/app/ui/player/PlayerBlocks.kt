@@ -282,22 +282,24 @@ private fun RankChipView(r: RankChip, onClick: () -> Unit) {
     }
 }
 
-/** A breakdown under the tiles: a title, one sentence and an animated share bar. */
-private data class BreakdownLines(val title: String, val line: String, val bar: Float?, val barLabel: String?)
+/** A breakdown under the tiles: a title with the share at the right, numbers as small stats, a bar. */
+private data class BreakdownLines(val title: String, val stats: List<Pair<String, String>>, val bar: Float?, val barLabel: String?)
 
 private fun shootingLines(s: SeasonStats): BreakdownLines? {
     val shots = s.int("totalShots")
     if (shots == 0) return null
     val onTarget = s.int("shotsOnTargetIncGoals")
-    val goals = s.int("goals")
-    val how = PlayerCopy.goalsHow(goals, s.int("leftFootGoals"), s.int("rightFootGoals"), s.int("headedGoals"))
-    val pens = s.int("penaltiesTaken").takeIf { it > 0 }?.let { "${s.int("penaltyGoals")} of $it penalties scored" }
-    val line = buildList {
-        add("$shots shots, $onTarget on target")
-        how?.let { add(it) }
-        pens?.let { add(it) }
-    }.joinToString(" · ")
-    return BreakdownLines("Shooting", line, onTarget.toFloat() / shots, "${percent(onTarget, shots)} on target")
+    val left = s.int("leftFootGoals")
+    val right = s.int("rightFootGoals")
+    val head = s.int("headedGoals")
+    val pens = s.int("penaltiesTaken")
+    val stats = buildList {
+        add("$shots" to "Shots")
+        add("$onTarget" to "On target")
+        if (left + right + head > 0) add(listOfNotNull(left.takeIf { it > 0 }?.let { "${it}L" }, right.takeIf { it > 0 }?.let { "${it}R" }, head.takeIf { it > 0 }?.let { "${it}H" }).joinToString(" ") to "Goals by")
+        if (pens > 0) add("${s.int("penaltyGoals")}/$pens" to "Penalties")
+    }
+    return BreakdownLines("Shooting", stats, onTarget.toFloat() / shots, "${percent(onTarget, shots)} on target")
 }
 
 /** "73%" for 27 of 37: rounded, never truncated (72.97 reads 73, not 72). */
@@ -306,22 +308,35 @@ internal fun percent(part: Int, whole: Int): String = "${(100f * part / whole).r
 private fun keeperLines(s: SeasonStats): BreakdownLines? {
     val saves = s.int("savesMade")
     if (saves == 0) return null
-    val inside = s.int("savesMadeFromInsideBox")
-    val outside = s.int("savesMadeFromOutsideBox")
-    val pens = s.int("penaltiesFaced").takeIf { it > 0 }?.let { "${s.int("penaltiesSaved")} of $it penalties saved" }
-    val line = listOfNotNull("$inside inside the box, $outside from outside", pens).joinToString(" · ")
+    val pens = s.int("penaltiesFaced")
+    val stats = buildList {
+        add("$saves" to "Saves")
+        add("${s.int("savesMadeFromInsideBox")}" to "Inside box")
+        add("${s.int("savesMadeFromOutsideBox")}" to "From outside")
+        if (pens > 0) add("${s.int("penaltiesSaved")}/$pens" to "Pens saved")
+    }
     val faced = saves + s.int("goalsConceded")
-    return BreakdownLines("Shot-stopping", line, if (faced > 0) saves.toFloat() / faced else null, if (faced > 0) "${percent(saves, faced)} of shots on target saved" else null)
+    return BreakdownLines("Shot-stopping", stats, if (faced > 0) saves.toFloat() / faced else null, if (faced > 0) "${percent(saves, faced)} saved" else null)
 }
 
 @Composable
 private fun Breakdown(b: BreakdownLines) {
     val colors = PlTheme.colors
-    Text(b.title, style = PlTheme.typography.labelLarge, color = colors.onSurface)
-    Spacer(Modifier.height(4.dp))
-    Text(b.line, style = PlTheme.typography.bodyMedium, color = colors.onSurface)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(b.title, style = PlTheme.typography.labelLarge, color = colors.onSurface, modifier = Modifier.weight(1f))
+        b.barLabel?.let { Text(it, style = PlTheme.typography.labelMedium, color = colors.primary) }
+    }
+    Spacer(Modifier.height(Space.s))
+    Row(Modifier.fillMaxWidth()) {
+        b.stats.forEach { (value, label) ->
+            Column(Modifier.weight(1f)) {
+                Text(value, style = PlTheme.typography.titleLarge, color = colors.onSurface, maxLines = 1)
+                Text(label, style = PlTheme.typography.labelSmall, color = colors.caption, maxLines = 1)
+            }
+        }
+    }
     if (b.bar != null) {
-        Spacer(Modifier.height(Space.s))
+        Spacer(Modifier.height(Space.m))
         val f = animatedFraction(b.bar.coerceIn(0f, 1f), "breakdown")
         val track = colors.well
         val fill = colors.primary
@@ -335,10 +350,6 @@ private fun Breakdown(b: BreakdownLines) {
                     drawRect(fill, size = Size(size.width * f, size.height))
                 },
         )
-        b.barLabel?.let {
-            Spacer(Modifier.height(4.dp))
-            Text(it, style = PlTheme.typography.bodySmall, color = colors.caption)
-        }
     }
 }
 

@@ -37,6 +37,8 @@ interface AppNavigator {
     fun openMatches(mw: Int? = null)
     /** Stats tab, optionally on a board (`goals`, `assists`, `clean_sheets`, `yellow_cards`, `red_cards`, or `clubs:<key>`). */
     fun openStats(board: String? = null)
+    /** News, pushed over the current tab (it is not a tab of its own). */
+    fun openNews()
     fun openTab(tab: Tab)
     fun back()
 }
@@ -50,6 +52,7 @@ object NoopNavigator : AppNavigator {
     override fun openTable(after: Int?) = Unit
     override fun openMatches(mw: Int?) = Unit
     override fun openStats(board: String?) = Unit
+    override fun openNews() = Unit
     override fun openTab(tab: Tab) = Unit
     override fun back() = Unit
 }

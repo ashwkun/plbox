@@ -66,6 +66,25 @@ object ClubColors {
 
     fun panels(home: Club, away: Club): Pair<Color, Color> = panels(home.palette, away.palette)
 
+    /** On a dark page, a panel darker than this against it (and colourless) disappears into it. */
+    const val LIFT_CONTRAST = 1.3
+
+    /**
+     * The fill a panel is drawn with: on a dark page a
+     * near-black, colourless fill — Fulham's and Newcastle's black, a black clash fill — becomes the club's light
+     * kit colour (its primary when that is white, else its onPrimary), with dark text from [onPanel]. Coloured
+     * darks (Spurs navy) keep their colour; the light theme is unchanged.
+     */
+    fun lift(p: ClubPalette, fill: Color, surface: Color, dark: Boolean): Color {
+        if (!dark || contrast(fill, surface) >= LIFT_CONTRAST || chroma(fill) >= MIN_CHROMA) return fill
+        val light = if (luminance(Color(p.primary)) > WHITE_KIT_LUMINANCE) Color(p.primary) else Color(p.onPrimary)
+        // A white kit is drawn a soft off-white on the dark page, so it doesn't glare beside ink and club colours.
+        return if (luminance(light) > 0.9) SOFT_WHITE else light
+    }
+
+    /** The dark page's white kit. */
+    private val SOFT_WHITE = Color(0xFFE6E3EC)
+
     /** Text and icon colour on a resolved panel fill: the club's onField, unless the clash fill needs the other. */
     fun onPanel(p: ClubPalette, fill: Color): Color {
         val on = Color(p.onField)

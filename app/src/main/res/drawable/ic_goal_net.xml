@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- A goal: the crossbar and posts, the ball in the net. Solid shapes so it reads at status-bar size. -->
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M3,5h18a1,1 0 0 1 1,1v13h-2.6v-11.4h-14.8v11.4h-2.6v-13a1,1 0 0 1 1,-1z" />
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M12,11.2a3.6,3.6 0 1 1 0,7.2a3.6,3.6 0 1 1 0,-7.2z" />
+</vector>

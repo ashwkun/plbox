@@ -5,7 +5,7 @@ name: emulator
 on:
   workflow_dispatch:
   push:
-    branches: [claude/gifted-faraday-c8yq8t]
+    branches: [main]
     paths: ['app/**', 'ci/**', 'gradle/**', '*.kts', '.github/workflows/emulator.yml']
 
 permissions:

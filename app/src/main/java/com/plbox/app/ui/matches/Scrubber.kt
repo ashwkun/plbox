@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.plbox.app.model.LeagueRules
 import com.plbox.app.ui.components.LiveDot
 import com.plbox.app.ui.theme.PlTheme
@@ -75,6 +76,8 @@ fun MatchweekScrubber(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     position: (() -> Float)? = null,
+    /** Under the selected number: the round's dates, "5–7 Dec", so the page needs no subtitle. */
+    caption: (Int) -> String? = { null },
 ) {
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (selected - 4).coerceAtLeast(0))
     val density = LocalDensity.current
@@ -129,13 +132,13 @@ fun MatchweekScrubber(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         itemsIndexed(List(LeagueRules.MATCHWEEKS) { it + 1 }, key = { _, n -> n }) { _, n ->
-            Token(n, n == selected, stateOf(n), n in live, onSelect)
+            Token(n, n == selected, stateOf(n), n in live, onSelect, if (n == selected) caption(n) else null)
         }
     }
 }
 
 @Composable
-private fun Token(n: Int, selected: Boolean, state: TokenState, live: Boolean, onSelect: (Int) -> Unit) {
+private fun Token(n: Int, selected: Boolean, state: TokenState, live: Boolean, onSelect: (Int) -> Unit, caption: String? = null) {
     val colors = PlTheme.colors
     val shape = RoundedCornerShape(Radii.smallTile)
     val (fill, on) = when {
@@ -175,7 +178,14 @@ private fun Token(n: Int, selected: Boolean, state: TokenState, live: Boolean, o
                 .background(bg)
                 .then(if (ring) Modifier.border(1.dp, colors.outlineVariant, shape) else Modifier),
         )
-        Text("$n", style = PlType.scoreS, color = fg, modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale })
+        if (caption != null) {
+            androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("$n", style = PlType.scoreS, color = fg, maxLines = 1)
+                Text(caption, style = PlTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp), color = fg.copy(alpha = 0.8f), maxLines = 1, softWrap = false)
+            }
+        } else {
+            Text("$n", style = PlType.scoreS, color = fg, modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale })
+        }
         if (live) {
             LiveDot(
                 Modifier.align(Alignment.TopCenter).padding(top = 5.dp).offset(y = 0.dp).size(6.dp),

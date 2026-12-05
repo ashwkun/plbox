@@ -65,7 +65,7 @@ class AlertCopyTest {
         assertEquals("Red card · Fulham down to 10 · 58'", AlertCopy.redCard("Fulham", 1, "58'"))
         assertEquals("Red card · Fulham down to 10 · Bassey 58' (second yellow)", AlertCopy.redCard("Fulham", 1, "58'", name("Bassey"), true))
         assertEquals("Red card · Fulham down to 9 · 81'", AlertCopy.redCard("Fulham", 2, "81'"))
-        assertEquals("Red: Bassey 58'", AlertCopy.redLine(name("Bassey"), "58'"))
+        assertEquals("Red card: Bassey (Fulham) 58'", AlertCopy.redLine(name("Bassey"), "58'", "Fulham"))
         assertEquals("Off injured: Odobert 34'", AlertCopy.offInjured(name("Odobert"), "34'"))
     }
 

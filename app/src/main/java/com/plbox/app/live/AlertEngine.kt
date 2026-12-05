@@ -703,17 +703,19 @@ object AlertEngine {
             val impact = club?.let { c -> context()?.let { AlertTable.impact(it, c, m.id) } }
             val text = if (club != null) AlertCopy.fullTimeFollowed(m, club, impact) else AlertCopy.fullTimeBelled(m, goals)
             val lines = mutableListOf<String>()
+            // The expanded text replaces the collapsed one, so it opens with the result for your club; for a belled
+            // match the scorers lines below already are the summary, so it is not repeated.
             if (club != null) {
                 lines += AlertCopy.resultWord(m, club) +
                     (impact?.let { " · " + AlertCopy.tableImpact(it.position, it.baseline, it.points, it.provisional, capital = false) }.orEmpty())
-            } else {
-                lines += text
             }
             for (side in listOf(m.home, m.away)) {
                 val gs = goals.filter { it.clubId == side.club.id }
                 if (gs.isNotEmpty()) lines += AlertCopy.scorers(AlertCopy.name(side.club), gs)
             }
-            s.reds.filter { !it.staff }.forEach { r -> lines += AlertCopy.redLine(r.name?.let { PersonName("", "", it) }, r.label) }
+            s.reds.filter { !it.staff }.forEach { r ->
+                lines += AlertCopy.redLine(r.name?.let { PersonName("", "", it) }, r.label, AlertCopy.name(if (r.clubId == m.home.club.id) m.home.club else m.away.club))
+            }
             lines += s.banLines.values
             s.reds.filter { r -> r.clubId == club && r.name != null }.forEach { r ->
                 val note = snap.notes?.cards?.firstOrNull { it.playerId == r.playerId }
@@ -730,7 +732,7 @@ object AlertEngine {
             return AlertSpec(
                 tag = "ft:${m.id}", channel = Channels.EVENTS, title = AlertCopy.fullTimeTitle(m),
                 text = text + if (hl != null) AlertCopy.HIGHLIGHTS_READY else "",
-                lines = if (lines.size > 1) lines else emptyList(), matchId = m.id, link = "$link?section=summary",
+                lines = if (lines.size > 1 || (club == null && lines.isNotEmpty())) lines else emptyList(), matchId = m.id, link = "$link?section=summary",
                 actions = listOfNotNull(hl?.let { AlertAction.Web(AlertCopy.WATCH_HIGHLIGHTS, it) }),
                 icon = LargeIcon(winner), colourClub = club ?: winner, group = "match:${m.id}",
             )

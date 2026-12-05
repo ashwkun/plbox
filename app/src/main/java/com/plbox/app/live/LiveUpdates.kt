@@ -96,7 +96,9 @@ object LiveUpdates {
             ).sortedBy { it.first }.takeLast(MAX_POINTS).map { it.second }
 
         val score = AlertCopy.score(m.home.score ?: 0, m.away.score ?: 0)
-        val latest = latest(m, goals, reds)
+        // The bar can't say what a marker is (Android draws every point as the same square), so
+        // the events are words: every goal and red card in order ("Caicedo 17' · Barcola sent off 60'").
+        val latest = events(m, goals, reds) ?: latest(m, goals, reds)
         val clock = m.clockLabel ?: "${m.minute}'"
         val text = when (phase) {
             LivePhase.Pre -> preText(snap, focusClub, koTime)
@@ -157,6 +159,22 @@ object LiveUpdates {
     }
 
     /** "Marmoush 23'", "Bassey sent off 58'", "Spurs goal 23'" before EVENTS names him; "· Fulham 10 men" appended. */
+    /** The match's goals and red cards in order, the latest [MAX_EVENTS]: "Caicedo 17' · Barcola sent off 60'". */
+    fun events(m: Match, goals: List<GoalRecord>, reds: List<RedRecord>): String? {
+        val all = goals.map { g ->
+            AlertEngine.timeline(g.half, g.minute) * 10 + g.n to ((g.scorer ?: "${AlertCopy.name(m.sideOf(g.clubId)!!.club)} goal") + " " + g.label)
+        } + reds.map { r ->
+            AlertEngine.timeline(if (r.second) Half.Second else Half.First, r.minute) * 10 to run {
+                val club = AlertCopy.name(m.sideOf(r.clubId)!!.club)
+                (r.name?.let { "$club's $it sent off" } ?: "$club red card") + " " + r.label
+            }
+        }
+        if (all.isEmpty()) return null
+        return all.sortedBy { it.first }.takeLast(MAX_EVENTS).joinToString(" · ") { it.second }
+    }
+
+    private const val MAX_EVENTS = 3
+
     fun latest(m: Match, goals: List<GoalRecord>, reds: List<RedRecord>): String? {
         val lastGoal = goals.maxByOrNull { AlertEngine.timeline(it.half, it.minute) * 10 + it.n }
         val lastRed = reds.maxByOrNull { AlertEngine.timeline(if (it.second) Half.Second else Half.First, it.minute) }

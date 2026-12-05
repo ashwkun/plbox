@@ -113,14 +113,15 @@ fun ClubOverviewSection(vm: ClubPageViewModel, contentPadding: PaddingValues, gd
                 val order = i + 1
                 when (b) {
                     Block.Next -> core.focus.next?.let { n ->
-                        item("next") { NextMatchCard(core, n, motionItem().padding(top = Space.cardGap).entrance(order)) }
+                        item("next-h") { SectionHeader("Next", motionItem()) }
+                        item("next") { ClubMatchCard(core, n, motionItem().padding(horizontal = Space.screen).fillMaxWidth()) }
                     }
                     Block.Form -> if (core.view.form.isNotEmpty()) {
                         item("form-h") { SectionHeader("Form", motionItem().entrance(order), subtitle = "Last ${core.view.form.size} · newest on the right") }
                         item("form") { FormStrip(core.view.form, core.club.id, motionItem().entrance(order)) }
                     }
                     Block.Table -> if (core.view.table.isNotEmpty()) {
-                        item("table-h") { SectionHeader(core.view.tableTitle, motionItem().entrance(order), subtitle = core.view.tableNote, action = "Full table", onAction = { nav.openTable() }) }
+                        item("table-h") { SectionHeader("Table", motionItem().entrance(order), onAction = { nav.openTable() }) }
                         item("table") { TableWindow(core.view.table, core.club.id, motionItem().entrance(order)) }
                     }
                     Block.Fixtures -> item("fixtures") {

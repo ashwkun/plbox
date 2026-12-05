@@ -17,7 +17,7 @@ import com.plbox.app.ui.theme.Radii
 import com.plbox.app.ui.theme.Space
 
 /** Every section page's content starts this far under the header (design.md 3.8), the same on every tab. */
-internal val SECTION_TOP = 24.dp
+internal val SECTION_TOP = 16.dp
 
 /** A section page's list: [contentPadding] from the DetailScaffold plus [SECTION_TOP] on top. */
 @Composable

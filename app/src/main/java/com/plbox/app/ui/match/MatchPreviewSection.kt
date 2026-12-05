@@ -155,50 +155,7 @@ fun MatchPreviewSection(detail: MatchDetail?, contentPadding: PaddingValues) {
             if (extrasLoad.loading) sectionSkeleton(listOf(160, 180, 260))
             return@SectionList
         }
-        // 2. Table and stakes.
-        p.standings?.let { (h, a) ->
-            val e = i++
-            item(key = "table") {
-                SectionHeader(if (p.stakes != null) "Table and stakes" else "Table", top = topFor(e))
-                TableCard(m, h, a, p.stakes, followed, Modifier.entrance(e))
-            }
-        }
-        // 3. Form.
-        if (p.formHome.isNotEmpty() || p.formAway.isNotEmpty()) {
-            val e = i++
-            item(key = "form") {
-                SectionHeader("Form", subtitle = "Last 5 Premier League matches", top = topFor(e))
-                FormCard(m, p.formHome, p.formAway, Modifier.entrance(e))
-            }
-        }
-        // 4. Previous meetings (or the first-meeting line, which also stands in for block 7).
-        if (p.firstMeeting) {
-            val e = i++
-            item(key = "first") {
-                SectionHeader("Previous meetings", top = topFor(e))
-                DetailCard(Modifier.entrance(e)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PlIcon(PlIcons.history, null, size = 24.dp, tint = PlTheme.colors.onSurfaceVariant)
-                        Spacer(Modifier.width(12.dp))
-                        Text("First Premier League meeting", style = PlTheme.typography.titleSmall, color = PlTheme.colors.onSurface)
-                    }
-                }
-            }
-        } else if (p.meetings.isNotEmpty()) {
-            val e = i++
-            item(key = "meetings-header") { SectionHeader("Previous meetings", subtitle = "Premier League · newest first", top = topFor(e)) }
-            p.meetings.forEachIndexed { k, meeting ->
-                item(key = "meeting-${meeting.id}") { MeetingRow(meeting, k, p.meetings.size, Modifier.entrance(e)) }
-            }
-        }
-        // 5. Venue form and season.
-        p.venue?.let { v ->
-            val e = i++
-            item(key = "venue") {
-                SectionHeader("Venue form and season")
-                VenueCard(m, v, Modifier.entrance(e))
-            }
-        }
+        // Order: who's missing, who to watch, form, the table, head to head, the season, officials, news.
         // 6. Key players.
         if (p.keyPlayers.any) {
             val e = i++
@@ -207,25 +164,66 @@ fun MatchPreviewSection(detail: MatchDetail?, contentPadding: PaddingValues) {
                 KeyPlayers(m, p.keyPlayers, Modifier.entrance(e))
             }
         }
-        // 7. Head to head.
-        if (!p.firstMeeting) p.h2h?.let { h ->
+        // 3. Form.
+        if (p.formHome.isNotEmpty() || p.formAway.isNotEmpty()) {
+            val e = i++
+            item(key = "form") {
+                SectionHeader("Form", top = topFor(e))
+                FormCard(m, p.formHome, p.formAway, Modifier.entrance(e))
+            }
+        }
+        // 2. Table and stakes.
+        p.standings?.let { (h, a) ->
+            val e = i++
+            item(key = "table") {
+                SectionHeader(if (p.stakes != null) "Table and stakes" else "Table", top = topFor(e))
+                TableCard(m, h, a, p.stakes, followed, Modifier.entrance(e))
+            }
+        }
+        // Head to head: the all-time tiles, then the last meetings as colour rows, under one header.
+        if (p.firstMeeting) {
+            val e = i++
+            item(key = "first") {
+                SectionHeader("Head to head", top = topFor(e))
+                DetailCard(Modifier.entrance(e)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PlIcon(PlIcons.history, null, size = 24.dp, tint = PlTheme.colors.onSurfaceVariant)
+                        Spacer(Modifier.width(12.dp))
+                        Text("First Premier League meeting", style = PlTheme.typography.titleSmall, color = PlTheme.colors.onSurface)
+                    }
+                }
+            }
+        } else if (p.h2h != null || p.meetings.isNotEmpty()) {
             val e = i++
             item(key = "h2h") {
-                SectionHeader("Head to head")
-                H2HCard(m, h, Modifier.entrance(e))
+                SectionHeader("Head to head", top = topFor(e))
+                p.h2h?.let { h -> H2HCard(m, h, Modifier.entrance(e)) }
+            }
+            p.meetings.forEachIndexed { k, meeting ->
+                item(key = "meeting-${meeting.id}") {
+                    MeetingRow(meeting, k, p.meetings.size, Modifier.padding(top = if (k == 0 && p.h2h != null) Space.cardGap else 0.dp).entrance(e))
+                }
+            }
+        }
+        // 5. Venue form and season.
+        p.venue?.let { v ->
+            val e = i++
+            item(key = "venue") {
+                SectionHeader("Season")
+                VenueCard(m, v, Modifier.entrance(e))
             }
         }
         // 8. Officials and managers.
         if (tv != null || p.officials.isNotEmpty() || p.managers.any { it.second != null }) {
             val e = i++
             item(key = "officials") {
-                SectionHeader("Officials and managers")
+                SectionHeader("Officials")
                 OfficialsCard(p.officials, p.managers, Modifier.entrance(e), tv)
             }
         }
         // 9. Reading (E6: may lead with one press conference).
         if (p.reading.isNotEmpty() || press != null) {
-            item(key = "reading-header") { SectionHeader("Reading") }
+            item(key = "reading-header") { SectionHeader("News") }
             val e = i++
             press?.let { v -> item(key = "press-${v.id}") { PressConferenceRow(v, Modifier.entrance(e)) } }
             p.reading.forEachIndexed { k, n ->
@@ -869,13 +867,14 @@ private fun OfficialsCard(officials: List<Official>, managers: List<Pair<Club, P
             }
             if (officials.isNotEmpty()) Spacer(Modifier.height(12.dp))
         }
-        officials.forEach { o ->
-            Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The referee and the VAR only: assistants and the fourth official are noise here.
+        officials.filter { officialRole(it.role) == "Referee" || officialRole(it.role) == "VAR" }.forEach { o ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     officialRole(o.role),
                     style = PlTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
-                    modifier = Modifier.width(132.dp),
+                    modifier = Modifier.width(96.dp),
                 )
                 Text(o.name, style = PlTheme.typography.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
             }

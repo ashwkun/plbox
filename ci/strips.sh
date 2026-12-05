@@ -1,5 +1,5 @@
 #!/bin/bash
-# Turns emulator screen recordings into frame strips a reviewer can read as images:
+# Turns emulator screen recordings into frame strips that can be read as images:
 #   ci/strips.sh <dir with clip-*.mp4>   ->   <dir>/strip-<name>-<n>.png
 # Each strip is 8 frames side by side (10 fps, 270 px wide), so 0.8 s of motion per image;
 # a frame's timestamp is printed in its corner.

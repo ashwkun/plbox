@@ -14,6 +14,7 @@ sealed interface DeepLink {
     data class OpenPlayer(val id: String) : DeepLink
     data object OpenAlerts : DeepLink
     data object OpenSearch : DeepLink
+    data object OpenNews : DeepLink
     data class OpenTable(val after: Int?) : DeepLink
     data class OpenMatches(val mw: Int?) : DeepLink
     data class OpenStats(val board: String?) : DeepLink
@@ -43,11 +44,15 @@ sealed interface DeepLink {
             val first = segments.firstOrNull()
             val section = query["section"]?.lowercase()?.takeIf { it.isNotBlank() }
             return when (host) {
-                "tab" -> Tab.of(first)?.let(::OpenTab)
-                "today", "news" -> OpenTab(Tab.of(host)!!)
+                "tab" -> when (first?.lowercase()) {
+                    "stats" -> OpenStats(null)
+                    else -> Tab.of(first)?.let(::OpenTab)
+                }
+                "today" -> OpenTab(Tab.Today)
+                "news" -> OpenNews
                 "matches" -> first?.toIntOrNull()?.let { OpenMatches(it) } ?: OpenTab(Tab.Matches)
                 "table" -> (query["after"] ?: first)?.toIntOrNull()?.let { OpenTable(it) } ?: OpenTab(Tab.Table)
-                "stats" -> first?.let { OpenStats(it) } ?: OpenTab(Tab.Stats)
+                "stats" -> OpenStats(first)
                 "match" -> first?.let { OpenMatch(it, section) }
                 "club" -> first?.let { OpenClub(it, section) }
                 "player" -> first?.let { OpenPlayer(it) }

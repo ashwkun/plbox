@@ -79,6 +79,9 @@ class LiveMatchService : Service() {
             // A notification action (mute, unpin) wakes the loop early.
             withTimeoutOrNull(wait.toMillis()) { wake.receive() }
         }
+        // The match is over: no watchdog, and plan the next matches now rather than at the next 6-hour run.
+        Watchdog.cancel(this)
+        runCatching { ScheduleWorker.runNow(this) }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -101,6 +104,8 @@ class LiveMatchService : Service() {
             if (polled.any { it.match.isFinished }) FollowUpWorker.schedule(this)
             return null
         }
+        // Alive and needed: push the watchdog forward (it only ever fires if this service has been killed).
+        Watchdog.arm(this)
         pin(polled, settings.liveUpdates, zone, active)
         if (polled.any { it.match.isFinished }) FollowUpWorker.schedule(this)
 

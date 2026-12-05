@@ -88,14 +88,7 @@ fun PointsRaceCard(race: Race?, clubs: List<Club>, defaults: List<String>, modif
             .padding(vertical = Space.l)
             .testTag("points-race"),
     ) {
-        Text("Points race", style = PlTheme.typography.titleMedium, color = colors.onSurface, modifier = Modifier.padding(horizontal = Space.l))
-        Text(
-            race?.let { "Points after each of the first ${it.upTo} matchweeks" } ?: "Points after each matchweek",
-            style = PlTheme.typography.bodySmall,
-            color = colors.caption,
-            modifier = Modifier.padding(horizontal = Space.l),
-        )
-        Spacer(Modifier.height(Space.m))
+        // The "Points race" section header names it; the card is the chart and the club chips only.
         if (race == null || race.upTo < 2) {
             Skeleton(Modifier.padding(horizontal = Space.l).fillMaxWidth().height(ChartHeight), RoundedCornerShape(Radii.tile))
         } else {

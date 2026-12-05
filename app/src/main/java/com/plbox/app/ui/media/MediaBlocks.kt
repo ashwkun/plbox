@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -82,8 +83,7 @@ fun SourceCaption(text: String, modifier: Modifier = Modifier) {
 private val PHOTO_TILE: Dp = 240.dp
 
 /**
- * The Photos carousel (Summary S7/S8, after Key events): the newest 8 agency photos, 3:2 at 240 dp with their title
- * under each (2 lines), 8 dp apart, then "Photos · Premier League". A tap opens the full-screen pager on that photo;
+ * The Photos carousel (Summary S7/S8, after Key events): the newest 8 agency photos, 3:2 at 240 dp, 8 dp apart, then "Photos · Premier League". A tap opens the full-screen pager on that photo;
  * the photo expands from its tile ([MediaKeys.photo]).
  */
 @Composable
@@ -104,7 +104,6 @@ fun PhotoCarousel(photos: List<MatchPhoto>, from: String, modifier: Modifier = M
 
 @Composable
 private fun PhotoTile(photo: MatchPhoto, from: String, onOpen: () -> Unit) {
-    val colors = PlTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(Radii.thumbnail)
     Column(
@@ -114,15 +113,9 @@ private fun PhotoTile(photo: MatchPhoto, from: String, onOpen: () -> Unit) {
             .clickable(interaction, ripple(bounded = false), role = Role.Button, onClickLabel = "View photo") { onOpen() }
             .semantics(mergeDescendants = true) { contentDescription = "Photo: ${photo.title}" },
     ) {
+        // No title under each tile: the agency titles are the same "Chelsea FC v Liverpool -
+        // Premier League 2026/27" on every photo. The pager shows a photo's own title.
         MatchPhotoImage(photo, Modifier.fillMaxWidth().aspectRatio(3f / 2f), shape, MediaKeys.photo(photo.id, from))
-        Text(
-            photo.title,
-            style = PlTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = Space.s, start = 4.dp, end = 4.dp).heightIn(min = 32.dp),
-        )
     }
 }
 
@@ -165,36 +158,57 @@ fun GoalPhotoThumb(photo: MatchPhoto, from: String, modifier: Modifier = Modifie
 
 /**
  * The Info tab's hero (E5): the ground's photo 16:9 in a hero card (radius 32) with the photo scrim, its name in
- * titleLarge, then "London · Capacity 62,850" (from S7 "Attendance 61,212 · Capacity 62,850"); "Photo ·
- * TheSportsDB" under it. [ground] is the match's own name for the ground when SDP has one.
+ * titleLarge with the city under it, then the numbers as stat columns ("39,619 / Attendance", "41,798 / Capacity");
+ * "Photo · TheSportsDB" under it. [ground] is the
+ * match's own name for the ground when SDP has one.
  */
 @Composable
 fun VenueHero(venue: Venue, ground: String?, attendance: Int?, modifier: Modifier = Modifier) {
     val name = ground ?: venue.name
-    val facts = listOfNotNull(
-        venue.city,
-        attendance?.let { "Attendance ${Format.thousands(it)}" },
-        venue.capacity?.let { "Capacity ${Format.thousands(it)}" },
-    ).joinToString(" · ")
+    val stats = listOfNotNull(
+        attendance?.let { Format.thousands(it) to "Attendance" },
+        venue.capacity?.let { Format.thousands(it) to "Capacity" },
+    )
+    val spoken = (listOfNotNull(name, venue.city) + stats.map { "${it.second} ${it.first}" }).joinToString(". ")
     Column(modifier) {
         Box(
             Modifier
                 .padding(horizontal = Space.screen)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(Radii.hero))
-                .clearAndSetSemantics { contentDescription = "$name. $facts" },
+                .clearAndSetSemantics { contentDescription = spoken },
         ) {
             VenuePhoto(venue.photo, Modifier.fillMaxWidth())
             PhotoScrim(Modifier.matchParentSize())
-            Column(Modifier.align(Alignment.BottomStart).padding(start = Space.heroPadding, end = Space.heroPadding, bottom = Space.l)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PlIcon(PlIcons.stadium, null, size = 20.dp, tint = Color.White)
-                    Text(name, style = PlTheme.typography.titleLarge, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = Space.heroPadding, end = Space.heroPadding, bottom = Space.l),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PlIcon(PlIcons.stadium, null, size = 20.dp, tint = Color.White)
+                        Text(name, style = PlTheme.typography.titleLarge, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    venue.city?.let { Text(it, style = PlTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.padding(top = 2.dp)) }
                 }
-                if (facts.isNotEmpty()) Text(facts, style = PlTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.88f), modifier = Modifier.padding(top = 4.dp))
+                VenueStats(stats, Color.White, Color.White.copy(alpha = 0.72f), Modifier.padding(start = Space.m))
             }
         }
         SourceCaption("Photo · TheSportsDB")
+    }
+}
+
+/** A ground's numbers side by side: each value over its label, right-aligned. */
+@Composable
+private fun VenueStats(stats: List<Pair<String, String>>, value: Color, label: Color, modifier: Modifier = Modifier) {
+    if (stats.isEmpty()) return
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.l)) {
+        stats.forEach { (v, l) ->
+            Column(horizontalAlignment = Alignment.End) {
+                Text(v, style = PlTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = value, maxLines = 1, softWrap = false)
+                Text(l, style = PlTheme.typography.labelSmall, color = label, maxLines = 1, softWrap = false)
+            }
+        }
     }
 }
 
@@ -245,15 +259,16 @@ fun WeatherLine(forecast: KickoffForecast, modifier: Modifier = Modifier) {
 
 /**
  * The Club page's Ground card (E5, after the season blocks): the photo 16:9 on top of a card (radius 28), then the
- * name, "Capacity 62,850 · Opened 2019" and the city; "Photo · TheSportsDB" under it.
+ * name over the city, with the capacity and the year it opened as stat columns on the right; "Photo · TheSportsDB"
+ * under it.
  */
 @Composable
 fun GroundCard(venue: Venue, modifier: Modifier = Modifier) {
     val colors = PlTheme.colors
-    val facts = listOfNotNull(
-        venue.capacity?.let { "Capacity ${Format.thousands(it)}" },
-        venue.opened?.let { "Opened $it" },
-    ).joinToString(" · ")
+    val stats = listOfNotNull(
+        venue.capacity?.let { Format.thousands(it) to "Capacity" },
+        venue.opened?.let { "$it" to "Opened" },
+    )
     Column(modifier) {
         Column(
             Modifier
@@ -264,10 +279,12 @@ fun GroundCard(venue: Venue, modifier: Modifier = Modifier) {
                 .semantics(mergeDescendants = true) {},
         ) {
             VenuePhoto(venue.photo, Modifier.fillMaxWidth())
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(venue.name, style = PlTheme.typography.titleMedium, color = colors.onSurface)
-                if (facts.isNotEmpty()) Text(facts, style = PlTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                venue.city?.let { Text(it, style = PlTheme.typography.bodySmall, color = colors.caption) }
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(venue.name, style = PlTheme.typography.titleMedium, color = colors.onSurface)
+                    venue.city?.let { Text(it, style = PlTheme.typography.bodySmall, color = colors.caption) }
+                }
+                VenueStats(stats, colors.onSurface, colors.caption, Modifier.padding(start = Space.m))
             }
         }
         SourceCaption("Photo · TheSportsDB")

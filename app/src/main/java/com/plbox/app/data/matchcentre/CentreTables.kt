@@ -126,8 +126,7 @@ class CentreTables(private val standings: Table, season: List<Match>) {
             val toPlay = dayMatches.count { it.isUpcoming }
             if (beforeToday) return TableView(TableMode.AsItStands, "Before today", null, base.map { TableRowView(it, null) })
             val title = when {
-                live > 0 -> "As it stands · $live live"
-                toPlay > 0 -> "As it stands · $toPlay to play"
+                live > 0 || toPlay > 0 -> com.plbox.app.data.asItStandsTitle(live, toPlay, londonDate(now) == day)
                 londonDate(now) == day -> "Final for today"
                 else -> "Final for ${shortDate(day)}"
             }

@@ -506,7 +506,7 @@ private fun InThisStory(page: StoryPage, onLeave: (() -> Unit) -> Unit, modifier
     val colors = PlTheme.colors
     val clubs = remember(page.story) { page.story.clubIds.filter { it in currentClubIds }.distinct().take(6).map { Clubs.get(it) } }
     if (clubs.isEmpty() && page.matches.isEmpty() && page.players.isEmpty()) return
-    Column(modifier.fillMaxWidth().padding(horizontal = Reader.margin).padding(top = 32.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = Reader.margin).padding(top = 24.dp)) {
         Text("In this story", style = PlTheme.typography.titleMedium, color = colors.onSurface, modifier = Modifier.semantics { heading() })
         FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             page.matches.forEach { m: Match ->
@@ -550,7 +550,7 @@ private fun Actions(s: Story, web: (String) -> Unit, modifier: Modifier) {
         else -> "Open on premierleague.com" to s.webUrl
     }
     Row(
-        modifier.fillMaxWidth().padding(horizontal = Reader.margin).padding(top = 28.dp),
+        modifier.fillMaxWidth().padding(horizontal = Reader.margin).padding(top = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

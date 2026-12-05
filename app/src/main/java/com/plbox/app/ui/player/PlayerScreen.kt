@@ -167,8 +167,8 @@ private fun PlayerHeader(
     val nav = LocalNavigator.current
     val palette = club?.palette ?: Clubs.FALLBACK
     // The palette eases in (defaultEffects) when the club lands after a push without a hint, instead of snapping.
-    val fill by animateColorAsState(Color(palette.field), PlTheme.motion.defaultEffectsSpec(), label = "player-field")
-    val on by animateColorAsState(ClubColors.onPanel(palette, Color(palette.field)), PlTheme.motion.defaultEffectsSpec(), label = "player-on")
+    val fill by animateColorAsState(com.plbox.app.ui.components.liftedFill(palette, Color(palette.field)), PlTheme.motion.defaultEffectsSpec(), label = "player-field")
+    val on by animateColorAsState(ClubColors.onPanel(palette, com.plbox.app.ui.components.liftedFill(palette, Color(palette.field))), PlTheme.motion.defaultEffectsSpec(), label = "player-on")
     val age = remember(player?.birth) { player?.age(AppClock.today()) }
     ImmersiveHeader(
         background = {
@@ -385,7 +385,7 @@ private fun PlayerBody(vm: PlayerPageViewModel, padding: PaddingValues) {
                         "International",
                         style = PlTheme.typography.titleSmall,
                         color = PlTheme.colors.onSurface,
-                        modifier = Modifier.animateItem().padding(start = Space.screen + 4.dp, top = Space.xl, bottom = Space.s),
+                        modifier = Modifier.animateItem().padding(start = Space.screen + 4.dp, top = Space.sectionAbove, bottom = Space.s),
                     )
                 }
                 national.forEachIndexed { i, row ->

@@ -120,16 +120,27 @@ class PlboxApp : Application(), SingletonImageLoader.Factory {
     private fun createChannels() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannelGroup(NotificationChannelGroup(GROUP, "Matches"))
+        RETIRED.forEach { runCatching { nm.deleteNotificationChannel(it) } }
+        // ninety's alert sound: one soft low tap (E5, 0.3 s, -14 dBFS), made to stay pleasant
+        // when it plays twenty times a match.
+        val sound = android.net.Uri.parse("android.resource://$packageName/${R.raw.ninety_alert}")
+        val attrs = android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_EVENT)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
         // content.md 6.1: ids kept from 0.1, display names renamed, `news` added.
         val channels = listOf(
             NotificationChannel(CH_GOALS, "Goals and red cards", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Goals, goals ruled out, penalties and red cards in your matches"
+                setSound(sound, attrs)
             },
             NotificationChannel(CH_EVENTS, "Match status", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "Kick-off, half-time, full time, abandoned"
+                setSound(sound, attrs)
             },
             NotificationChannel(CH_PREMATCH, "Line-ups and fixtures", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "Line-ups, kick-off moved, time confirmed, postponed"
+                setSound(sound, attrs)
             },
             NotificationChannel(CH_NEWS, "Team news and highlights", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Team news, bans, highlights and monthly awards, without sound"
@@ -145,9 +156,11 @@ class PlboxApp : Application(), SingletonImageLoader.Factory {
 
     companion object {
         const val GROUP = "matches"
-        const val CH_GOALS = "goals"
-        const val CH_EVENTS = "events"
-        const val CH_PREMATCH = "prematch"
+        const val CH_GOALS = com.plbox.app.live.Channels.GOALS
+        const val CH_EVENTS = com.plbox.app.live.Channels.EVENTS
+        const val CH_PREMATCH = com.plbox.app.live.Channels.PREMATCH
+        /** Channel ids before the custom sound; deleted so the old, default-sound channels leave Settings. */
+        private val RETIRED = listOf("goals", "events", "prematch")
         const val CH_LIVE = "live"
         const val CH_NEWS = "news"
     }

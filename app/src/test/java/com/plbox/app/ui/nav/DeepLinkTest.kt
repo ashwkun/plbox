@@ -9,7 +9,7 @@ class DeepLinkTest {
         assertEquals(DeepLink.OpenTab(Tab.Today), DeepLink.parse("plbox://tab/today"))
         assertEquals(DeepLink.OpenTab(Tab.Matches), DeepLink.parse("plbox://tab/matches"))
         assertEquals(DeepLink.OpenTab(Tab.Table), DeepLink.parse("plbox://tab/table"))
-        assertEquals(DeepLink.OpenTab(Tab.Stats), DeepLink.parse("plbox://tab/stats"))
+        assertEquals(DeepLink.OpenStats(null), DeepLink.parse("plbox://tab/stats"))
         assertEquals(DeepLink.OpenTab(Tab.News), DeepLink.parse("plbox://tab/news"))
         assertEquals(DeepLink.OpenTab(Tab.Today), DeepLink.parse("plbox://today"))
         assertNull(DeepLink.parse("plbox://tab/fixtures"))

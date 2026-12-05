@@ -226,12 +226,7 @@ private fun LazyListScope.summaryBlocks(
         }
     }
     elsewhere(model.elsewhere)
-    if (!s.info.isEmpty) {
-        block("info", stagger) {
-            SectionHeader("Match info")
-            MatchInfoCard(s.info, m)
-        }
-    }
+    // Match info lives in the Info tab only: no second copy at the end of Live and Summary.
 }
 
 /**
@@ -293,19 +288,15 @@ private fun LazyListScope.afterWhistleBlocks(
             ReactionVideos(com.plbox.app.ui.media.LocalMatchMedia.current?.reactions.orEmpty())
         }
     }
-    if (!s.info.isEmpty) {
-        block("info", stagger) {
-            SectionHeader("Match info")
-            MatchInfoCard(s.info, m)
-        }
-    }
+    // Match info lives in the Info tab only: no second copy at the end of Live and Summary.
 }
 
 // ---- Shared blocks --------------------------------------------------------------------------------------
 
 private fun LazyListScope.whatItMeans(model: CentreModel, w: com.plbox.app.data.matchcentre.WhatItMeans, stagger: Stagger) {
     block("whatItMeans", stagger) {
-        SectionHeader("What it means")
+        val nav = com.plbox.app.ui.nav.LocalNavigator.current
+        SectionHeader("What it means", top = Space.l, onAction = { nav.openTable() })
         WhatItMeansCard(w, model.match)
     }
 }

@@ -46,12 +46,41 @@ class MatchNotifier(private val context: Context, private val icons: Boolean = t
 
     // ---- Event notifications ----
 
-    /** Performs one poll's operations in order. */
+    /**
+     * Performs one poll's operations in order. One notification per match: every in-match fact — line-ups, kick-off, goals, red cards, half-time, full time, highlights,
+     * called off — is posted to the match's one tag, so the newest replaces the last (and still alerts, unless it is
+     * a silent update). An update for an older fact (a scorer named after the next goal) never overwrites a newer
+     * one. No group summaries; a cancelled fact leaves the match's notification to the newest fact.
+     */
     suspend fun apply(ops: List<AlertOp>) {
         for (op in ops) when (op) {
-            is AlertOp.Cancel -> nm.cancel(op.tag, 0)
-            is AlertOp.Post -> post(op.spec.tag, if (op.spec.summary) summary(op.spec) else notification(op.spec))
+            is AlertOp.Cancel -> if (!op.tag.isMatchFact() && !op.tag.startsWith("group:")) nm.cancel(op.tag, 0)
+            is AlertOp.Post -> {
+                if (op.spec.summary) continue
+                val spec = perMatch(op.spec)
+                if (spec.tag.startsWith(MATCH_TAG) && olderThanShown(spec)) continue
+                post(spec.tag, notification(spec, icon = iconFor(op.spec.tag)))
+            }
         }
+    }
+
+    private fun String.isMatchFact() = MATCH_FACTS.any { startsWith(it) }
+
+    /** A match fact on its match's one tag, out of any group, without buttons (a tap opens the right section). */
+    private fun perMatch(spec: AlertSpec): AlertSpec {
+        val id = spec.matchId ?: return spec
+        if (!spec.tag.isMatchFact()) return spec
+        return spec.copy(tag = "$MATCH_TAG$id", group = null, actions = emptyList())
+    }
+
+    /** True when the match's notification already shows a newer fact than [spec]. */
+    private fun olderThanShown(spec: AlertSpec): Boolean {
+        val at = spec.at?.toEpochMilli() ?: return false
+        val shown = runCatching {
+            context.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.tag == spec.tag }
+                ?.notification?.extras?.getLong(EXTRA_FACT_AT, 0L)
+        }.getOrNull()?.takeIf { it > 0L } ?: return false
+        return shown > at
     }
 
     @SuppressLint("MissingPermission")
@@ -59,10 +88,31 @@ class MatchNotifier(private val context: Context, private val icons: Boolean = t
         if (enabled()) runCatching { nm.notify(tag, 0, n) }
     }
 
+    /**
+     * The small icon says what happened: the ball for a goal (or one ruled out), on the scorer's club colour, a red card, the
+     * whistle at kick-off, a timer at half-time, the chequered flag at full time, the line-up, play for highlights,
+     * a crossed calendar when called off, a calendar for a moved fixture, news, a trophy; else the "90′" mark.
+     */
+    private fun iconFor(tag: String): Int = when {
+        // A goal is the ball, on a circle in the scoring club's colour (setColor from the alert's colourClub).
+        tag.startsWith("goal:") || tag == "test" -> R.drawable.ic_ball
+        tag.startsWith("red:") -> R.drawable.ic_red_card
+        tag.startsWith("ko:") -> R.drawable.ic_whistle
+        tag.startsWith("ht:") -> R.drawable.ic_half_time
+        tag.startsWith("ft:") -> R.drawable.ic_full_time
+        tag.startsWith("lineups:") -> R.drawable.ic_groups_fill
+        tag.startsWith("hl:") -> R.drawable.ic_play_arrow
+        tag.startsWith("off:") -> R.drawable.ic_called_off
+        tag.startsWith("fx:") -> R.drawable.ic_fixture_change
+        tag.startsWith("tn:") || tag.startsWith("ban:") -> R.drawable.ic_newspaper_fill
+        tag.startsWith("award:") -> R.drawable.ic_emoji_events_fill
+        else -> R.drawable.ic_notification
+    }
+
     /** One catalogue notification (content.md 6.3), styled per design.md 5.1. */
-    suspend fun notification(spec: AlertSpec): Notification {
+    suspend fun notification(spec: AlertSpec, icon: Int = iconFor(spec.tag)): Notification {
         val b = NotificationCompat.Builder(context, spec.channel)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(icon)
             .setColor(colour(spec.colourClub))
             .setContentTitle(spec.title)
             .setContentText(spec.text)
@@ -75,7 +125,7 @@ class MatchNotifier(private val context: Context, private val icons: Boolean = t
             .setCategory(if (spec.channel == Channels.NEWS) NotificationCompat.CATEGORY_RECOMMENDATION else NotificationCompat.CATEGORY_EVENT)
             // A silent post never peeks (the match on screen, catch-up, corrections): high priority only when it sounds.
             .setPriority(if (spec.channel == Channels.GOALS && !spec.silent) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-        spec.at?.let { b.setWhen(it.toEpochMilli()).setShowWhen(true) }
+        spec.at?.let { b.setWhen(it.toEpochMilli()).setShowWhen(true).addExtras(android.os.Bundle().apply { putLong(EXTRA_FACT_AT, it.toEpochMilli()) }) }
         spec.group?.let { b.setGroup(it).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN) }
         spec.bigText?.let { b.setStyle(NotificationCompat.BigTextStyle().bigText(it)) }
         spec.icon?.let { icon -> largeIcon(icon)?.let(b::setLargeIcon) }
@@ -118,7 +168,9 @@ class MatchNotifier(private val context: Context, private val icons: Boolean = t
      */
     suspend fun live(model: LiveUpdateModel, promote: Boolean): Notification {
         val b = NotificationCompat.Builder(context, Channels.LIVE)
-            .setSmallIcon(R.drawable.ic_notification)
+            // A live match: the scoreboard in the status bar and on the notification (a ball reads as a cog at 18 dp;
+            // it stays as the tracker on the progress bar, where it is drawn large).
+            .setSmallIcon(R.drawable.ic_scoreboard_fill)
             .setColor(BRAND)
             .setContentTitle(model.title)
             .setContentText(model.text)
@@ -142,25 +194,53 @@ class MatchNotifier(private val context: Context, private val icons: Boolean = t
         return b.build()
     }
 
+    /**
+     * The bar tells the match. Android draws the bar itself from a description — stretches with
+     * a colour, and square markers with a colour — so the app can't draw balls or circles on it. Within that:
+     * - every goal is its own short block, cut out of the line by a break on each side and coloured in the scoring
+     *   club's colour (a small team-coloured tick at the minute); the rest of the bar is a neutral grey that is no
+     *   club's colour, and the crests
+     *   at the ends say whose colour is whose;
+     * - red cards are red square markers (a red square is a red card); goals have no marker;
+     * - the filled part is the time played, the text names every event.
+     */
     private suspend fun progress(model: LiveUpdateModel): NotificationCompat.ProgressStyle {
+        val max = model.max
+        // The two clubs' colours, kept apart from each other (the clash rule for data colours) on a light card.
+        val (homeColour, awayColour) = ClubColors.dataPair(
+            Clubs.get(model.homeClub).palette, Clubs.get(model.awayClub).palette, Color.White, dark = false, fallback = Color(BRAND),
+        ).let { (h, a) -> h.toArgb() to a.toArgb() }
+        val goals = model.points.filter { !it.red }.sortedBy { it.position }
+        val segments = ArrayList<NotificationCompat.ProgressStyle.Segment>()
+        var start = 0
+        for (g in goals) {
+            // The block spans GOAL_BLOCK minutes ending at the goal's minute, never overlapping the one before.
+            val blockStart = (g.position - GOAL_BLOCK).coerceIn(start, max)
+            val blockEnd = g.position.coerceIn(blockStart, max)
+            if (blockStart > start) segments += NotificationCompat.ProgressStyle.Segment(blockStart - start).setColor(BAR)
+            if (blockEnd > blockStart) {
+                segments += NotificationCompat.ProgressStyle.Segment(blockEnd - blockStart)
+                    .setColor(if (g.clubId == model.homeClub) homeColour else awayColour)
+            }
+            start = blockEnd
+        }
+        if (max > start) segments += NotificationCompat.ProgressStyle.Segment(max - start).setColor(BAR)
         val style = NotificationCompat.ProgressStyle()
             .setStyledByProgress(true)
-            .setProgressSegments(
-                listOf(
-                    NotificationCompat.ProgressStyle.Segment(model.segments[0]).setColor(BRAND),
-                    NotificationCompat.ProgressStyle.Segment(model.segments[1]).setColor(SECOND_HALF),
-                ),
-            )
+            .setProgressSegments(segments)
             .setProgressPoints(
-                model.points.map { p ->
-                    NotificationCompat.ProgressStyle.Point(p.position.coerceIn(1, model.max - 1))
-                        .setColor(if (p.red) RED else colour(p.clubId))
+                model.points.filter { it.red }.map { p ->
+                    NotificationCompat.ProgressStyle.Point(p.position.coerceIn(1, max - 1)).setColor(RED)
                 },
             )
-            .setProgress(model.progress.coerceIn(0, model.max))
-        crest(model.homeClub)?.let { style.setProgressStartIcon(IconCompat.createWithBitmap(it)) }
-        crest(model.awayClub)?.let { style.setProgressEndIcon(IconCompat.createWithBitmap(it)) }
-        if (model.tracker) style.setProgressTrackerIcon(IconCompat.createWithResource(context, R.drawable.ic_sports_soccer_fill))
+            .setProgress(model.progress.coerceIn(0, max))
+        // The bar can't say whose red card a red marker is (team colours include red), so the crest does: the side that
+        // is down a man carries a small red card on its crest's corner, two for two.
+        val reds = model.points.filter { it.red }.groupingBy { it.clubId }.eachCount()
+        crest(model.homeClub)?.let { style.setProgressStartIcon(IconCompat.createWithBitmap(carded(it, reds[model.homeClub] ?: 0))) }
+        crest(model.awayClub)?.let { style.setProgressEndIcon(IconCompat.createWithBitmap(carded(it, reds[model.awayClub] ?: 0))) }
+        // No tracker icon: the filled part of the bar already shows how far the match has gone and
+        // the minute leads the text; a ball at the current minute only looked like another goal.
         return style
     }
 
@@ -260,6 +340,28 @@ class MatchNotifier(private val context: Context, private val icons: Boolean = t
     }
 
     /** The club crest on a white disc, so dark crests read on any shade. */
+    /** [crest] with [count] red cards (at most two shown) on its lower-right corner, each with a white edge. */
+    private fun carded(crest: Bitmap, count: Int): Bitmap {
+        if (count <= 0) return crest
+        val out = crest.copy(Bitmap.Config.ARGB_8888, true)
+        val c = Canvas(out)
+        val w = ICON * 0.26f
+        val h = ICON * 0.36f
+        val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
+        val card = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = RED }
+        repeat(count.coerceAtMost(2)) { i ->
+            val right = ICON - ICON * 0.04f - i * w * 0.45f
+            val bottom = ICON - ICON * 0.02f - i * h * 0.12f
+            c.save()
+            c.rotate(12f, right - w / 2, bottom - h / 2)
+            val r = RectF(right - w, bottom - h, right, bottom)
+            c.drawRoundRect(RectF(r.left - 6f, r.top - 6f, r.right + 6f, r.bottom + 6f), 10f, 10f, edge)
+            c.drawRoundRect(r, 7f, 7f, card)
+            c.restore()
+        }
+        return out
+    }
+
     private suspend fun crest(clubId: String): Bitmap? {
         val key = "c$clubId"
         cache[key]?.let { return it }
@@ -276,12 +378,24 @@ class MatchNotifier(private val context: Context, private val icons: Boolean = t
     }
 
     companion object {
+        /** Tags of the facts that share their match's one notification. */
+        private val MATCH_FACTS = listOf("ko:", "goal:", "red:", "ht:", "ft:", "hl:", "off:", "lineups:")
+        private const val MATCH_TAG = "match:"
+        /** When the fact on a match notification happened (only facts that know it). */
+        private const val EXTRA_FACT_AT = "plbox.fact_at"
+
         /** The foreground service's id; the first Live Update replaces it, the second uses the next id. */
         const val LIVE_ID = 7
         const val LIVE_SLOTS = 2
         val BRAND = 0xFF5A2BD6.toInt()
         val SECOND_HALF = 0xFF7B56E8.toInt()
         val RED = 0xFFD7263D.toInt()
+        /** The live bar: a neutral grey that is no club's colour, so only goals carry team colour. */
+        val BAR = 0xFF8E8A99.toInt()
+        /** A goal marker on the live bar: white, like the ball. */
+        val GOAL = 0xFFFFFFFF.toInt()
+        /** A goal's block on the live bar, in minutes: a tick, small on purpose. */
+        const val GOAL_BLOCK = 1
         private const val ICON = 256
         private const val RING = 6f
         private val cache = ConcurrentHashMap<String, Bitmap>()

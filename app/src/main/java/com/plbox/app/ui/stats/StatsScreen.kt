@@ -103,29 +103,32 @@ internal val seasonLabel: String get() = "${PlApi.SEASON}/${(PlApi.SEASON + 1) %
  * player or club, so people on both boards slide to their new place while values count to their new numbers.
  */
 @Composable
-fun StatsScreen(board: String?) {
+internal fun StatsBody(
+    board: String?,
+    clubs: Boolean,
+    list: androidx.compose.foundation.lazy.LazyListState,
+    padding: PaddingValues,
+) {
     val context = LocalContext.current
     val vm = feedViewModel { StatsViewModel(context.app) }
     val initial = remember(board) { Board.parse(board) }
-    var route by rememberSaveable(board) { mutableStateOf(initial.route) }
     var lastPlayers by rememberSaveable(board) { mutableStateOf((initial as? Board.Players)?.board?.key ?: PlayerBoard.Goals.key) }
     var lastClubs by rememberSaveable(board) { mutableStateOf((initial as? Board.Clubs)?.board?.key ?: ClubBoard.Goals.key) }
-    val selected = remember(route) { Board.parse(route) }
+    // Players or Clubs is the Table page's choice; each keeps its own last board.
+    val selected = remember(clubs, lastPlayers, lastClubs) { if (clubs) Board.parse("clubs:$lastClubs") else Board.parse(lastPlayers) }
     fun select(b: Board) {
-        route = b.route
         when (b) {
             is Board.Players -> lastPlayers = b.board.key
             is Board.Clubs -> lastClubs = b.board.key
         }
     }
 
-    val mw by vm.matchweek.state.collectAsStateWithLifecycle()
     val awards by vm.awards.state.collectAsStateWithLifecycle()
-    val clubs by vm.clubs.state.collectAsStateWithLifecycle()
+    val clubLoad by vm.clubs.state.collectAsStateWithLifecycle()
 
     // Player board feeds: the 25-row board, and the 50-row one once "Show top 50" is tapped.
     val playerBoard = (selected as? Board.Players)?.board
-    var limit by rememberSaveable(route) { mutableIntStateOf(StatsViewModel.LIMIT) }
+    var limit by rememberSaveable(selected.route) { mutableIntStateOf(StatsViewModel.LIMIT) }
     val baseFeed = remember(playerBoard) { playerBoard?.let { vm.board(it, StatsViewModel.LIMIT) } }
     val moreFeed = remember(playerBoard, limit) { if (playerBoard != null && limit > StatsViewModel.LIMIT) vm.board(playerBoard, limit) else null }
     val base = baseFeed?.state?.collectAsStateWithLifecycle()?.value
@@ -139,73 +142,40 @@ fun StatsScreen(board: String?) {
     val waiting = playerBoard != null && current == null && base?.failed != true && held != null
     val dim by androidx.compose.animation.core.animateFloatAsState(if (waiting) 0.6f else 1f, PlTheme.motion.fastEffectsSpec(), label = "boardDim")
 
-    // The podium rises once, on the tab's first entry (A13): the flag lives above the board's AnimatedContent and
-    // the lazy item, so a board switch, a Players | Clubs switch or a return to the tab never replays it.
-    val podiumRisen = rememberSaveable { mutableStateOf(false) }
-
-    val scroll = rememberRootScroll()
-    OnReselect(Tab.Stats) { scroll.toTop() }
-    val subtitle = mw.value?.let { "$seasonLabel · after matchweek $it" } ?: seasonLabel
-    val shown: Load<*>? = if (selected is Board.Clubs) clubs else (more?.takeIf { it.value != null } ?: base)
+    val podiumRisen = rememberSaveable { mutableStateOf(true) }
+    val shown: Load<*>? = if (selected is Board.Clubs) clubLoad else (more?.takeIf { it.value != null } ?: base)
     val refreshing = shown?.refreshing == true || awards.refreshing
 
-    RootScaffold(
-        title = "Stats",
-        subtitle = subtitle,
-        actions = { SearchAction(); AlertsAction() },
-        scroll = scroll,
-        banner = if (shown?.stale == true) ({ StaleBanner(shown.updatedAt) }) else null,
-    ) { padding ->
-        com.plbox.app.ui.components.PlPullToRefresh(
-            refreshing = refreshing,
-            onRefresh = { vm.refresh() },
-            topInset = padding.calculateTopPadding(),
-        ) {
-            LazyColumn(state = scroll.list, contentPadding = rootPadding(padding), modifier = Modifier.fillMaxSize()) {
-                item("mode", contentType = "mode") {
-                    ModeToggle(
-                        players = selected is Board.Players,
-                        onPlayers = { select(Board.parse(lastPlayers)) },
-                        onClubs = { select(Board.parse("clubs:$lastClubs")) },
+    com.plbox.app.ui.components.PlPullToRefresh(
+        refreshing = refreshing,
+        onRefresh = { vm.refresh() },
+        topInset = padding.calculateTopPadding(),
+    ) {
+        LazyColumn(state = list, contentPadding = rootPadding(padding), modifier = Modifier.fillMaxSize()) {
+            if (shown?.stale == true) item("stale", contentType = "stale") {
+                Box(Modifier.fillMaxWidth().padding(top = Space.s), contentAlignment = Alignment.Center) { StaleBanner(shown.updatedAt) }
+            }
+            when (selected) {
+                is Board.Players -> {
+                    item("chips", contentType = "chips") {
+                        BoardChips(PlayerBoard.entries, selected.board, { it.chip }, { it.key }) { select(Board.Players(it)) }
+                    }
+                    playerBoardSection(
+                        selected.board, base, more, limit,
+                        onMore = { limit = StatsViewModel.MORE }, onRetry = { baseFeed?.refresh() },
+                        held = held.takeIf { waiting }, dim = { dim }, risen = podiumRisen,
                     )
+                    awardsSection(awards)
                 }
-                when (selected) {
-                    is Board.Players -> {
-                        awardsSection(awards)
-                        item("chips", contentType = "chips") {
-                            BoardChips(PlayerBoard.entries, selected.board, { it.chip }, { it.key }) { select(Board.Players(it)) }
-                        }
-                        playerBoardSection(
-                            selected.board, base, more, limit,
-                            onMore = { limit = StatsViewModel.MORE }, onRetry = { baseFeed?.refresh() },
-                            held = held.takeIf { waiting }, dim = { dim }, risen = podiumRisen,
-                        )
+                is Board.Clubs -> {
+                    item("chips", contentType = "chips") {
+                        BoardChips(ClubBoard.entries, selected.board, { it.chip }, { it.key }) { select(Board.Clubs(it)) }
                     }
-                    is Board.Clubs -> {
-                        item("chips", contentType = "chips") {
-                            BoardChips(ClubBoard.entries, selected.board, { it.chip }, { it.key }) { select(Board.Clubs(it)) }
-                        }
-                        clubBoardSection(selected.board, clubs, onRetry = { vm.clubs.refresh() }, risen = podiumRisen)
-                    }
+                    clubBoardSection(selected.board, clubLoad, onRetry = { vm.clubs.refresh() }, risen = podiumRisen)
                 }
             }
         }
     }
-}
-
-/** Players | Clubs: the shared SegmentedButtonRow (40 dp, full width). */
-@Composable
-private fun ModeToggle(players: Boolean, onPlayers: () -> Unit, onClubs: () -> Unit) {
-    com.plbox.app.ui.components.SegmentedButtonRow(
-        segments = listOf(
-            com.plbox.app.ui.components.Segment("Players", "stats-players"),
-            com.plbox.app.ui.components.Segment("Clubs", "stats-clubs"),
-        ),
-        selected = if (players) 0 else 1,
-        onSelect = { if (it == 0) onPlayers() else onClubs() },
-        modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.xs),
-        fill = true,
-    )
 }
 
 /** Single-select filter chips (the shared PlFilterChip) in a scrolling row; the selected chip is brought into view. */
@@ -222,7 +192,7 @@ private fun <T> BoardChips(all: List<T>, selected: T, label: (T) -> String, key:
         state = state,
         contentPadding = PaddingValues(horizontal = Space.screen),
         horizontalArrangement = Arrangement.spacedBy(Space.s),
-        modifier = Modifier.fillMaxWidth().padding(top = Space.l, bottom = Space.m),
+        modifier = Modifier.fillMaxWidth().padding(top = Space.m, bottom = Space.m),
     ) {
         items(all, key = key) { b ->
             com.plbox.app.ui.components.PlFilterChip(
@@ -239,7 +209,7 @@ private fun LazyListScope.awardsSection(awards: Load<List<MonthAwards>>) {
     val list = awards.value
     when {
         list == null && awards.loading -> {
-            item("awards-header", contentType = "header") { SectionHeader("Player of the Month", top = Space.xxl) }
+            item("awards-header", contentType = "header") { SectionHeader("Player of the Month") }
             item("awards", contentType = "awards") {
                 Row(Modifier.padding(horizontal = Space.screen), horizontalArrangement = Arrangement.spacedBy(Space.carouselGap)) {
                     AwardCardSkeleton()
@@ -248,7 +218,7 @@ private fun LazyListScope.awardsSection(awards: Load<List<MonthAwards>>) {
             }
         }
         !list.isNullOrEmpty() -> {
-            item("awards-header", contentType = "header") { SectionHeader("Player of the Month", top = Space.xxl) }
+            item("awards-header", contentType = "header") { SectionHeader("Player of the Month") }
             item("awards", contentType = "awards") {
                 val state = rememberCarouselState { list.size }
                 HorizontalUncontainedCarousel(
@@ -378,7 +348,7 @@ private fun LazyListScope.clubBoardSection(board: ClubBoard, clubs: Load<List<Cl
             if (board.finishing) {
                 val finishing = BoardMath.finishing(data)
                 if (finishing.isNotEmpty()) item("finishing", contentType = "finishing") {
-                    FinishingCard(finishing, plAnimateItem().padding(top = Space.xxl))
+                    FinishingCard(finishing, plAnimateItem().padding(top = Space.sectionAbove))
                 }
             }
         }

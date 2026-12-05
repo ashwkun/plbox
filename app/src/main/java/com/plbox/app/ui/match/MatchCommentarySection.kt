@@ -158,10 +158,10 @@ internal fun MatchCommentarySection(
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val finished = model?.situation?.phase?.let { it.finished || it == com.plbox.app.data.matchcentre.Phase.Abandoned } == true
-    // After FT the page opens on Key, oldest first (content.md 4.8); live it stays on All. The reader's own choice
-    // sticks once made, and a screen that was open at the whistle keeps what it showed.
+    // the page always opens on Key (goals, cards, changes, chances, VAR); All is one tap away. The
+    // reader's own choice sticks once made.
     var keyChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    val keyOnly = keyChoice ?: (finished && !keptLive)
+    val keyOnly = keyChoice ?: true
     var latestFirst by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val newestFirst = latestFirst ?: (!finished || keptLive)
     val all = model?.commentary
