@@ -182,12 +182,12 @@ class NotificationsTest {
         live.getValue("live1")!!.let {
             assertEquals("Spurs 0–1 Fulham", it.title)
             assertEquals("22' · Muniz 21'", it.text)
-            assertEquals("0–1", it.chip)
+            assertEquals("TOT\u20090–1", it.chip)
             assertEquals(22, it.progress)
         }
         live.getValue("ht")!!.let {
             assertEquals("Half-time · back about 21:02", it.text)
-            assertEquals("HT 0–1", it.chip)
+            assertEquals("TOT\u20090–1", it.chip)
             assertEquals(47, it.segments[0])
             assertEquals(47, it.progress)
         }

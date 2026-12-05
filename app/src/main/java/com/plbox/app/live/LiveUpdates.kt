@@ -22,7 +22,7 @@ data class LiveUpdateModel(
     val phase: LivePhase,
     val title: String,
     val text: String,
-    /** The status chip (≤ 6 characters), or null (Pre: the countdown instead). */
+    /** The status chip ("CRY 3–0", 7 characters), or null (Pre: the countdown instead). */
     val chip: String?,
     /** Pre: count down to this instant (`setWhen`, chronometer). */
     val countdownTo: Instant?,
@@ -118,11 +118,17 @@ object LiveUpdates {
             LivePhase.Pre, LivePhase.KickoffDue, LivePhase.Delayed -> AlertCopy.fixture(m)
             else -> AlertCopy.scoreLine(m)
         }
+        // The chip names whose score it is: the focus club's code with the score from its side ("CRY 3–0"), else
+        // the home club's ("AVL 0–3"). Seven characters, the most a status-bar chip shows whole; the card below
+        // carries both crests, half-time and the minute.
+        val homeSide = focusClub == null || m.sideOf(focusClub) != m.away
+        // A thin space keeps "CRY 3–0" narrow enough for the chip to show whole.
+        val sideScore = if (homeSide) "${m.home.club.abbr}\u2009$score"
+        else "${m.away.club.abbr}\u2009${AlertCopy.score(m.away.score ?: 0, m.home.score ?: 0)}"
         val chip = when (phase) {
             LivePhase.Pre, LivePhase.KickoffDue -> null
             LivePhase.Delayed -> "Delay"
-            LivePhase.HalfTime -> "HT $score"
-            else -> score
+            else -> sideScore
         }
         return LiveUpdateModel(
             matchId = m.id, phase = phase, title = title, text = text, chip = chip,

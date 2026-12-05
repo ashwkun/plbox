@@ -111,15 +111,15 @@ class CentreDeriveTest {
     @Test fun `tabs per state`() {
         val i = CentreInputs(match = match, detail = null, now = FT_NOW)
         fun tabs(s: Situation, stats: Boolean = true) = CentreBuilder.tabs(s, stats, i)
-        assertEquals(listOf("preview", "lineups", "table"), tabs(Situation(Phase.MatchDay)))
-        assertEquals(listOf("preview", "table"), CentreBuilder.tabs(Situation(Phase.Next), true, i.copy(lastXiKnown = true)))
-        assertEquals(listOf("lineups", "preview", "table"), tabs(Situation(Phase.LineupsOut, homeXiOut = true, followedClubId = SPURS, followedHome = true)))
-        assertEquals(listOf("preview", "lineups", "table"), tabs(Situation(Phase.LineupsOut, awayXiOut = true, followedClubId = SPURS, followedHome = true)))
-        assertEquals(listOf("live", "lineups", "commentary", "table"), tabs(Situation(Phase.FirstHalf, early = true), stats = false))
-        assertEquals(listOf("live", "stats", "lineups", "commentary", "table"), tabs(Situation(Phase.SecondHalf)))
-        assertEquals(listOf("summary", "stats", "lineups", "commentary", "table"), tabs(Situation(Phase.JustFinished)))
+        assertEquals(listOf("preview", "lineups"), tabs(Situation(Phase.MatchDay)))
+        assertEquals(listOf("preview"), CentreBuilder.tabs(Situation(Phase.Next), true, i.copy(lastXiKnown = true)))
+        assertEquals(listOf("lineups", "preview"), tabs(Situation(Phase.LineupsOut, homeXiOut = true, followedClubId = SPURS, followedHome = true)))
+        assertEquals(listOf("preview", "lineups"), tabs(Situation(Phase.LineupsOut, awayXiOut = true, followedClubId = SPURS, followedHome = true)))
+        assertEquals(listOf("live", "lineups", "commentary"), tabs(Situation(Phase.FirstHalf, early = true), stats = false))
+        assertEquals(listOf("live", "stats", "lineups", "commentary"), tabs(Situation(Phase.SecondHalf)))
+        assertEquals(listOf("summary", "stats", "lineups", "commentary"), tabs(Situation(Phase.JustFinished)))
         assertEquals(listOf("summary", "stats", "lineups", "commentary"), tabs(Situation(Phase.After, otherSeason = true)))
-        assertEquals(listOf("info", "table"), tabs(Situation(Phase.Postponed)))
+        assertEquals(listOf("info"), tabs(Situation(Phase.Postponed)))
         assertEquals(listOf("summary", "stats", "lineups", "commentary"), tabs(Situation(Phase.Abandoned)))
     }
 

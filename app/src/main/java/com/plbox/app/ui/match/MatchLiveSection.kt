@@ -92,6 +92,8 @@ internal fun MatchLiveSection(
                 EmptyState(R.drawable.ic_bolt, "Goals, cards and changes will appear here as they happen.")
             }
         }
+        // The venue and officials close the page (no Info tab outside S9).
+        if ((live != null || summary != null) && !model.situation.otherSeason) venueInfo(model, media, stagger)
     }
 }
 
@@ -226,7 +228,6 @@ private fun LazyListScope.summaryBlocks(
         }
     }
     elsewhere(model.elsewhere)
-    // Match info lives in the Info tab only: no second copy at the end of Live and Summary.
 }
 
 /**
@@ -288,7 +289,6 @@ private fun LazyListScope.afterWhistleBlocks(
             ReactionVideos(com.plbox.app.ui.media.LocalMatchMedia.current?.reactions.orEmpty())
         }
     }
-    // Match info lives in the Info tab only: no second copy at the end of Live and Summary.
 }
 
 // ---- Shared blocks --------------------------------------------------------------------------------------

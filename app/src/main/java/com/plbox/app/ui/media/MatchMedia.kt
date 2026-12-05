@@ -90,15 +90,6 @@ val LocalMatchMedia = staticCompositionLocalOf<MatchMedia?> { null }
 val CentreModel.goalMoments: List<GoalMoment>
     get() = (live?.moments ?: summary?.moments).orEmpty().filterIsInstance<GoalMoment>()
 
-/** The Info tab in S0–S8 (E5, E7): appended last to this season's tab rows, so no tab the state has moves. */
-object MediaTabs {
-    fun withInfo(model: CentreModel, tabs: List<String>): List<String> {
-        val s = model.situation
-        val add = s.phase != Phase.Abandoned && !s.phase.calledOff && !s.otherSeason && CentreBuilder.INFO !in tabs
-        return if (add) tabs + CentreBuilder.INFO else tabs
-    }
-}
-
 /**
  * Loads [MatchMedia] for the match on screen. Photos only from kick-off (their slots are S4–S8), polled every 90 s
  * while live; videos per state (press conferences before, reactions after); the venue once, and the weather only

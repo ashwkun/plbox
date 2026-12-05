@@ -121,7 +121,9 @@ fun MatchPreviewSection(detail: MatchDetail?, contentPadding: PaddingValues) {
     val fplPending = fplLoad.loading && fplLoad.value == null
     // E2: block 8 gains a first row "On Sky Sports Main Event · also Sky Sports Premier League".
     val tv = LocalMatchExtras.current.tv?.takeIf { com.plbox.app.data.ext.MatchEnrich.tvShown(m) }
-    val press = com.plbox.app.ui.media.LocalMatchMedia.current?.pressConference
+    val media = com.plbox.app.ui.media.LocalMatchMedia.current
+    val press = media?.pressConference
+    val stagger = rememberStagger()
 
     SectionList(contentPadding) {
         var i = 0
@@ -221,6 +223,8 @@ fun MatchPreviewSection(detail: MatchDetail?, contentPadding: PaddingValues) {
                 OfficialsCard(p.officials, p.managers, Modifier.entrance(e), tv)
             }
         }
+        // The ground (E5) and the kick-off forecast (E7).
+        groundBlock(media, stagger)
         // 9. Reading (E6: may lead with one press conference).
         if (p.reading.isNotEmpty() || press != null) {
             item(key = "reading-header") { SectionHeader("News") }

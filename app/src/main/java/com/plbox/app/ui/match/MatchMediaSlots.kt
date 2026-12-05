@@ -64,12 +64,15 @@ internal fun PressConferenceRow(video: PlVideo, modifier: Modifier = Modifier) {
 }
 
 /**
- * E5 and E7, the Info tab in S0–S8: the venue hero (a final-size skeleton while TheSportsDB answers, absent when it
- * fails), the kick-off forecast (S1–S3 within 48 h), then Match info: ground, attendance from S7, officials and
- * managers.
+ * E5 and E7, closing Live and Summary (S4–S8) under one "Match info" header: the venue hero (a final-size skeleton
+ * while TheSportsDB answers, absent when it fails), then the officials and managers (ground and attendance too
+ * when there is no venue photo). The match centre has no Info tab outside S9, so the toolbar keeps four sections.
  */
 internal fun LazyListScope.venueInfo(model: CentreModel, media: MatchMedia?, stagger: Stagger) {
     val venue = media?.venue
+    val info = model.matchInfo?.takeUnless { it.isEmpty }
+    if (venue == null && media?.venueLoading != true && media != null && info == null) return
+    item(key = "info-head") { SectionHeader("Match info", modifier = Modifier.animateItem()) }
     when {
         venue != null -> item(key = "venue", contentType = "venue") {
             VenueHero(venue, model.matchInfo?.ground, model.matchInfo?.attendance, Modifier.animateItem().staggered(stagger, "venue"))
@@ -86,10 +89,25 @@ internal fun LazyListScope.venueInfo(model: CentreModel, media: MatchMedia?, sta
             WeatherLine(f, Modifier.animateItem().staggered(stagger, "weather").padding(top = Space.cardGap))
         }
     }
-    val info = model.matchInfo?.takeUnless { it.isEmpty } ?: return
-    item(key = "info-head") { SectionHeader("Match info", modifier = Modifier.animateItem()) }
+    info ?: return
     item(key = "info", contentType = "info") {
-        Column(Modifier.animateItem().staggered(stagger, "info")) { MatchInfoCard(info, model.match, venueShown = media?.venue != null) }
+        Column(Modifier.animateItem().staggered(stagger, "info").padding(top = Space.cardGap)) { MatchInfoCard(info, model.match, venueShown = media?.venue != null) }
+    }
+}
+
+/**
+ * E5 and E7 on Preview (S0–S3), after Officials: "Ground", the venue hero and the kick-off forecast (within 48 h).
+ */
+internal fun LazyListScope.groundBlock(media: MatchMedia?, stagger: Stagger) {
+    val venue = media?.venue ?: return
+    item(key = "ground-head") { SectionHeader("Ground", modifier = Modifier.animateItem()) }
+    item(key = "venue", contentType = "venue") {
+        VenueHero(venue, null, null, Modifier.animateItem().staggered(stagger, "venue"))
+    }
+    media.forecast?.let { f ->
+        item(key = "weather", contentType = "weather") {
+            WeatherLine(f, Modifier.animateItem().staggered(stagger, "weather").padding(top = Space.cardGap))
+        }
     }
 }
 

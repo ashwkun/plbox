@@ -545,12 +545,25 @@ fun SectionToolbar(
     val labelSpatial = PlTheme.motion.fastSpatialSpec<IntSize>()
     val labelFade = PlTheme.motion.fastEffectsSpec<Float>()
     val labelFadeOut = PlTheme.motion.fastEffectsSpec<Float>()
+    // The selected item names its section only when the whole bar (its longest label, the FAB and a 16 dp margin
+    // each side) fits the window; on a narrow phone every item is an icon, the selected one still in volt.
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val labelStyle = PlTheme.typography.labelMedium
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val windowWidth = with(density) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
+    val longestLabel = remember(sections, labelStyle) {
+        with(density) { (sections.maxOfOrNull { measurer.measure(it.label, labelStyle, maxLines = 1).size.width } ?: 0).toDp() }
+    }
+    val n = sections.size
+    val barWidth = ItemWidth * (n - 1) + (SelectedPad * 2 + IconSize + LabelGap + longestLabel) +
+        ButtonGroupDefaults.ConnectedSpaceBetween * (n - 1) + ToolbarPadding * 2 + (if (fab != null) FabWidth else 0.dp)
+    val showLabels = barWidth + Space.screen * 2 <= windowWidth
     val buttons: @Composable RowScope.() -> Unit = {
         CompositionLocalProvider(LocalBackdrop provides Backdrop.Colour) {
             Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
                 sections.forEachIndexed { i, s ->
                     val on = i == selected
-                    val pad by animateDpAsState(if (on) 16.dp else 14.dp, PlTheme.motion.fastSpatialSpec(), label = "sectionPad")
+                    val pad by animateDpAsState(if (on) SelectedPad else 14.dp, PlTheme.motion.fastSpatialSpec(), label = "sectionPad")
                     // Unselected items are icon-only: a long press shows the section's name (A16 f).
                     androidx.compose.material3.TooltipBox(
                         positionProvider = androidx.compose.material3.TooltipDefaults.rememberTooltipPositionProvider(
@@ -614,7 +627,7 @@ fun SectionToolbar(
                         }
                         // Always composed: the label grows in from the icon (never a clipped first frame).
                         AnimatedVisibility(
-                            visible = on,
+                            visible = on && showLabels,
                             enter = expandHorizontally(labelSpatial, expandFrom = Alignment.Start) + fadeIn(labelFade),
                             exit = shrinkHorizontally(labelSpatial, shrinkTowards = Alignment.Start) + fadeOut(labelFadeOut),
                         ) {
@@ -659,6 +672,15 @@ fun SectionToolbar(
 
 /** Elevation level 3, on both toolbar variants. */
 private val ToolbarShadow = 6.dp
+
+/** The toolbar's measures, for deciding whether the selected item can show its label. */
+private val ItemWidth = 48.dp
+private val SelectedPad = 16.dp
+private val IconSize = 20.dp
+private val LabelGap = 8.dp
+private val ToolbarPadding = 8.dp
+/** The FAB (56 dp) and its gap to the toolbar. */
+private val FabWidth = 64.dp
 
 /** What the [DetailScaffold] tells its pages: padding to clear the toolbar and the navigation bar. */
 object DetailInsets {

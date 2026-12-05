@@ -226,7 +226,6 @@ object CentreBuilder {
     const val LINEUPS = "lineups"
     const val COMMENTARY = "commentary"
     const val PREVIEW = "preview"
-    const val TABLE = "table"
     const val INFO = "info"
 
     private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.UK)
@@ -346,20 +345,20 @@ object CentreBuilder {
 
     fun tabs(s: Situation, statsOn: Boolean, i: CentreInputs): List<String> {
         val noLastXi = i.lastXiKnown && i.lastXi.isEmpty()
+        // At most four sections in every state: the table is a block of the main tab (Table, As it stands,
+        // What it means, each linking to the Table screen), and the venue and officials close the main tab.
         val pre = buildList {
             add(PREVIEW)
             if (!noLastXi) add(LINEUPS)
-            add(TABLE)
         }
         return when {
             s.phase == Phase.Abandoned -> listOfNotNull(SUMMARY, STATS.takeIf { statsOn }, LINEUPS, COMMENTARY)
-            s.phase.calledOff -> listOf(INFO, TABLE)
-            s.phase == Phase.LineupsOut && s.xiNews -> listOf(LINEUPS, PREVIEW, TABLE)
-            s.phase == Phase.LineupsOut -> listOf(PREVIEW, LINEUPS, TABLE)
+            s.phase.calledOff -> listOf(INFO)
+            s.phase == Phase.LineupsOut && s.xiNews -> listOf(LINEUPS, PREVIEW)
+            s.phase == Phase.LineupsOut -> listOf(PREVIEW, LINEUPS)
             s.phase.preMatch -> pre
-            s.phase.live -> listOfNotNull(LIVE, STATS.takeIf { statsOn }, LINEUPS, COMMENTARY, TABLE)
-            s.otherSeason -> listOfNotNull(SUMMARY, STATS.takeIf { statsOn }, LINEUPS, COMMENTARY)
-            else -> listOfNotNull(SUMMARY, STATS.takeIf { statsOn }, LINEUPS, COMMENTARY, TABLE)
+            s.phase.live -> listOfNotNull(LIVE, STATS.takeIf { statsOn }, LINEUPS, COMMENTARY)
+            else -> listOfNotNull(SUMMARY, STATS.takeIf { statsOn }, LINEUPS, COMMENTARY)
         }
     }
 

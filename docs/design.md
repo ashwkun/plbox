@@ -421,8 +421,9 @@ Section switching is a `HorizontalFloatingToolbar`:
 - `expanded` while scrolling up; it collapses (hides) on scroll down.
 
 Inside it are connected `ToggleButton`s:
-- Selected: volt fill, icon + labelMedium label.
+- Selected: volt fill, icon + labelMedium label. When the bar with its longest label, the FAB and a 16 dp margin on each side is wider than the window (a 369 dp phone with the bell), every item is icon only and the selected one keeps its volt fill; a long press names any item.
 - Unselected: icon only, 48 dp, onInkVariant.
+- At most four sections (content.md §4.2): the Match centre has no Table tab and no Info tab outside S9.
 - The toolbar's FAB slot is used only by the Match centre (BellToggle).
 
 Sections are pages of a `HorizontalPager` (swipe also switches) and never add back-stack entries.

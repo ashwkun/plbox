@@ -121,7 +121,7 @@ private fun MatchLoaded(
     val hint = rememberSaveable { section?.takeIf { it in MatchTabs.ALL } ?: MatchTabs.hint(match) }
     var shown by remember { mutableStateOf<List<String>?>(null) }
     var lastWanted by remember { mutableStateOf<List<String>?>(null) }
-    val wanted = model?.let { com.plbox.app.ui.media.MediaTabs.withInfo(it, it.tabs) }?.takeIf { ready }
+    val wanted = model?.tabs?.takeIf { ready }
     val merged = remember(wanted, shown) { wanted?.let { MatchTabs.merge(shown, it, lastWanted) } }
     val keys = merged?.order ?: listOf(hint)
     // Tabs a merge brought in carry the row's "new" mark until each is first opened (content.md 4.2).
@@ -197,7 +197,6 @@ private fun MatchLoaded(
                 CentreBuilder.STATS -> MatchStatsSection(detail, padding)
                 CentreBuilder.LINEUPS -> MatchLineupsSection(detail, padding)
                 CentreBuilder.COMMENTARY -> MatchCommentarySection(model, padding, keptLive, loadingMore, centre::loadMore)
-                CentreBuilder.TABLE -> MatchTableSection(model, padding)
                 CentreBuilder.INFO -> MatchInfoSection(model, padding)
                 CentreBuilder.PREVIEW -> MatchPreviewSection(detail, padding)
                 else -> MatchLiveSection(null, padding, keptLive = false, onSection = onSection)
@@ -248,11 +247,12 @@ private fun androidx.compose.foundation.layout.RowScope.MatchBar(match: com.plbo
  */
 internal object MatchTabs {
     const val LOADING = "loading"
+    /** The most sections the match centre's toolbar holds, in every state. */
+    const val MAX = 4
     val ALL = setOf(
         CentreBuilder.LIVE, CentreBuilder.SUMMARY, CentreBuilder.STATS, CentreBuilder.LINEUPS,
-        CentreBuilder.COMMENTARY, CentreBuilder.PREVIEW, CentreBuilder.TABLE, CentreBuilder.INFO,
+        CentreBuilder.COMMENTARY, CentreBuilder.PREVIEW, CentreBuilder.INFO,
     )
-    val table = DetailSection(CentreBuilder.TABLE, "Table", R.drawable.ic_format_list_numbered, R.drawable.ic_format_list_numbered_fill)
     val info = DetailSection(CentreBuilder.INFO, "Info", R.drawable.ic_info, R.drawable.ic_info_fill)
     /** Preview reads as an overview ('summarize'); 'info' is the S9 Info tab's alone. Never shown with Summary. */
     val preview = DetailSection(CentreBuilder.PREVIEW, "Preview", R.drawable.ic_summarize, R.drawable.ic_summarize_fill)
@@ -263,7 +263,6 @@ internal object MatchTabs {
         CentreBuilder.STATS -> Sections.stats
         CentreBuilder.LINEUPS -> Sections.lineups
         CentreBuilder.COMMENTARY -> Sections.commentary
-        CentreBuilder.TABLE -> table
         CentreBuilder.INFO -> info
         CentreBuilder.PREVIEW -> preview
         else -> DetailSection(LOADING, "Match", R.drawable.ic_sports_soccer, R.drawable.ic_sports_soccer_fill)
@@ -296,6 +295,9 @@ internal object MatchTabs {
         }
         if (CentreBuilder.LIVE in wanted && CentreBuilder.LIVE !in out && CentreBuilder.SUMMARY !in out) out.add(0, CentreBuilder.LIVE)
         wanted.forEach { if (it !in out) out.add(it) }
+        // Never more than MAX sections: past it, tabs the state no longer wants leave, oldest first (Preview
+        // after kick-off once Stats arrives), so the toolbar always fits.
+        while (out.size > MAX && out.any { it !in wanted }) out.remove(out.first { it !in wanted })
         val added = out.filterTo(LinkedHashSet()) { it !in shown }
         val default = wanted.firstOrNull()
         if (default != null && previous != null && previous.firstOrNull() != default && default in out) added += default
